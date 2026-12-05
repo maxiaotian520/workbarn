@@ -1,0 +1,178 @@
+.trigger {
+  display: flex;
+  align-items: center;
+  /* Room on the right for the widest number (99+), which hangs half outside the button. */
+  padding: 0 20px 6px 8px;
+}
+
+/* Arco hangs the number half above its button, and the tab bar cuts off whatever sticks out: keep it inside. */
+.badge :global(.arco-badge-number) {
+  top: 1px;
+  transform: translate(50%, 0);
+}
+
+.panel {
+  width: 380px;
+  max-width: 100%;
+  max-height: min(560px, 70vh);
+  overflow-y: auto;
+}
+
+.heading {
+  padding: 2px 4px 8px;
+  font-weight: 600;
+  color: var(--color-text-1);
+}
+
+.empty,
+.hint {
+  padding: 4px;
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--color-fill-2);
+}
+
+.rowText {
+  min-width: 0;
+  flex: 1;
+}
+
+.rowTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-1);
+}
+
+.rowDetail {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-text-3);
+}
+
+/* What runs in a conversation, one line each, under its row. */
+.rowSteps {
+  padding: 0 4px 4px 19px;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-text-2);
+  cursor: pointer;
+}
+
+.step:hover {
+  background: var(--color-fill-2);
+}
+
+.stepLabel {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stepTime {
+  flex-shrink: 0;
+  color: var(--color-text-3);
+}
+
+.stepArrow {
+  display: inline-flex;
+  flex-shrink: 0;
+  transition: transform 0.15s;
+}
+
+.stepArrowOpen {
+  transform: rotate(90deg);
+}
+
+.stepBody {
+  margin: 2px 0 6px 18px;
+  font-size: 12px;
+  color: var(--color-text-2);
+  overflow-wrap: anywhere;
+}
+
+.stepText {
+  max-height: 180px;
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  overflow-y: auto;
+  border-radius: 4px;
+  background: var(--color-fill-1);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.rowDetailAlert {
+  color: rgb(var(--danger-6));
+}
+
+/* Activity mark: on a row of the panel and before the title of a busy tab. */
+.dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgb(var(--primary-6));
+  animation: activity-pulse 1.4s ease-in-out infinite;
+}
+
+.row .dot {
+  margin-top: 7px;
+}
+
+.dotWaiting {
+  background: rgb(var(--warning-6));
+  animation: none;
+}
+
+.dotAlert {
+  background: rgb(var(--danger-6));
+  animation: none;
+}
+
+.tabDot {
+  margin-inline-end: 6px;
+  vertical-align: middle;
+}
+
+@keyframes activity-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot {
+    animation: none;
+  }
+}

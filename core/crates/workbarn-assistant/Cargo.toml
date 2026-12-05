@@ -1,0 +1,29 @@
+[package]
+name = "workbarn-assistant"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+workbarn-common = { workspace = true }
+workbarn-api-types = { workspace = true }
+workbarn-db = { workspace = true }
+workbarn-auth = { workspace = true }
+workbarn-extension = { workspace = true }
+workbarn-realtime = { workspace = true }
+axum = { workspace = true }
+dirs = { workspace = true }
+include_dir = "0.7"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tower = { workspace = true, features = ["util"] }
+http-body-util = { workspace = true }

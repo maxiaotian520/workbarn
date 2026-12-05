@@ -1,0 +1,616 @@
+// Workbarn WhatsApp bridge: keeps this computer linked to the user's WhatsApp as a "linked device" (like WhatsApp
+// Web) and keeps recent chats in a local file, so Workbarn can list and read them and send confirmed replies.
+// - The link is made once by scanning a QR code with the phone; the session keys stay in `<data>/auth` on this
+//   computer and the link stays valid while the phone uses WhatsApp at least every 14 days.
+// - It never marks messages read and never shows the user as online, so the phone keeps its own notifications.
+// - Only 127.0.0.1 is served, and every request needs the random token in `<data>/daemon.json`.
+//
+//   node daemon.mjs --data <folder>      (started by server.mjs; one instance per folder)
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import makeWASocket, {
+  Browsers,
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  getContentType,
+  jidNormalizedUser,
+  normalizeMessageContent,
+  useMultiFileAuthState,
+} from 'baileys';
+import pino from 'pino';
+import QRCode from 'qrcode';
+
+const arg = (flag) => {
+  const index = process.argv.indexOf(flag);
+  return index >= 0 ? process.argv[index + 1] : undefined;
+};
+const DATA = arg('--data');
+if (!DATA) {
+  console.error('Usage: daemon.mjs --data <folder>');
+  process.exit(2);
+}
+fs.mkdirSync(DATA, { recursive: true });
+const AUTH = path.join(DATA, 'auth');
+const STORE = path.join(DATA, 'store.json');
+const INFO = path.join(DATA, 'daemon.json');
+const LOCK = path.join(DATA, 'daemon.lock');
+const LOG = path.join(DATA, 'daemon.log');
+
+/** Messages kept per chat and chats kept in total. */
+const PER_CHAT = 60;
+const MAX_CHATS = 400;
+
+const log = (line) => {
+  try {
+    if (fs.existsSync(LOG) && fs.statSync(LOG).size > 512_000) fs.renameSync(LOG, LOG + '.1');
+    fs.appendFileSync(LOG, `${new Date().toISOString()} ${line}\n`);
+  } catch {
+    /* logging must never stop the bridge */
+  }
+};
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// One bridge per folder: a second start exits while the first is alive.
+function takeLock() {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      fs.writeFileSync(LOCK, String(process.pid), { flag: 'wx' });
+      return true;
+    } catch {
+      const owner = Number(fs.readFileSync(LOCK, 'utf8').trim());
+      if (owner && owner !== process.pid && alive(owner)) return false;
+      fs.rmSync(LOCK, { force: true });
+    }
+  }
+  return false;
+}
+if (!takeLock()) process.exit(0);
+const releaseLock = () => {
+  try {
+    if (fs.readFileSync(LOCK, 'utf8').trim() === String(process.pid)) fs.rmSync(LOCK, { force: true });
+  } catch {
+    /* already gone */
+  }
+};
+process.on('exit', releaseLock);
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(0));
+
+// ---------- local store ----------
+/** @type {{ chats: Record<string, any>, contacts: Record<string, string>, aliases: Record<string, string> }} */
+let store = { chats: {}, contacts: {}, aliases: {} };
+try {
+  const loaded = JSON.parse(fs.readFileSync(STORE, 'utf8'));
+  store = { chats: loaded.chats ?? {}, contacts: loaded.contacts ?? {}, aliases: loaded.aliases ?? {} };
+} catch {
+  /* first start */
+}
+let saveTimer = null;
+const save = () => {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const chats = Object.values(store.chats)
+      .toSorted((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0))
+      .slice(0, MAX_CHATS);
+    store.chats = Object.fromEntries(chats.map((chat) => [chat.id, chat]));
+    const temp = STORE + '.tmp';
+    fs.writeFileSync(temp, JSON.stringify(store));
+    fs.renameSync(temp, STORE);
+  }, 1500);
+};
+
+const isGroup = (jid) => jid.endsWith('@g.us');
+const phoneOf = (jid) => (/@s\.whatsapp\.net$/.test(jid) ? '+' + jid.split('@')[0].split(':')[0] : '');
+/** The chat a message belongs to; a person seen under both a phone and a private (@lid) id is kept as one chat. */
+const chatId = (jid) => {
+  const id = jidNormalizedUser(jid);
+  return store.aliases[id] ?? id;
+};
+const skip = (jid) => !jid || jid === 'status@broadcast' || jid.endsWith('@newsletter') || jid.endsWith('@broadcast');
+const nameOf = (jid) => store.contacts[jid] || store.chats[jid]?.name || phoneOf(jid) || jid.split('@')[0];
+
+function chat(id) {
+  store.chats[id] ??= { id, name: '', unread: 0, lastAt: 0, messages: [] };
+  return store.chats[id];
+}
+
+const LABEL = {
+  imageMessage: 'Photo',
+  videoMessage: 'Video',
+  audioMessage: 'Voice message',
+  stickerMessage: 'Sticker',
+  locationMessage: 'Location',
+  liveLocationMessage: 'Live location',
+  contactMessage: 'Contact',
+  contactsArrayMessage: 'Contacts',
+};
+/** Plain text of a message, with a short label for media; '' for reactions, receipts and other protocol messages. */
+function textOf(message) {
+  const content = normalizeMessageContent(message?.message);
+  if (!content) return '';
+  const type = getContentType(content);
+  if (!type) return '';
+  const body = content[type];
+  if (type === 'conversation') return String(body ?? '');
+  if (type === 'extendedTextMessage') return String(body?.text ?? '');
+  if (type === 'documentMessage' || type === 'documentWithCaptionMessage') {
+    const doc = body?.message?.documentMessage ?? body;
+    return `[Document: ${doc?.fileName ?? doc?.title ?? 'file'}]${doc?.caption ? ' ' + doc.caption : ''}`;
+  }
+  if (type === 'pollCreationMessage' || type === 'pollCreationMessageV3') return `[Poll] ${body?.name ?? ''}`;
+  if (LABEL[type]) return `[${LABEL[type]}]${body?.caption ? ' ' + body.caption : ''}`;
+  return '';
+}
+
+function addMessage(message, { live = false } = {}) {
+  const key = message?.key;
+  if (!key?.remoteJid || skip(key.remoteJid)) return;
+  const raw = jidNormalizedUser(key.remoteJid);
+  const alt = key.remoteJidAlt ? jidNormalizedUser(key.remoteJidAlt) : '';
+  if (alt && alt !== raw && !store.aliases[raw]) store.aliases[alt] = chatId(raw);
+  const text = textOf(message).trim();
+  if (!text) return;
+  const id = chatId(raw);
+  const row = chat(id);
+  if (row.messages.some((item) => item.id === key.id)) return;
+  const at = Number(message.messageTimestamp ?? 0) * 1000 || Date.now();
+  const author = key.fromMe ? '' : jidNormalizedUser(key.participant || key.remoteJid);
+  if (author && message.pushName && !store.contacts[author]) store.contacts[author] = message.pushName;
+  row.messages.push({
+    id: key.id,
+    fromMe: Boolean(key.fromMe),
+    sender: key.fromMe ? 'Me' : (store.contacts[author] || message.pushName || nameOf(author)),
+    at,
+    text: text.slice(0, 4000),
+  });
+  row.messages.sort((a, b) => a.at - b.at);
+  if (row.messages.length > PER_CHAT) row.messages = row.messages.slice(-PER_CHAT);
+  row.lastAt = Math.max(row.lastAt ?? 0, at);
+  if (live && key.fromMe) row.unread = 0;
+  if (!row.name && !isGroup(id) && !key.fromMe && message.pushName) row.name = message.pushName;
+  if (isGroup(id) && !row.name) void groupName(id);
+}
+
+const groupLookups = new Set();
+async function groupName(id) {
+  if (!sock || groupLookups.has(id)) return;
+  groupLookups.add(id);
+  try {
+    const meta = await sock.groupMetadata(id);
+    if (meta?.subject) {
+      chat(id).name = meta.subject;
+      save();
+    }
+  } catch {
+    /* not a member any more */
+  }
+}
+
+function upsertChat(item, absolute) {
+  if (!item?.id || skip(item.id)) return;
+  const row = chat(chatId(item.id));
+  const name = item.name || item.displayName || item.subject;
+  if (name) row.name = name;
+  if (item.conversationTimestamp) row.lastAt = Math.max(row.lastAt ?? 0, Number(item.conversationTimestamp) * 1000);
+  if (typeof item.unreadCount === 'number') {
+    // History and new chats carry the count itself; updates carry +n for new messages, 0 when read on the phone
+    // and -1 when marked unread there.
+    if (absolute) row.unread = Math.max(0, item.unreadCount);
+    else if (item.unreadCount > 0) row.unread = (row.unread ?? 0) + item.unreadCount;
+    else if (item.unreadCount === 0) row.unread = 0;
+    else row.unread = Math.max(1, row.unread ?? 0);
+  }
+  if (Array.isArray(item.messages))
+    for (const entry of item.messages) if (entry?.message) addMessage(entry.message);
+}
+
+function upsertContact(item) {
+  if (!item?.id) return;
+  const name = item.name || item.notify || item.verifiedName;
+  if (!name) return;
+  for (const id of [item.id, item.lid, item.phoneNumber].filter(Boolean)) store.contacts[jidNormalizedUser(id)] = name;
+}
+
+// ---------- WhatsApp connection ----------
+const logger = pino({ level: 'silent' });
+let sock = null;
+/** not-linked | qr | connecting | open | logged-out */
+let status = 'connecting';
+let qr = null;
+let retryMs = 5000;
+let pairing = false;
+
+/** Whether the phone has linked this computer (the saved keys belong to an account). */
+const registered = () => {
+  try {
+    return Boolean(JSON.parse(fs.readFileSync(path.join(AUTH, 'creds.json'), 'utf8')).me?.id);
+  } catch {
+    return false;
+  }
+};
+
+async function connect() {
+  const { state, saveCreds } = await useMultiFileAuthState(AUTH);
+  const latest = await fetchLatestBaileysVersion().catch(() => null);
+  const socket = makeWASocket({
+    auth: state,
+    ...(latest?.version ? { version: latest.version } : {}),
+    logger,
+    browser: Browsers.windows('Desktop'),
+    markOnlineOnConnect: false,
+    syncFullHistory: false,
+    getMessage: async () => undefined,
+  });
+  sock = socket;
+  socket.ev.on('creds.update', saveCreds);
+  socket.ev.on('connection.update', (update) => {
+    if (socket !== sock) return;
+    if (update.qr) {
+      status = 'qr';
+      qr = update.qr;
+    }
+    if (update.connection === 'open') {
+      status = 'open';
+      qr = null;
+      pairing = false;
+      retryMs = 5000;
+      log('connected');
+    }
+    if (update.connection === 'close') {
+      const code = update.lastDisconnect?.error?.output?.statusCode;
+      sock = null;
+      qr = null;
+      if (code === DisconnectReason.loggedOut) {
+        // Unlinked from the phone: the keys are useless now, so they are removed and a new QR is needed.
+        status = 'logged-out';
+        pairing = false;
+        fs.rmSync(AUTH, { recursive: true, force: true });
+        log('logged out by the phone');
+        return;
+      }
+      if (!registered() && !pairing) {
+        status = 'not-linked';
+        return;
+      }
+      if (!registered() && code === DisconnectReason.timedOut) {
+        // The QR codes ran out without a scan.
+        status = 'not-linked';
+        pairing = false;
+        return;
+      }
+      status = 'connecting';
+      log(`closed (${code ?? 'unknown'}), retrying in ${retryMs / 1000}s`);
+      setTimeout(() => void connect().catch((error) => log('connect failed: ' + error.message)), retryMs);
+      retryMs = Math.min(retryMs * 2, 300_000);
+    }
+  });
+  socket.ev.on('messaging-history.set', ({ chats, contacts, messages }) => {
+    for (const item of contacts ?? []) upsertContact(item);
+    for (const item of chats ?? []) upsertChat(item, true);
+    for (const item of messages ?? []) addMessage(item);
+    save();
+  });
+  socket.ev.on('chats.upsert', (items) => {
+    for (const item of items) upsertChat(item, true);
+    save();
+  });
+  socket.ev.on('chats.update', (items) => {
+    for (const item of items) upsertChat(item, false);
+    save();
+  });
+  socket.ev.on('contacts.upsert', (items) => {
+    for (const item of items) upsertContact(item);
+    save();
+  });
+  socket.ev.on('contacts.update', (items) => {
+    for (const item of items) upsertContact(item);
+    save();
+  });
+  socket.ev.on('messages.upsert', ({ messages, type }) => {
+    for (const item of messages) addMessage(item, { live: type === 'notify' });
+    save();
+  });
+}
+
+const me = () => {
+  const id = sock?.user?.id ?? '';
+  return { phone: id ? '+' + id.split(':')[0].split('@')[0] : '', name: sock?.user?.name ?? '' };
+};
+
+const summary = (row) => {
+  const last = row.messages.at(-1) ?? null;
+  return {
+    id: row.id,
+    name: row.name || nameOf(row.id),
+    isGroup: isGroup(row.id),
+    unread: row.unread ?? 0,
+    lastAt: row.lastAt ? new Date(row.lastAt).toISOString() : null,
+    last: last ? { ...last, at: new Date(last.at).toISOString() } : null,
+  };
+};
+
+// ---------- people and groups ----------
+/** WhatsApp id for a phone number ("+20 112 755 6211") or for an id that already is one; '' when neither. */
+function personJid(input) {
+  const value = String(input ?? '').trim();
+  if (/@(s\.whatsapp\.net|lid)$/.test(value)) return jidNormalizedUser(value);
+  const digits = value.replace(/[\s()+\-.]/g, '');
+  return /^\d{7,15}$/.test(digits) ? `${digits}@s.whatsapp.net` : '';
+}
+
+/** The phone-number id saved with the same name as a private (@lid) id, so group adds use the phone number. */
+function phoneJidFor(jid) {
+  if (!jid.endsWith('@lid')) return jid;
+  const alias = Object.entries(store.aliases).find(([from, to]) => to === jid && from.endsWith('@s.whatsapp.net'));
+  if (alias) return alias[0];
+  const name = store.contacts[jid];
+  const twins = name ? Object.keys(store.contacts).filter((id) => id.endsWith('@s.whatsapp.net') && store.contacts[id] === name) : [];
+  return twins.length === 1 ? twins[0] : jid;
+}
+
+/** People whose saved name or phone number contains the query (people seen in chats and groups count too). */
+function findPeople(query) {
+  const needle = String(query ?? '').trim().toLowerCase();
+  const digits = needle.replace(/\D/g, '');
+  if (!needle) return [];
+  const found = new Map();
+  for (const [id, name] of Object.entries(store.contacts)) {
+    if (isGroup(id)) continue;
+    const phone = phoneOf(id);
+    const hit = name.toLowerCase().includes(needle) || (digits.length >= 4 && phone.replace(/\D/g, '').includes(digits));
+    if (!hit) continue;
+    const jid = phoneJidFor(id);
+    found.set(jid, { id: jid, name, phone: phoneOf(jid) });
+  }
+  return [...found.values()].slice(0, 20);
+}
+
+/** Checks each person for a group: their id, saved name and whether the number uses WhatsApp. */
+async function resolvePeople(inputs) {
+  const people = [];
+  for (const input of inputs) {
+    const id = personJid(input);
+    if (!id) {
+      people.push({ input, id: '', name: '', ok: false, problem: 'not a phone number or WhatsApp id' });
+      continue;
+    }
+    const jid = phoneJidFor(id);
+    let ok = true;
+    let problem = '';
+    if (jid.endsWith('@s.whatsapp.net')) {
+      // null when the check itself failed: then WhatsApp decides while creating the group.
+      const hits = await sock.onWhatsApp(jid).catch(() => null);
+      if (hits && !hits.some((hit) => hit.exists)) [ok, problem] = [false, 'this number does not use WhatsApp'];
+    }
+    people.push({ input, id: jid, name: store.contacts[jid] || store.contacts[id] || '', phone: phoneOf(jid), ok, problem });
+  }
+  return people;
+}
+
+/** Whether a member of the new group is the person asked for (they may come back under their private id). */
+const isMember = (person, participant) =>
+  [participant.id, participant.phoneNumber, participant.lid]
+    .filter(Boolean)
+    .map((id) => jidNormalizedUser(id))
+    .some((id) => id === person.id || phoneJidFor(id) === person.id);
+
+async function createGroup(subject, inputs) {
+  const people = await resolvePeople(inputs);
+  const bad = people.filter((person) => !person.ok);
+  if (bad.length) throw new Error(bad.map((person) => `${person.input}: ${person.problem}`).join('; '));
+  const meta = await sock.groupCreate(subject, people.map((person) => person.id));
+  let members = meta.participants ?? [];
+  try {
+    members = (await sock.groupMetadata(meta.id)).participants ?? members;
+  } catch {
+    /* the create answer is enough */
+  }
+  let invite = '';
+  try {
+    const code = await sock.groupInviteCode(meta.id);
+    if (code) invite = `https://chat.whatsapp.com/${code}`;
+  } catch {
+    /* only admins can read the link; the creator is one */
+  }
+  const row = chat(meta.id);
+  row.name = meta.subject || subject;
+  row.lastAt = Date.now();
+  save();
+  const label = (person) => ({ id: person.id, name: person.name, phone: person.phone });
+  return {
+    id: meta.id,
+    subject: row.name,
+    added: people.filter((person) => members.some((member) => isMember(person, member))).map(label),
+    notAdded: people.filter((person) => !members.some((member) => isMember(person, member))).map(label),
+    invite,
+  };
+}
+
+/** A group's members (with saved names and admin role) and who may add people. */
+async function groupInfo(id) {
+  const meta = await sock.groupMetadata(id);
+  return {
+    id: meta.id,
+    subject: meta.subject,
+    whoCanAdd: meta.memberAddMode ? 'all members' : 'admins only',
+    members: (meta.participants ?? []).map((member) => {
+      const phone = member.phoneNumber ? jidNormalizedUser(member.phoneNumber) : phoneJidFor(jidNormalizedUser(member.id));
+      return {
+        id: jidNormalizedUser(member.id),
+        name: store.contacts[phone] || store.contacts[jidNormalizedUser(member.id)] || '',
+        phone: phoneOf(phone),
+        role: member.admin === 'superadmin' ? 'owner' : member.admin === 'admin' ? 'admin' : 'member',
+      };
+    }),
+  };
+}
+
+/** Makes people admins (or plain members again), sets who may add people, or renames the group. */
+async function changeGroup(id, action, inputs, subject = '') {
+  if (action === 'rename') {
+    const name = String(subject).trim();
+    if (!name || name.length > 100) throw new Error('The group name must be 1-100 characters.');
+    await sock.groupUpdateSubject(id, name);
+    chat(id).name = name;
+    save();
+    return groupInfo(id);
+  }
+  if (action === 'members_can_add' || action === 'only_admins_add') {
+    await sock.groupMemberAddMode(id, action === 'members_can_add' ? 'all_member_add' : 'admin_add');
+    return groupInfo(id);
+  }
+  if (action !== 'make_admin' && action !== 'remove_admin') throw new Error(`Unknown action: ${action}`);
+  const meta = await sock.groupMetadata(id);
+  const targets = [];
+  for (const input of inputs) {
+    const wanted = { id: phoneJidFor(personJid(input)) };
+    const member = (meta.participants ?? []).find((participant) => wanted.id && isMember(wanted, participant));
+    if (!member) throw new Error(`${input} is not a member of this group.`);
+    targets.push(member.id);
+  }
+  if (!targets.length) throw new Error('No people were given.');
+  const results = await sock.groupParticipantsUpdate(id, targets, action === 'make_admin' ? 'promote' : 'demote');
+  const failed = results.filter((result) => result.status !== '200');
+  if (failed.length) throw new Error(`WhatsApp refused the change (${failed.map((result) => result.status).join(', ')}).`);
+  return groupInfo(id);
+}
+
+// ---------- local API ----------
+const TOKEN = crypto.randomBytes(24).toString('hex');
+const send = (res, code, body, type = 'application/json') => {
+  res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' });
+  res.end(type === 'application/json' ? JSON.stringify(body) : body);
+};
+const readBody = (req) =>
+  new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', (chunk) => {
+      data += chunk;
+      if (data.length > 200_000) req.destroy();
+    });
+    req.on('end', () => {
+      try {
+        resolve(data ? JSON.parse(data) : {});
+      } catch (error) {
+        reject(error);
+      }
+    });
+  });
+
+const loginPage = () => `<!doctype html><html><head><meta charset="utf-8"><title>Workbarn · WhatsApp</title>
+<meta http-equiv="refresh" content="4"><style>body{font-family:system-ui,sans-serif;text-align:center;padding:40px;color:#1d2129}
+img{width:300px;height:300px;margin:16px auto;display:block}p{color:#4e5969}</style></head><body>
+<h2>Workbarn · WhatsApp</h2>${
+  status === 'open'
+    ? `<h3 style="color:#00b42a">已关联 ✓ Linked${me().phone ? ' · ' + me().phone : ''}</h3><p>可以关闭这个页面了。You can close this page.</p>`
+    : status === 'qr'
+      ? `<img src="/qr.png?t=${TOKEN}&n=${Date.now()}" alt="QR"><p>手机打开 WhatsApp → 设置 → 已关联的设备 → 关联新设备，扫描上面的二维码。</p><p>On your phone: WhatsApp → Settings → Linked devices → Link a device, then scan this code.</p>`
+      : status === 'not-linked' || status === 'logged-out'
+        ? '<p>二维码已过期，请回到 Workbarn 再点一次「重新登录」。The code expired; click Sign in again in Workbarn.</p>'
+        : '<p>正在连接… Connecting…</p>'
+}</body></html>`;
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if ((url.searchParams.get('t') ?? req.headers['x-token']) !== TOKEN) return send(res, 403, { error: 'forbidden' });
+    if (req.method === 'GET' && url.pathname === '/login') return send(res, 200, loginPage(), 'text/html; charset=utf-8');
+    if (req.method === 'GET' && url.pathname === '/qr.png') {
+      if (!qr) return send(res, 404, { error: 'no code' });
+      return send(res, 200, await QRCode.toBuffer(qr, { width: 300, margin: 1 }), 'image/png');
+    }
+    if (req.method === 'GET' && url.pathname === '/status') return send(res, 200, { status, ...me() });
+    if (req.method === 'POST' && url.pathname === '/login') {
+      if (status !== 'open' && status !== 'qr' && !pairing) {
+        pairing = true;
+        status = 'connecting';
+        void connect().catch((error) => {
+          status = 'not-linked';
+          pairing = false;
+          log('pairing failed: ' + error.message);
+        });
+      }
+      return send(res, 200, { status });
+    }
+    if (req.method === 'GET' && url.pathname === '/chats') {
+      const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 20, 1), 100);
+      const chats = Object.values(store.chats)
+        .filter((row) => row.messages.length)
+        .toSorted((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0))
+        .slice(0, limit)
+        .map(summary);
+      return send(res, 200, { status, ...me(), chats });
+    }
+    if (req.method === 'GET' && url.pathname === '/chat') {
+      const id = chatId(url.searchParams.get('id') ?? '');
+      const row = store.chats[id];
+      if (!row) return send(res, 404, { error: 'This chat is not on this computer.' });
+      const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 30, 1), PER_CHAT);
+      return send(res, 200, {
+        ...summary(row),
+        me: me().phone,
+        messages: row.messages.slice(-limit).map((item) => ({ ...item, at: new Date(item.at).toISOString() })),
+      });
+    }
+    if (req.method === 'POST' && url.pathname === '/send') {
+      const body = await readBody(req);
+      const id = chatId(String(body.chat_id ?? ''));
+      const text = String(body.text ?? '').trim();
+      if (!store.chats[id]) return send(res, 404, { error: 'This chat is not on this computer.' });
+      if (!text) return send(res, 400, { error: 'The message is empty.' });
+      if (!sock || status !== 'open') return send(res, 409, { error: 'WhatsApp is not connected right now.' });
+      const sent = await sock.sendMessage(id, { text });
+      if (sent) addMessage(sent, { live: true });
+      save();
+      return send(res, 200, { sent: true, id: sent?.key?.id ?? null });
+    }
+    if (url.pathname === '/group/info' || url.pathname === '/group/change') {
+      if (!sock || status !== 'open') return send(res, 409, { error: 'WhatsApp is not connected right now.' });
+      if (req.method === 'GET') {
+        const id = String(url.searchParams.get('id') ?? '');
+        if (!isGroup(id)) return send(res, 400, { error: 'This is not a group id.' });
+        return send(res, 200, await groupInfo(id));
+      }
+      const body = await readBody(req);
+      const id = String(body.group_id ?? '');
+      if (!isGroup(id)) return send(res, 400, { error: 'This is not a group id.' });
+      const people = Array.isArray(body.participants) ? body.participants.map(String).slice(0, 50) : [];
+      const group = await changeGroup(id, String(body.action ?? ''), people, String(body.subject ?? ''));
+      log(`changed group ${id}: ${body.action}`);
+      return send(res, 200, group);
+    }
+    if (req.method === 'GET' && url.pathname === '/people') return send(res, 200, { people: findPeople(url.searchParams.get('q')) });
+    if (req.method === 'POST' && (url.pathname === '/people' || url.pathname === '/group')) {
+      const body = await readBody(req);
+      const inputs = Array.isArray(body.participants) ? body.participants.map(String).slice(0, 50) : [];
+      if (!inputs.length) return send(res, 400, { error: 'No participants were given.' });
+      if (!sock || status !== 'open') return send(res, 409, { error: 'WhatsApp is not connected right now.' });
+      if (url.pathname === '/people') return send(res, 200, { people: await resolvePeople(inputs) });
+      const subject = String(body.subject ?? '').trim();
+      if (!subject || subject.length > 100) return send(res, 400, { error: 'The group name must be 1-100 characters.' });
+      const group = await createGroup(subject, inputs);
+      log(`created group ${group.id} with ${group.added.length} of ${inputs.length} people`);
+      return send(res, 200, group);
+    }
+    return send(res, 404, { error: 'not found' });
+  } catch (error) {
+    return send(res, 500, { error: String(error?.message ?? error).slice(0, 300) });
+  }
+});
+
+server.listen(0, '127.0.0.1', () => {
+  const { port } = server.address();
+  fs.writeFileSync(INFO, JSON.stringify({ pid: process.pid, port, token: TOKEN }));
+  log(`started on ${port}`);
+  if (registered()) void connect().catch((error) => log('connect failed: ' + error.message));
+  else status = 'not-linked';
+});

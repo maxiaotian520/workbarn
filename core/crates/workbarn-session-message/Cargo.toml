@@ -1,0 +1,30 @@
+[package]
+name = "workbarn-session-message"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+workbarn-api-types.workspace = true
+workbarn-common.workspace = true
+workbarn-conversation.workspace = true
+workbarn-db.workspace = true
+workbarn-ai-agent.workspace = true
+workbarn-project.workspace = true
+workbarn-realtime.workspace = true
+workbarn-auth.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+sqlx.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+tower.workspace = true
+# Enables the `AgentInstance::Mock` variant so the delivery and e2e tests can
+# build busy fake agents through the trait-object escape hatch instead of
+# spawning real CLIs. Same reason `workbarn-team` pulls it in.
+workbarn-ai-agent = { workspace = true, features = ["test-support"] }

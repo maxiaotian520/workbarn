@@ -1,0 +1,758 @@
+/*
+ * The desk assistant's window: a ball, and around it the panel while it is open. The window is transparent, so
+ * everything outside the ball and the panel shows the desktop.
+ *
+ * Colours are theme tokens only, so the light and the dark theme both work: `--aou-8` is the one accent (main
+ * buttons, switches, bars, the ball), `--brand-light` marks the chosen tab, and the state colours (`--success`,
+ * `--warning`, `--danger`) appear only in state dots, nearly-full bars and the ball's badge.
+ *
+ * Arco's own button, input and switch styles are overridden with selectors that start at `.root .panel`, which is
+ * more specific than Arco's state selectors.
+ */
+
+/* ----------------------------------------------------------------------------------------------------------------
+ * Window layout
+ * ------------------------------------------------------------------------------------------------------------- */
+
+.root {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  overflow: hidden;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 20px;
+  user-select: none;
+}
+
+/*
+ * The ball keeps the corner of the window it had on screen; the panel takes the rest. The panel also comes in from
+ * that corner (see `desk-panel-in`).
+ */
+.right {
+  --desk-shift-x: 4px;
+
+  align-items: flex-end;
+}
+
+.left {
+  --desk-shift-x: -4px;
+
+  align-items: flex-start;
+}
+
+.bottom {
+  --desk-shift-y: 4px;
+
+  justify-content: flex-end;
+}
+
+.top {
+  --desk-shift-y: -4px;
+
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+}
+
+/* Transparent room around the panel for its shadow; towards the ball it is the gap between the two. */
+.panelWrap {
+  flex: 1 1 auto;
+  align-self: stretch;
+  display: flex;
+  min-height: 0;
+  padding: 16px 16px 8px;
+}
+
+.top .panelWrap {
+  padding: 8px 16px 16px;
+}
+
+/* ----------------------------------------------------------------------------------------------------------------
+ * The ball
+ * ------------------------------------------------------------------------------------------------------------- */
+
+/* The ball's window: the 56px ball with a little room for its shadow, its ring and the badge. */
+.ball {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  cursor: pointer;
+  touch-action: none;
+  outline: none;
+}
+
+.ballFace {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border: 1px solid color-mix(in srgb, var(--aou-1) 14%, transparent);
+  border-radius: 50%;
+  background: var(--aou-8);
+  color: var(--aou-1);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--color-black) 30%, transparent);
+  transition: transform 120ms ease-out;
+}
+
+/* While it is dragged the ball is a little smaller; it comes back when it is dropped. */
+.dragging .ballFace {
+  transform: scale(0.96);
+}
+
+.badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 2px solid var(--bg-base);
+  border-radius: 9px;
+  background: var(--danger);
+  color: var(--color-white);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* New reminders: a thin ring breathes twice, then rests. */
+@keyframes desk-breathe {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+
+  50% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+}
+
+.attention .ballFace::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border: 2px solid var(--aou-8);
+  border-radius: 50%;
+  opacity: 0;
+  animation: desk-breathe 1.3s ease-in-out 2;
+  pointer-events: none;
+}
+
+/* ----------------------------------------------------------------------------------------------------------------
+ * The panel
+ * ------------------------------------------------------------------------------------------------------------- */
+
+@keyframes desk-panel-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--desk-shift-x, 0), var(--desk-shift-y, 0));
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes desk-panel-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+
+  to {
+    opacity: 0;
+    transform: translate(var(--desk-shift-x, 0), var(--desk-shift-y, 0));
+  }
+}
+
+@keyframes desk-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.panel {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-base);
+  border-radius: 16px;
+  background: var(--bg-base);
+  box-shadow: var(--workbarn-overlay-shadow);
+  animation: desk-panel-in 160ms ease-out both;
+}
+
+.panelClosing {
+  animation: desk-panel-out 120ms ease-in both;
+}
+
+.head {
+  flex: 0 0 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px 0 14px;
+}
+
+.headTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.root .panel :global(.arco-btn).iconButton {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.root .panel :global(.arco-btn).iconButton:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.root .panel :global(.arco-btn).iconButton:active {
+  background: var(--bg-active);
+}
+
+.tabs {
+  flex: 0 0 36px;
+  box-sizing: border-box;
+  display: flex;
+  gap: 2px;
+  padding: 0 10px 4px;
+  border-bottom: 1px solid var(--border-base);
+}
+
+/* Five tabs of the same width, whatever their text. */
+.root .panel :global(.arco-btn).tab {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 30px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.root .panel :global(.arco-btn).tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+}
+
+.root .panel :global(.arco-btn).tab.tabOn,
+.root .panel :global(.arco-btn).tab.tabOn:hover {
+  background: var(--brand-light);
+  color: var(--aou-8);
+  font-weight: 600;
+}
+
+.tabCount {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--bg-2);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  vertical-align: 1px;
+}
+
+.tabOn .tabCount {
+  background: var(--aou-8);
+  color: var(--aou-1);
+}
+
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 4px 12px 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  animation: desk-fade-in 100ms ease-out both;
+}
+
+.foot {
+  flex: 0 0 32px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  overflow: hidden;
+  border-top: 1px solid var(--border-base);
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* ----------------------------------------------------------------------------------------------------------------
+ * Lists
+ * ------------------------------------------------------------------------------------------------------------- */
+
+.summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 2px 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 26px;
+  padding: 10px 2px 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.group:first-child {
+  padding-top: 4px;
+}
+
+/* A flat row: no box around it, a hairline between it and the row above. */
+.row {
+  padding: 9px 8px;
+  border-radius: 8px;
+  outline: none;
+}
+
+.row + .row {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  box-shadow: 0 -1px 0 var(--border-light);
+}
+
+.row:hover,
+.row:focus-within {
+  border-radius: 8px;
+  background: var(--bg-hover);
+  box-shadow: none;
+}
+
+.row:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--aou-8);
+}
+
+/* The conversation that is open in the conversation window beside the panel. */
+.rowSelected,
+.rowSelected:hover,
+.rowSelected:focus-within {
+  border-radius: 8px;
+  background: var(--bg-active);
+  box-shadow: none;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.titleMuted {
+  color: var(--text-secondary);
+}
+
+.time {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.sub {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The controls of a line. Their place is always taken, so nothing moves the title when they appear. */
+.controls {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A quiet action that only shows under the pointer or with the keyboard in its row; its room stays reserved. */
+.reveal {
+  visibility: hidden;
+}
+
+.row:hover .reveal,
+.row:focus-within .reveal {
+  visibility: visible;
+}
+
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--bg-3);
+}
+
+.dotOk {
+  background: var(--success);
+}
+
+.dotWarn {
+  background: var(--warning);
+}
+
+.dotDanger {
+  background: var(--danger);
+}
+
+.empty {
+  padding: 28px 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+
+@keyframes desk-skeleton {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.skeletonRow {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 8px;
+}
+
+.skeletonRow + .skeletonRow {
+  box-shadow: 0 -1px 0 var(--border-light);
+}
+
+.skeletonLine {
+  width: 72%;
+  height: 10px;
+  border-radius: 4px;
+  background: var(--bg-2);
+  animation: desk-skeleton 1.2s ease-in-out infinite;
+}
+
+.skeletonTitle {
+  width: 44%;
+  height: 12px;
+}
+
+/* ----------------------------------------------------------------------------------------------------------------
+ * Buttons, the input box, the switch
+ * ------------------------------------------------------------------------------------------------------------- */
+
+.root .panel :global(.arco-btn).btn {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-base);
+  border-radius: 8px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.root .panel :global(.arco-btn).btn:hover {
+  border-color: var(--border-base);
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.root .panel :global(.arco-btn).btn:active {
+  background: var(--bg-active);
+}
+
+.root .panel :global(.arco-btn).btn:focus-visible,
+.root .panel :global(.arco-btn).tab:focus-visible,
+.root .panel :global(.arco-btn).iconButton:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--aou-8) 35%, transparent);
+}
+
+.root .panel :global(.arco-btn).btn.btnMain,
+.root .panel :global(.arco-btn).btn.btnMain:active {
+  border-color: transparent;
+  background: var(--aou-8);
+  color: var(--aou-1);
+}
+
+.root .panel :global(.arco-btn).btn.btnMain:hover {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--aou-8) 88%, var(--bg-base));
+  color: var(--aou-1);
+}
+
+.root .panel :global(.arco-btn).btn.btnGhost {
+  padding: 0 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.root .panel :global(.arco-btn).btn.btnGhost:hover {
+  border-color: transparent;
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+.root .panel :global(.arco-btn).btn.btnTall {
+  height: 34px;
+  font-size: 13px;
+}
+
+/* "Starting…": the button's place while something is on its way; it cannot be pressed. */
+.root .panel :global(.arco-btn).btn.btnPending {
+  color: var(--text-secondary);
+}
+
+.root .panel :global(.arco-btn).btn:global(.arco-btn-disabled) {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.compose {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.root .panel :global(.arco-input).composeInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--aou-8);
+  border-radius: 8px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 20px;
+  user-select: text;
+}
+
+.root .panel :global(.arco-input).composeInput:focus {
+  border-color: var(--aou-8);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--aou-8) 20%, transparent);
+}
+
+.root .panel :global(.arco-input).composeInput::placeholder {
+  color: var(--text-secondary);
+}
+
+.root .panel :global(.arco-switch).switch {
+  flex: none;
+  background-color: var(--bg-3);
+}
+
+.root .panel :global(.arco-switch).switch:global(.arco-switch-checked) {
+  background-color: var(--aou-8);
+}
+
+.root .panel :global(.arco-switch).switch:global(.arco-switch-checked) :global(.arco-switch-dot) {
+  background-color: var(--aou-1);
+  color: var(--aou-8);
+}
+
+/* ----------------------------------------------------------------------------------------------------------------
+ * Status lines and bars
+ * ------------------------------------------------------------------------------------------------------------- */
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.statusText {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statusNormal,
+.statusSuccess {
+  color: var(--text-secondary);
+}
+
+/* A failure is said in the main text colour, marked by a danger dot; the red is not spread over the words. */
+.statusError {
+  color: var(--text-primary);
+}
+
+.statusError::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.bar {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--bg-2);
+}
+
+.barFill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--aou-8);
+  transition: width 200ms ease-out;
+}
+
+.barWarn {
+  background: var(--warning);
+}
+
+.barDanger {
+  background: var(--danger);
+}
+
+.usage + .usage {
+  margin-top: 6px;
+}
+
+.usageName {
+  flex: none;
+  width: 64px;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Lines up under the bar, past the name. */
+.usageNote {
+  padding-left: 72px;
+}
+
+.percent {
+  flex: none;
+  width: 38px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: right;
+}
+
+.count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ----------------------------------------------------------------------------------------------------------------
+ * Less motion
+ * ------------------------------------------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .panel,
+  .panelClosing,
+  .body,
+  .skeletonLine {
+    animation: none;
+  }
+
+  /* The ring is simply there for as long as the ball asks for attention. */
+  .attention .ballFace::after {
+    opacity: 0.9;
+    animation: none;
+  }
+
+  .ballFace,
+  .barFill {
+    transition: none;
+  }
+}

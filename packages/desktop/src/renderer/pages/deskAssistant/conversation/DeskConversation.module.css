@@ -1,0 +1,164 @@
+/*
+ * The desk assistant's conversation window: one card on a transparent window, drawn like the panel beside it (same
+ * corner radius, border and shadow, theme tokens only). The chat inside is Workbarn's own and keeps its own look.
+ */
+
+.root {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  display: flex;
+  /* Transparent room for the card's shadow. */
+  padding: 16px;
+  background: transparent;
+}
+
+/* Towards the panel there is only the gap between the two (the window must not lie over the panel). */
+.sideLeft {
+  padding-right: 8px;
+}
+
+.sideRight {
+  padding-left: 8px;
+}
+
+@keyframes desk-conversation-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.card {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-base);
+  border-radius: 16px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  box-shadow: var(--workbarn-overlay-shadow);
+  animation: desk-conversation-in 160ms ease-out both;
+}
+
+.head {
+  flex: 0 0 44px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--border-base);
+  user-select: none;
+  /* The window is moved by its head. */
+  -webkit-app-region: drag;
+}
+
+.titles {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project {
+  flex: 0 2 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Buttons are pressed, not dragged. */
+.card :global(.arco-btn).headButton,
+.card :global(.arco-btn).iconButton {
+  flex: none;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  -webkit-app-region: no-drag;
+}
+
+.card :global(.arco-btn).headButton {
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.card :global(.arco-btn).iconButton {
+  width: 28px;
+  padding: 0;
+}
+
+.card :global(.arco-btn).headButton:hover,
+.card :global(.arco-btn).iconButton:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.card :global(.arco-btn).headButton:active,
+.card :global(.arco-btn).iconButton:active {
+  background: var(--bg-active);
+}
+
+.card :global(.arco-btn).headButton:focus-visible,
+.card :global(.arco-btn).iconButton:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--aou-8) 35%, transparent);
+}
+
+/* The chat fills the rest; it scrolls inside itself. */
+.body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 8px 12px 12px;
+}
+
+.notice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin: auto;
+  padding: 24px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.notice p {
+  max-width: 360px;
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    animation: none;
+  }
+}

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Refuses a push that would publish a secret, a private file or a private word. Enable once per clone:
+#   git config core.hooksPath tools/hooks
+exec python tools/publish/check.py --pre-push

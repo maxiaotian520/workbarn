@@ -1,0 +1,19 @@
+{
+  "name": "@workbarn/shared-scripts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shared build scripts for Workbarn packages",
+  "type": "commonjs",
+  "exports": {
+    "./prepare-workbarncore": "./src/prepare-workbarncore.js"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "vitest": "^4.1.0"
+  }
+}

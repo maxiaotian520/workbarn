@@ -1,0 +1,49 @@
+.planBar {
+  /* Narrow chat columns: inline bar above the send box (default layout). */
+  position: relative;
+}
+
+.progressTrack {
+  height: 3px;
+  margin: 6px 8px 0;
+  border-radius: 2px;
+  background: var(--color-fill-3);
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  border-radius: 2px;
+  background: rgb(var(--success-6));
+  transition: width 0.3s ease;
+}
+
+/*
+ * Wide chat columns: float the plan in the right-hand gutter, Claude Code style.
+ * `.chat-surface-container` is the inline-size container (see messages.css),
+ * and the message list reserves matching space via `.chat-plan-gutter`.
+ */
+@container (min-width: 1100px) {
+  .planBar {
+    position: absolute;
+    top: 12px;
+    right: 20px;
+    z-index: 5;
+    width: 260px !important;
+    max-height: calc(100% - 200px);
+    margin: 0 !important;
+    padding: 10px 0 !important;
+    border: 1px solid var(--color-border-2) !important;
+    border-radius: 12px;
+    background: var(--color-bg-2);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .planBar .entries {
+    max-height: none !important;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+}

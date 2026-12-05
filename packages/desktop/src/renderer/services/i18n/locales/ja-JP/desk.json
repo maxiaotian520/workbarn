@@ -1,0 +1,148 @@
+{
+  "title": "デスクアシスタント",
+  "send": "送信",
+  "hint": "項目をダブルクリックすると Workbarn で開きます",
+  "tabs": {
+    "messages": "メッセージ",
+    "projects": "会話",
+    "status": "状態",
+    "cron": "スケジュール",
+    "apps": "アプリ"
+  },
+  "empty": {
+    "messages": "返信待ちのメッセージはありません。",
+    "projects": "あなたの回答を待っている会話や、完了したばかりの会話はありません。",
+    "status": "実行中の会話はありません。",
+    "cron": "スケジュールされたタスクはありません。",
+    "apps": "アプリライブラリは空です。"
+  },
+  "messages": {
+    "placeholder": "アシスタントへの指示（例：金曜日で大丈夫と返信して）",
+    "noReply": "返信不要"
+  },
+  "task": {
+    "untitled": "会話",
+    "placeholder": "エージェントに次の指示を伝える"
+  },
+  "status": {
+    "sending": "送信中…",
+    "sent": "送信しました",
+    "working": "処理中…",
+    "waiting": "エージェントが回答し、あなたの返事を待っています",
+    "done": "完了しました",
+    "busy": "エージェントが回答中です。終わってからもう一度送信してください",
+    "noAgent": "メッセージを処理できるエージェントがありません",
+    "failed": "失敗：{{reason}}",
+    "drafted": "下書きができました：{{text}}",
+    "answered": "アシスタントの回答：{{text}}",
+    "confirming": "Windows の確認ダイアログで送信を確認してください",
+    "mailSent": "返信を送信しました",
+    "notSent": "送信されませんでした：{{reason}}"
+  },
+  "time": {
+    "justNow": "たった今",
+    "minutes": "{{count}} 分",
+    "hours": "{{count}} 時間",
+    "days": "{{count}} 日"
+  },
+  "duration": {
+    "minutes": "{{count}} 分",
+    "hours": "{{hours}} 時間 {{minutes}} 分"
+  },
+  "menu": {
+    "open": "Workbarn を開く",
+    "hide": "デスクアシスタントを隠す"
+  },
+  "notify": {
+    "remindersTitle": "{{count}} 件のメッセージが返信を待っています",
+    "more": "…ほか {{count}} 件"
+  },
+  "source": {
+    "inbox": "メッセージ",
+    "improvement": "Workbarn の改善"
+  },
+  "settings": {
+    "enable": "デスクアシスタントを表示",
+    "enableDescription": "デスクトップの最前面に表示される小さなボールです。返信待ちのメッセージ、あなたの回答を待つ会話、実行中の会話を表示します。ボールを右クリックすると隠せます。"
+  },
+  "loading": "読み込み中…",
+  "loadFailed": "読み込めませんでした：{{reason}}",
+  "retry": "再試行",
+  "op": {
+    "running": "処理中…",
+    "done": "完了",
+    "failed": "失敗：{{reason}}"
+  },
+  "cron": {
+    "enable": "有効にする",
+    "disable": "無効にする",
+    "runNow": "今すぐ実行",
+    "next": "次回 {{time}}",
+    "never": "まだ実行されていません",
+    "started": "実行を開始しました",
+    "off": "無効",
+    "lastOk": "前回は成功",
+    "lastError": "前回は失敗",
+    "lastErrorReason": "前回は失敗：{{reason}}",
+    "lastSkipped": "前回はスキップ",
+    "lastMissed": "前回は実行されず"
+  },
+  "apps": {
+    "online": "サービス実行中",
+    "offline": "サービス停止中",
+    "checking": "確認中…",
+    "start": "起動",
+    "open": "開く",
+    "noLauncher": "起動プログラムなし",
+    "starting": "サービスを起動しています。準備ができたら開けます",
+    "startingShort": "起動中…",
+    "startFailed": "起動に失敗：{{reason}}"
+  },
+  "running": {
+    "stop": "停止",
+    "stopped": "停止しました"
+  },
+  "backfill": {
+    "progress": "{{done}} / {{total}}",
+    "paused": "一時停止中",
+    "pause": "一時停止",
+    "resume": "再開",
+    "error": "スキャンエラー：{{reason}}",
+    "preparing": "準備中"
+  },
+  "unread": {
+    "markRead": "既読にする"
+  },
+  "collapse": "閉じる",
+  "groups": {
+    "waiting": "回答待ち",
+    "done": "完了したばかり",
+    "working": "処理中",
+    "unread": "未読",
+    "running": "実行中",
+    "usage": "使用量",
+    "backfill": "メールの初回整理"
+  },
+  "summary": {
+    "toReply": "返信待ち {{count}}",
+    "unread": "未読 {{count}}",
+    "cron": "有効 {{enabled}} · 全 {{total}}",
+    "apps": "実行中 {{running}} · 全 {{total}}"
+  },
+  "actions": {
+    "draft": "下書き",
+    "continue": "続ける",
+    "remove": "外す",
+    "sendToAi": "AI に送る"
+  },
+  "when": {
+    "today": "今日 {{time}}",
+    "tomorrow": "明日 {{time}}",
+    "yesterday": "昨日 {{time}}"
+  },
+  "conversation": {
+    "openMain": "メインウィンドウで開く",
+    "close": "閉じる",
+    "team": "これはチームの会話です。グループチャットはメインウィンドウに表示されます。"
+  }
+}

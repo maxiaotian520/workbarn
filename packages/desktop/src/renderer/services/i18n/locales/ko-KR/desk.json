@@ -1,0 +1,148 @@
+{
+  "title": "데스크 도우미",
+  "send": "보내기",
+  "hint": "항목을 두 번 클릭하면 Workbarn에서 열립니다",
+  "tabs": {
+    "messages": "메시지",
+    "projects": "대화",
+    "status": "상태",
+    "cron": "예약",
+    "apps": "앱"
+  },
+  "empty": {
+    "messages": "답장을 기다리는 메시지가 없습니다.",
+    "projects": "답변을 기다리거나 방금 끝난 대화가 없습니다.",
+    "status": "지금 실행 중인 대화가 없습니다.",
+    "cron": "예약된 작업이 없습니다.",
+    "apps": "앱 라이브러리가 비어 있습니다."
+  },
+  "messages": {
+    "placeholder": "도우미에게 지시하세요. 예: 금요일 괜찮다고 답장해 줘",
+    "noReply": "답장 불필요"
+  },
+  "task": {
+    "untitled": "대화",
+    "placeholder": "에이전트에게 다음 할 일을 알려 주세요"
+  },
+  "status": {
+    "sending": "보내는 중…",
+    "sent": "보냈습니다",
+    "working": "처리 중…",
+    "waiting": "에이전트가 답했고 회신을 기다리고 있습니다",
+    "done": "완료되었습니다",
+    "busy": "에이전트가 답변 중입니다. 끝난 뒤 다시 보내 주세요",
+    "noAgent": "메시지를 처리할 수 있는 에이전트가 없습니다",
+    "failed": "실패: {{reason}}",
+    "drafted": "초안 준비됨: {{text}}",
+    "answered": "도우미의 답변: {{text}}",
+    "confirming": "Windows 확인 창에서 보내기를 확인하세요",
+    "mailSent": "답장을 보냈습니다",
+    "notSent": "보내지 않음: {{reason}}"
+  },
+  "time": {
+    "justNow": "방금",
+    "minutes": "{{count}}분",
+    "hours": "{{count}}시간",
+    "days": "{{count}}일"
+  },
+  "duration": {
+    "minutes": "{{count}}분",
+    "hours": "{{hours}}시간 {{minutes}}분"
+  },
+  "menu": {
+    "open": "Workbarn 열기",
+    "hide": "데스크 도우미 숨기기"
+  },
+  "notify": {
+    "remindersTitle": "메시지 {{count}}개가 답장을 기다리고 있습니다",
+    "more": "…외 {{count}}개"
+  },
+  "source": {
+    "inbox": "메시지",
+    "improvement": "Workbarn 개선"
+  },
+  "settings": {
+    "enable": "데스크 도우미 표시",
+    "enableDescription": "바탕 화면 맨 위에 떠 있는 작은 공입니다. 답장을 기다리는 메시지, 답변을 기다리는 대화, 실행 중인 대화를 보여 줍니다. 공을 마우스 오른쪽 버튼으로 클릭하면 숨길 수 있습니다."
+  },
+  "loading": "불러오는 중…",
+  "loadFailed": "불러오지 못했습니다: {{reason}}",
+  "retry": "다시 시도",
+  "op": {
+    "running": "진행 중…",
+    "done": "완료",
+    "failed": "실패: {{reason}}"
+  },
+  "cron": {
+    "enable": "켜기",
+    "disable": "끄기",
+    "runNow": "지금 실행",
+    "next": "다음 {{time}}",
+    "never": "아직 실행되지 않음",
+    "started": "실행을 시작했습니다",
+    "off": "꺼짐",
+    "lastOk": "지난번 성공",
+    "lastError": "지난번 실패",
+    "lastErrorReason": "지난번 실패: {{reason}}",
+    "lastSkipped": "지난번 건너뜀",
+    "lastMissed": "지난번 놓침"
+  },
+  "apps": {
+    "online": "서비스 실행 중",
+    "offline": "서비스 중지됨",
+    "checking": "확인 중…",
+    "start": "시작",
+    "open": "열기",
+    "noLauncher": "시작 프로그램 없음",
+    "starting": "서비스를 시작하는 중입니다. 준비되면 열 수 있습니다",
+    "startingShort": "시작 중…",
+    "startFailed": "시작하지 못함: {{reason}}"
+  },
+  "running": {
+    "stop": "중지",
+    "stopped": "중지됨"
+  },
+  "backfill": {
+    "progress": "{{done}} / {{total}}",
+    "paused": "일시 중지됨",
+    "pause": "일시 중지",
+    "resume": "계속",
+    "error": "스캔 오류: {{reason}}",
+    "preparing": "준비 중"
+  },
+  "unread": {
+    "markRead": "읽음으로 표시"
+  },
+  "collapse": "접기",
+  "groups": {
+    "waiting": "답변 대기",
+    "done": "방금 완료",
+    "working": "처리 중",
+    "unread": "읽지 않음",
+    "running": "실행 중",
+    "usage": "사용량",
+    "backfill": "메일 첫 정리"
+  },
+  "summary": {
+    "toReply": "답장 대기 {{count}}",
+    "unread": "읽지 않음 {{count}}",
+    "cron": "켜짐 {{enabled}} · 전체 {{total}}",
+    "apps": "실행 중 {{running}} · 전체 {{total}}"
+  },
+  "actions": {
+    "draft": "초안",
+    "continue": "계속",
+    "remove": "제거",
+    "sendToAi": "AI에 보내기"
+  },
+  "when": {
+    "today": "오늘 {{time}}",
+    "tomorrow": "내일 {{time}}",
+    "yesterday": "어제 {{time}}"
+  },
+  "conversation": {
+    "openMain": "메인 창에서 열기",
+    "close": "닫기",
+    "team": "팀 대화입니다. 그룹 채팅은 메인 창에 표시됩니다."
+  }
+}

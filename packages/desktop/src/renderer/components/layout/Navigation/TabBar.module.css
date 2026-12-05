@@ -1,0 +1,24 @@
+.bar {
+  flex-shrink: 0;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid var(--color-border-2);
+  background: var(--color-bg-2);
+}
+
+/* Pages are rendered by TabbedOutlet; the Arco content area stays empty. */
+.bar :global(.arco-tabs-content) {
+  display: none;
+}
+
+.bar :global(.arco-tabs-header-nav::before) {
+  display: none;
+}
+
+.title {
+  display: inline-block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}

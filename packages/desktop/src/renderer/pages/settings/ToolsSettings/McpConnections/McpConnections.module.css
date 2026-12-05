@@ -1,0 +1,83 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  min-height: 72px;
+  border: 1px solid var(--border-base);
+  border-radius: 12px;
+  background: var(--bg-1);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.card:hover {
+  border-color: var(--primary);
+  background: var(--bg-hover);
+}
+
+.muted {
+  opacity: 0.55;
+}
+
+.muted .logo {
+  filter: grayscale(1);
+}
+
+.muted:hover {
+  opacity: 1;
+}
+
+.logoBox {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--bg-2);
+  color: var(--text-primary);
+}
+
+/* Monochrome brand marks follow the theme text color via mask. */
+.logo {
+  width: 22px;
+  height: 22px;
+  background-color: currentColor;
+  mask-size: contain;
+  mask-repeat: no-repeat;
+  mask-position: center;
+}
+
+.statusDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.connected {
+  background: var(--success);
+}
+
+.attention {
+  background: var(--warning);
+}
+
+.failed {
+  background: var(--danger);
+}
+
+.unknown {
+  background: var(--bg-5);
+}

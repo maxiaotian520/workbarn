@@ -1,0 +1,31 @@
+[package]
+name = "workbarn-office"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+workbarn-common.workspace = true
+workbarn-api-types.workspace = true
+workbarn-realtime.workspace = true
+workbarn-auth.workspace = true
+workbarn-file.workspace = true
+workbarn-project.workspace = true
+workbarn-runtime.workspace = true
+axum.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+which.workspace = true
+calamine.workspace = true
+sha1.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+dashmap.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+async-trait.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+rust_xlsxwriter.workspace = true
+tokio = { workspace = true, features = ["test-util", "macros", "rt-multi-thread"] }
+workbarn-db.workspace = true

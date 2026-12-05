@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" role="img" aria-label="Workbarn: a local workbench for your AI agents">
+  <rect width="1280" height="360" rx="28" fill="#fff6e5"/>
+  <g transform="translate(96 76) scale(0.203125)">
+    <rect width="1024" height="1024" rx="228" fill="#b23a2e"/>
+    <polygon points="232,800 232,500 330,330 512,228 694,330 792,500 792,800" fill="#fff6e5"/>
+    <path d="M436 568H588V802H436Z" fill="#b23a2e"/>
+    <circle cx="512" cy="404" r="46" fill="#b23a2e"/>
+  </g>
+  <text x="352" y="170" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="96" font-weight="700" fill="#2b1b17">Workbarn</text>
+  <text x="356" y="228" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="32" fill="#6b4a42">One desktop workbench for the AI agents you already use.</text>
+  <text x="356" y="274" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="24" fill="#b23a2e">Projects · shared memory · teams · schedule · browser · mail · remote IT</text>
+</svg>

@@ -1,0 +1,148 @@
+{
+  "title": "桌面助手",
+  "send": "发送",
+  "hint": "双击任意一项，在 Workbarn 里打开",
+  "tabs": {
+    "messages": "消息",
+    "projects": "对话",
+    "status": "状态",
+    "cron": "定时任务",
+    "apps": "应用"
+  },
+  "empty": {
+    "messages": "没有等你回复的消息",
+    "projects": "没有等你回答或刚做完的对话",
+    "status": "现在没有对话在运行",
+    "cron": "没有定时任务",
+    "apps": "应用库里还没有应用"
+  },
+  "messages": {
+    "placeholder": "告诉 AI 怎么回，例如“周五可以”",
+    "noReply": "不用回"
+  },
+  "task": {
+    "untitled": "对话",
+    "placeholder": "告诉 agent 接下来做什么"
+  },
+  "status": {
+    "sending": "正在发送…",
+    "sent": "已发送",
+    "working": "正在处理…",
+    "waiting": "agent 已回答，等你回复",
+    "done": "已完成",
+    "busy": "agent 正在回答，等它结束后再发",
+    "noAgent": "没有可以处理消息的 agent",
+    "failed": "失败：{{reason}}",
+    "drafted": "已起草回复：{{text}}",
+    "answered": "助手已回答：{{text}}",
+    "confirming": "请在 Windows 确认框里确认发送",
+    "mailSent": "回复已发出",
+    "notSent": "没有发出：{{reason}}"
+  },
+  "time": {
+    "justNow": "刚刚",
+    "minutes": "{{count}} 分钟",
+    "hours": "{{count}} 小时",
+    "days": "{{count}} 天"
+  },
+  "duration": {
+    "minutes": "{{count}} 分钟",
+    "hours": "{{hours}} 小时 {{minutes}} 分钟"
+  },
+  "menu": {
+    "open": "打开 Workbarn",
+    "hide": "隐藏小助手"
+  },
+  "notify": {
+    "remindersTitle": "有 {{count}} 条消息等你回复",
+    "more": "…还有 {{count}} 条"
+  },
+  "source": {
+    "inbox": "消息",
+    "improvement": "改进 Workbarn"
+  },
+  "settings": {
+    "enable": "显示桌面小助手",
+    "enableDescription": "桌面上一个始终在最上层的小球：等你回复的消息、等你回答的对话、正在运行的对话。右键点小球可以隐藏。"
+  },
+  "loading": "正在读取…",
+  "loadFailed": "读取失败：{{reason}}",
+  "retry": "重试",
+  "op": {
+    "running": "进行中…",
+    "done": "已完成",
+    "failed": "失败：{{reason}}"
+  },
+  "cron": {
+    "enable": "启用",
+    "disable": "停用",
+    "runNow": "立即运行",
+    "next": "下次 {{time}}",
+    "never": "还没有运行过",
+    "started": "已开始运行",
+    "off": "已停用",
+    "lastOk": "上次成功",
+    "lastError": "上次失败",
+    "lastErrorReason": "上次失败：{{reason}}",
+    "lastSkipped": "上次已跳过",
+    "lastMissed": "上次错过了"
+  },
+  "apps": {
+    "online": "服务运行中",
+    "offline": "服务已停止",
+    "checking": "检查中…",
+    "start": "启动",
+    "open": "打开",
+    "noLauncher": "没有启动程序",
+    "starting": "正在启动服务，就绪后可以打开",
+    "startingShort": "启动中…",
+    "startFailed": "启动失败：{{reason}}"
+  },
+  "running": {
+    "stop": "停止",
+    "stopped": "已停止"
+  },
+  "backfill": {
+    "progress": "{{done}} / {{total}}",
+    "paused": "已暂停",
+    "pause": "暂停",
+    "resume": "继续",
+    "error": "扫描出错：{{reason}}",
+    "preparing": "正在准备"
+  },
+  "unread": {
+    "markRead": "标为已读"
+  },
+  "collapse": "收起",
+  "groups": {
+    "waiting": "等你回答",
+    "done": "刚做完",
+    "working": "正在处理",
+    "unread": "未读",
+    "running": "正在运行",
+    "usage": "用量",
+    "backfill": "邮件首次整理"
+  },
+  "summary": {
+    "toReply": "等你回复 {{count}}",
+    "unread": "未读 {{count}}",
+    "cron": "已启用 {{enabled}} · 共 {{total}}",
+    "apps": "运行中 {{running}} · 共 {{total}}"
+  },
+  "actions": {
+    "draft": "起草",
+    "continue": "继续",
+    "remove": "移除",
+    "sendToAi": "发给 AI"
+  },
+  "when": {
+    "today": "今天 {{time}}",
+    "tomorrow": "明天 {{time}}",
+    "yesterday": "昨天 {{time}}"
+  },
+  "conversation": {
+    "openMain": "在主窗口打开",
+    "close": "关闭",
+    "team": "这是一个团队对话，群聊在主窗口里显示。"
+  }
+}

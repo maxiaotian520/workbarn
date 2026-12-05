@@ -1,0 +1,148 @@
+{
+  "title": "Assistente de mesa",
+  "send": "Enviar",
+  "hint": "Clique duas vezes em qualquer item para abri-lo no Workbarn",
+  "tabs": {
+    "messages": "Mensagens",
+    "projects": "Conversas",
+    "status": "Status",
+    "cron": "Agendadas",
+    "apps": "Aplicativos"
+  },
+  "empty": {
+    "messages": "Nenhuma mensagem aguarda sua resposta.",
+    "projects": "Nenhuma conversa aguarda você ou acabou de terminar.",
+    "status": "Nenhuma conversa está em execução agora.",
+    "cron": "Não há tarefas agendadas.",
+    "apps": "A biblioteca de aplicativos está vazia."
+  },
+  "messages": {
+    "placeholder": "Diga ao assistente o que fazer, ex.: responda que sexta-feira pode ser",
+    "noReply": "Não precisa responder"
+  },
+  "task": {
+    "untitled": "Conversa",
+    "placeholder": "Diga ao agente o que fazer em seguida"
+  },
+  "status": {
+    "sending": "Enviando…",
+    "sent": "Enviado",
+    "working": "O agente está trabalhando nisso…",
+    "waiting": "O agente respondeu e aguarda você",
+    "done": "Concluído",
+    "busy": "O agente está no meio de uma resposta; envie de novo quando terminar",
+    "noAgent": "Nenhum agente que trabalhe com mensagens está configurado",
+    "failed": "Falhou: {{reason}}",
+    "drafted": "Rascunho pronto: {{text}}",
+    "answered": "O assistente respondeu: {{text}}",
+    "confirming": "Confirme o envio na caixa de diálogo do Windows",
+    "mailSent": "Resposta enviada",
+    "notSent": "Não enviado: {{reason}}"
+  },
+  "time": {
+    "justNow": "agora mesmo",
+    "minutes": "{{count}} min",
+    "hours": "{{count}} h",
+    "days": "{{count}} d"
+  },
+  "duration": {
+    "minutes": "{{count}} min",
+    "hours": "{{hours}} h {{minutes}} min"
+  },
+  "menu": {
+    "open": "Abrir o Workbarn",
+    "hide": "Ocultar o assistente de mesa"
+  },
+  "notify": {
+    "remindersTitle": "{{count}} mensagem(ns) aguardam sua resposta",
+    "more": "…e mais {{count}}"
+  },
+  "source": {
+    "inbox": "Mensagens",
+    "improvement": "Melhorar o Workbarn"
+  },
+  "settings": {
+    "enable": "Mostrar o assistente de mesa",
+    "enableDescription": "Uma pequena bola que fica sobre a área de trabalho: mensagens que aguardam resposta, conversas que aguardam você e o que está em execução. Clique com o botão direito na bola para ocultá-la."
+  },
+  "loading": "Carregando…",
+  "loadFailed": "Não foi possível carregar: {{reason}}",
+  "retry": "Tentar de novo",
+  "op": {
+    "running": "Em andamento…",
+    "done": "Concluído",
+    "failed": "Falhou: {{reason}}"
+  },
+  "cron": {
+    "enable": "Ativar",
+    "disable": "Desativar",
+    "runNow": "Executar agora",
+    "next": "Próxima {{time}}",
+    "never": "Ainda não executada",
+    "started": "Iniciada",
+    "off": "Desativada",
+    "lastOk": "última execução com sucesso",
+    "lastError": "última execução falhou",
+    "lastErrorReason": "última execução falhou: {{reason}}",
+    "lastSkipped": "última execução ignorada",
+    "lastMissed": "última execução perdida"
+  },
+  "apps": {
+    "online": "Serviço em execução",
+    "offline": "Serviço parado",
+    "checking": "Verificando…",
+    "start": "Iniciar",
+    "open": "Abrir",
+    "noLauncher": "Sem programa de início",
+    "starting": "Iniciando o serviço; você poderá abrir quando estiver pronto",
+    "startingShort": "Iniciando…",
+    "startFailed": "Não iniciou: {{reason}}"
+  },
+  "running": {
+    "stop": "Parar",
+    "stopped": "Parado"
+  },
+  "backfill": {
+    "progress": "{{done}} / {{total}}",
+    "paused": "Pausada",
+    "pause": "Pausar",
+    "resume": "Retomar",
+    "error": "Erro na varredura: {{reason}}",
+    "preparing": "Preparando"
+  },
+  "unread": {
+    "markRead": "Marcar como lida"
+  },
+  "collapse": "Recolher",
+  "groups": {
+    "waiting": "Aguardando você",
+    "done": "Acabou de terminar",
+    "working": "Em andamento",
+    "unread": "Não lidas",
+    "running": "Em execução",
+    "usage": "Uso",
+    "backfill": "Primeira organização do e-mail"
+  },
+  "summary": {
+    "toReply": "A responder {{count}}",
+    "unread": "Não lidas {{count}}",
+    "cron": "{{enabled}} ativadas · {{total}} no total",
+    "apps": "{{running}} em execução · {{total}} no total"
+  },
+  "actions": {
+    "draft": "Rascunho",
+    "continue": "Continuar",
+    "remove": "Remover",
+    "sendToAi": "Enviar à IA"
+  },
+  "when": {
+    "today": "hoje {{time}}",
+    "tomorrow": "amanhã {{time}}",
+    "yesterday": "ontem {{time}}"
+  },
+  "conversation": {
+    "openMain": "Abrir na janela principal",
+    "close": "Fechar",
+    "team": "Esta é uma conversa de equipe. O chat em grupo aparece na janela principal."
+  }
+}

@@ -1,0 +1,615 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.header {
+  flex: 0 0 auto;
+  padding: 16px 24px 0;
+}
+
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 24px 24px;
+}
+
+.bodyRow {
+  display: flex;
+  gap: 16px;
+  overflow: hidden;
+}
+
+.bodyMain {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
+}
+
+/* Built-in browser beside the messages while an agent (or the user) is using it. */
+.browserPane {
+  flex: 0 0 46%;
+  min-width: 420px;
+  height: 100%;
+  border: 1px solid var(--color-border-2);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--color-bg-1);
+}
+
+/* Workbarn's own browser: its width is dragged at the left edge; the assistant beside it keeps at least 380px. */
+.browserColumn {
+  position: relative;
+  flex: 0 0 var(--inbox-browser-width, 820px);
+  min-width: 420px;
+  max-width: calc(100% - 396px);
+  height: 100%;
+}
+
+.browserColumn .browserPane {
+  width: 100%;
+  min-width: 0;
+}
+
+/* The drag handle sits in the gap left of the browser. */
+.browserHandle {
+  inset-inline-start: -14px;
+}
+
+.content {
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+/* Mailbox switcher */
+.accounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.accountPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px 0 6px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 17px;
+  background: var(--color-bg-2);
+  color: var(--color-text-1);
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.accountPill:hover {
+  border-color: var(--color-border-3);
+}
+
+.accountPillActive {
+  border-color: rgb(var(--primary-6));
+  background: rgb(var(--primary-1));
+}
+
+.allPill {
+  padding-left: 12px;
+}
+
+.pillProvider {
+  font-weight: 600;
+}
+
+.pillEmail {
+  color: var(--color-text-3);
+}
+
+.pillCount {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: rgb(var(--primary-6));
+  color: var(--color-white);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* Provider marks */
+.mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+
+.markSmall {
+  width: 22px;
+  height: 22px;
+}
+
+.markLarge {
+  width: 38px;
+  height: 38px;
+}
+
+.gmail {
+  background: rgb(var(--red-1));
+  color: rgb(var(--red-6));
+}
+
+.outlook {
+  /* `--arcoblue-*` follows Workbarn's grey primary colour; `--blue-*` stays blue. */
+  background: rgb(var(--blue-1));
+  color: rgb(var(--blue-6));
+}
+
+.teams {
+  background: rgb(var(--purple-1));
+  color: rgb(var(--purple-6));
+}
+
+.whatsapp {
+  background: rgb(var(--green-1));
+  color: rgb(var(--green-6));
+}
+
+.logo {
+  background-color: currentColor;
+  mask-size: contain;
+  mask-repeat: no-repeat;
+  mask-position: center;
+}
+
+.markSmall .logo {
+  width: 12px;
+  height: 12px;
+}
+
+.markLarge .logo {
+  width: 18px;
+  height: 18px;
+}
+
+/* Notices above the list */
+.adsNote {
+  margin-bottom: 12px;
+  color: var(--color-text-3);
+  font-size: 12px;
+}
+
+/* Day groups and message cards */
+.dayTitle {
+  margin: 18px 4px 8px;
+  color: var(--color-text-3);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.card {
+  display: flex;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 10px;
+  background: var(--color-bg-2);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.card:hover {
+  border-color: var(--color-border-3);
+  box-shadow: 0 2px 8px var(--color-fill-2);
+}
+
+.cardAd {
+  opacity: 0.65;
+}
+
+.cardMain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.topLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sender {
+  overflow: hidden;
+  color: var(--color-text-1);
+  font-size: 14px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.unread .sender,
+.unread .subject {
+  font-weight: 600;
+}
+
+.source {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.sourceEmail {
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.time {
+  flex: none;
+  color: var(--color-text-3);
+  font-size: 12px;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgb(var(--primary-6));
+}
+
+.subject {
+  overflow: hidden;
+  color: var(--color-text-1);
+  font-size: 14px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.preview {
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.footer {
+  margin-top: 20px;
+  color: var(--color-text-4);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* Reader */
+.contentWide {
+  height: 100%;
+  max-width: 1680px;
+  margin: 0 auto;
+}
+
+.reader {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+}
+
+/* Message on the left (scrolls), AI and reply on the right (always in view). The right column's width is dragged
+   at its left edge (`--inbox-side-width`); the left one keeps at least 360px. */
+.readerGrid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(360px, 1fr) minmax(360px, var(--inbox-side-width, 680px));
+  gap: 12px;
+  min-height: 0;
+}
+
+.listColumn {
+  min-height: 0;
+  overflow: auto;
+}
+
+.sideColumn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The drag handle sits in the gap left of the assistant column. */
+.sideHandle {
+  inset-inline-start: -12px;
+}
+
+.readerBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mailCard {
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 20px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 10px;
+  background: var(--color-bg-2);
+}
+
+/* Subject, with the way to the topic record beside it. */
+.mailSubjectRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.mailSubject {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text-1);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.mailMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 8px 0 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-border-1);
+  color: var(--color-text-3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.mailBody {
+  color: var(--color-text-1);
+  font-size: 14px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.paneTitle {
+  flex: none;
+  color: var(--color-text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.aiPane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 10px;
+  background: var(--color-bg-2);
+}
+
+/* AI conversation about the message */
+.aiChat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Wraps when the column is narrow: the agent, model and send buttons never run past the card. */
+.aiChatHeader {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.aiChatBody {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.aiStart {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--color-text-3);
+}
+
+.aiPane {
+  flex: 1 1 0;
+  min-height: 360px;
+}
+
+/* Narrow windows: one column, the page scrolls. */
+@media (max-width: 1100px) {
+  .reader {
+    height: auto;
+  }
+
+  .readerGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sideHandle {
+    display: none;
+  }
+
+  .mailCard,
+  .listColumn {
+    overflow: visible;
+  }
+
+  .aiPane {
+    flex: none;
+    height: 640px;
+  }
+}
+
+/* Formatted body */
+.bodyBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.bodyBar :global(.arco-radio-group) {
+  flex: none;
+  white-space: nowrap;
+}
+
+.bodyNote {
+  overflow: hidden;
+  min-width: 0;
+  color: var(--color-text-3);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mailFrame {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--color-border-1);
+  border-radius: 6px;
+  background: var(--color-white);
+}
+
+/* Teams / WhatsApp chats: the bubbles sit directly on the card, no inner frame. */
+.chatFrame {
+  display: block;
+  width: 100%;
+  border: none;
+  border-radius: 8px;
+  background: var(--color-white);
+}
+
+.chatMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-border-1);
+  color: var(--color-text-3);
+  font-size: 12px;
+}
+
+/* Folders. Seven of them do not fit a narrow column on one line: they wrap instead of running past the edge. */
+.folders:global(.arco-radio-group-type-button) {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 2px;
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 12px;
+}
+
+.folders :global(.arco-radio-button) {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* Replies someone is waiting for: the one count that asks for action. */
+.folderCountAlert {
+  background: rgb(var(--warning-6));
+  color: var(--color-white);
+}
+
+.folderCount {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--color-fill-3);
+  color: var(--color-text-2);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+/* Star and flag on a row */
+.markStar,
+.markFlag {
+  display: inline-flex;
+  flex: none;
+}
+
+.markStar {
+  color: rgb(var(--gold-6));
+}
+
+.markFlag {
+  color: rgb(var(--red-6));
+}
+
+/* The assistant before its first message, laid out like the chat. */
+.agentSelect {
+  flex: none;
+  width: 132px;
+}
+
+.agentName {
+  flex: none;
+  color: var(--color-text-1);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.composer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 12px;
+  background: var(--color-bg-1);
+}

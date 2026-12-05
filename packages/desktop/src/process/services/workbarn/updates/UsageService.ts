@@ -1,0 +1,521 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import type { CliEngine, CliUsage, CliUsageState, CliUsageWindow, UsageEngine } from '@/common/platformTypes';
+import { runCommand } from '../processTools';
+import { cliPath } from './CliUpdateService';
+
+/** Usage older than this is read again in the background. */
+export const USAGE_REFRESH_MS = 5 * 60_000;
+/** A login that keeps failing is asked less and less often, down to this. */
+export const USAGE_MAX_WAIT_MS = 30 * 60_000;
+/** A signed-out login is checked again this soon when someone looks: the check is quick, and they may have signed in. */
+const SIGNED_OUT_MS = 60_000;
+const TICK_MS = 60_000;
+const FIRST_TICK_MS = 20_000;
+/** Shown with the last known limits when a CLI answers without any. */
+const NO_LIMITS = 'The CLI answered without any limits.';
+/**
+ * `/usage` is a local command: it reports the subscription limits without a model request, so it uses no tokens.
+ * It runs every few minutes, so it must not start the user's MCP servers (mailboxes, WhatsApp, ...) or hooks.
+ */
+export const CLAUDE_USAGE_ARGS = [
+  '-p',
+  '/usage',
+  '--output-format',
+  'json',
+  '--no-session-persistence',
+  '--strict-mcp-config',
+  '--mcp-config',
+  '{"mcpServers":{}}',
+  '--settings',
+  '{"disableAllHooks":true}',
+];
+// The first `/usage` in a fresh directory can take well over 10 s while Claude Code warms up.
+const TIMEOUT_MS = 60_000;
+
+type RpcCall = { method: string; params?: Record<string, unknown> };
+/** An extra login: its CLI, and the variable that points the CLI at its config folder. */
+export type UsageAccount = { engine: CliEngine; envName: string; dir: string };
+/** What was last read for one login. `failures` counts the failed reads since the last good one. */
+type Login = { usage: CliUsage; at: number; failures: number };
+type Deps = {
+  run: typeof runCommand;
+  rpc: (command: string, calls: RpcCall[], env?: NodeJS.ProcessEnv) => Promise<unknown[]>;
+  now: () => Date;
+  /** Gemini CLI's home: `GEMINI_CLI_HOME` or the user folder, as in the CLI itself; `.gemini` lives inside it. */
+  geminiHome: () => string;
+};
+
+const record = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null);
+const message = (error: unknown): string => (error instanceof Error ? error.message : String(error)).slice(0, 500);
+
+function blank(engine: UsageEngine, checkedAt: string): CliUsage {
+  return {
+    engine,
+    loggedIn: false,
+    email: null,
+    plan: null,
+    method: null,
+    organization: null,
+    windows: [],
+    credits: null,
+    error: null,
+    checkedAt,
+  };
+}
+
+/**
+ * Child environment without Electron's node mode, so the CLIs behave as in a terminal.
+ * `extra` points a CLI at another account's config folder.
+ */
+function cliEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const env = { ...process.env, ...extra };
+  delete env.ELECTRON_RUN_AS_NODE;
+  return env;
+}
+
+/** One key per config folder, however its path is written (the interface and the folder list may differ). */
+const accountKey = (dir: string): string => {
+  const resolved = path.resolve(dir);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+};
+
+/**
+ * What to show after a read: the new answer, or, when it failed, the last known limits of the same account with
+ * their own (older) time and the reason, so a hiccup never empties the page.
+ */
+export function mergeUsage(previous: CliUsage | undefined, next: CliUsage): CliUsage {
+  if (!previous?.loggedIn || (next.email && next.email !== previous.email)) return next;
+  if (next.error) return { ...previous, error: next.error };
+  if (next.loggedIn && !next.windows.length && previous.windows.length) return { ...previous, error: NO_LIMITS };
+  return next;
+}
+
+/** Account fields of `claude auth status --json`; the organization id is deliberately dropped. */
+export function parseClaudeAccount(
+  output: string
+): Pick<CliUsage, 'loggedIn' | 'email' | 'plan' | 'method' | 'organization'> {
+  const data = record(JSON.parse(output));
+  return {
+    loggedIn: data.loggedIn === true,
+    email: text(data.email),
+    plan: text(data.subscriptionType),
+    method: text(data.authMethod),
+    organization: text(data.orgName),
+  };
+}
+
+/**
+ * Parse the text of Claude Code's local `/usage` command, e.g.
+ * `Current week (all models): 86% used · resets Oct 19, 5am (America/Los_Angeles)`.
+ */
+export function parseClaudeUsage(result: string): CliUsageWindow[] {
+  const windows: CliUsageWindow[] = [];
+  for (const line of result.split(/\r?\n/)) {
+    const match = /^\s*(.+?):\s*(\d+(?:\.\d+)?)%\s+used(?:\s*[·•-]\s*resets\s+(.+?))?\s*$/i.exec(line);
+    if (!match) continue;
+    const label = match[1].trim();
+    const model = /^current week \((.+)\)$/i.exec(label)?.[1];
+    const kind: CliUsageWindow['kind'] = /^current session$/i.test(label)
+      ? 'session'
+      : model && /^all models$/i.test(model)
+        ? 'week'
+        : model
+          ? 'weekModel'
+          : 'window';
+    windows.push({
+      kind,
+      label,
+      ...(kind === 'weekModel' ? { model } : {}),
+      usedPercent: Number(match[2]),
+      resetsAt: null,
+      ...(match[3] ? { resetsText: match[3].trim() } : {}),
+    });
+  }
+  return windows;
+}
+
+/** Account fields of Codex `account/read`; routing ids are deliberately dropped. */
+export function parseCodexAccount(result: unknown): Pick<CliUsage, 'loggedIn' | 'email' | 'plan' | 'method'> {
+  const account = record(record(result).account);
+  return {
+    loggedIn: Object.keys(account).length > 0,
+    email: text(account.email),
+    plan: text(account.planType),
+    method: text(account.type),
+  };
+}
+
+function codexWindow(value: unknown, prefix: string | null): CliUsageWindow | null {
+  const row = record(value);
+  if (typeof row.usedPercent !== 'number') return null;
+  const minutes = typeof row.windowDurationMins === 'number' ? row.windowDurationMins : undefined;
+  const kind: CliUsageWindow['kind'] = prefix
+    ? 'window'
+    : minutes === 300
+      ? 'session'
+      : minutes === 10080
+        ? 'week'
+        : 'window';
+  return {
+    kind,
+    label: prefix ?? '',
+    ...(minutes !== undefined ? { minutes } : {}),
+    usedPercent: row.usedPercent,
+    resetsAt: typeof row.resetsAt === 'number' ? new Date(row.resetsAt * 1000).toISOString() : null,
+  };
+}
+
+/** Usage windows and credits of Codex `account/rateLimits/read`, including extra per-model limits. */
+export function parseCodexRateLimits(result: unknown): Pick<CliUsage, 'windows' | 'credits'> {
+  const data = record(result);
+  const limits = Object.values(record(data.rateLimitsByLimitId));
+  if (!limits.length && data.rateLimits) limits.push(data.rateLimits);
+  const windows: CliUsageWindow[] = [];
+  let credits: CliUsage['credits'] = null;
+  for (const limit of limits) {
+    const row = record(limit);
+    const extra = row.limitId && row.limitId !== 'codex' ? text(row.limitName) || text(row.limitId) : null;
+    for (const window of [row.primary, row.secondary]) {
+      const parsed = codexWindow(window, extra);
+      if (parsed) windows.push(parsed);
+    }
+    const credit = record(row.credits);
+    if (!credits && credit.hasCredits === true)
+      credits = { balance: String(credit.balance ?? ''), unlimited: credit.unlimited === true };
+  }
+  return { windows, credits };
+}
+
+/** Gemini CLI's `security.auth.selectedType` values (its AuthType enum) shown as the sign-in method. */
+const GEMINI_METHODS: Record<string, string> = {
+  'oauth-personal': 'Google',
+  'gemini-api-key': 'Gemini API key',
+  'vertex-ai': 'Vertex AI',
+  'cloud-shell': 'Cloud Shell',
+  'compute-default-credentials': 'Google Cloud',
+  gateway: 'Gateway',
+};
+
+/**
+ * Gemini CLI account from its own non-secret files: the sign-in method in `settings.json`, the active Google account
+ * in `google_accounts.json`, and whether `oauth_creds.json` exists. The credential file itself is never opened, and
+ * limits are not read: the CLI only shows them inside an interactive session (`/stats`).
+ */
+export function readGeminiAccount(
+  files: { settings: string | null; accounts: string | null; hasOauthCreds: boolean },
+  env: NodeJS.ProcessEnv
+): Pick<CliUsage, 'loggedIn' | 'email' | 'method' | 'limitsInteractiveOnly'> {
+  const parse = (raw: string | null): Record<string, unknown> => {
+    try {
+      return raw ? record(JSON.parse(raw)) : {};
+    } catch {
+      return {};
+    }
+  };
+  const selected = text(record(record(parse(files.settings).security).auth).selectedType);
+  const email = text(parse(files.accounts).active);
+  const loggedIn =
+    selected === 'oauth-personal'
+      ? Boolean(email) && files.hasOauthCreds
+      : selected === 'gemini-api-key'
+        ? Boolean(text(env.GEMINI_API_KEY))
+        : selected === 'vertex-ai'
+          ? Boolean(text(env.GOOGLE_API_KEY) || text(env.GOOGLE_CLOUD_PROJECT))
+          : Boolean(selected);
+  return {
+    loggedIn,
+    email: selected === 'oauth-personal' ? email : null,
+    method: selected ? (GEMINI_METHODS[selected] ?? selected) : null,
+    limitsInteractiveOnly: true,
+  };
+}
+
+/** Run a short JSON-RPC conversation with `codex app-server` over stdio and return each call's result. */
+export function codexAppServerRpc(command: string, calls: RpcCall[], env = cliEnv()): Promise<unknown[]> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, ['app-server'], {
+      env,
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    const results: unknown[] = [];
+    let buffer = '';
+    let done = false;
+    const finish = (error?: Error): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      child.kill();
+      if (error) reject(error);
+      else resolve(results);
+    };
+    const timer = setTimeout(() => finish(new Error('Codex app-server timed out.')), TIMEOUT_MS);
+    const send = (body: Record<string, unknown>): void => {
+      child.stdin.write(JSON.stringify(body) + '\n');
+    };
+    child.on('error', (error) => finish(error));
+    child.on('close', () => finish(new Error('Codex app-server exited before answering.')));
+    child.stdout.on('data', (chunk: Buffer) => {
+      buffer += chunk.toString();
+      let index: number;
+      while ((index = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, index).trim();
+        buffer = buffer.slice(index + 1);
+        if (!line) continue;
+        let reply: Record<string, unknown>;
+        try {
+          reply = record(JSON.parse(line));
+        } catch {
+          continue;
+        }
+        // Only answers carry a numeric id without a method; skip notifications and server requests.
+        if (typeof reply.id !== 'number' || reply.method) continue;
+        if (reply.error) return finish(new Error(text(record(reply.error).message) || 'Codex app-server error.'));
+        if (reply.id === 0) {
+          send({ method: 'initialized' });
+          calls.forEach((call, position) => send({ id: position + 1, method: call.method, params: call.params ?? {} }));
+          continue;
+        }
+        results[reply.id - 1] = reply.result;
+        if (calls.every((_call, position) => position in results)) finish();
+      }
+    });
+    send({ id: 0, method: 'initialize', params: { clientInfo: { name: 'workbarn', version: '1' } } });
+  });
+}
+
+/**
+ * Reads who is logged in to each CLI and how much of its subscription limits are used.
+ * Everything comes from the CLIs themselves; Workbarn never reads or stores their credentials.
+ *
+ * Asking takes seconds, so it happens in the background (`start`): readers get what was last read at once, also
+ * after a restart (it is kept in `usage-cache.json`: account names and percentages). None of it uses tokens.
+ */
+export class UsageService {
+  /** Keyed by engine for the CLIs' own logins and by config folder for extra accounts. */
+  private readonly logins: Map<string, Login>;
+  private readonly pending = new Map<string, Promise<CliUsage>>();
+  private readonly file: string;
+  private readonly deps: Deps;
+  /** Working directory for the CLI calls so they never run inside a user project. */
+  private readonly scratch: string;
+
+  constructor(stateRoot: string, deps: Partial<Deps> = {}) {
+    this.scratch = path.join(stateRoot, 'usage-scratch');
+    this.file = path.join(stateRoot, 'usage-cache.json');
+    this.logins = this.load();
+    this.deps = {
+      run: runCommand,
+      rpc: codexAppServerRpc,
+      now: () => new Date(),
+      geminiHome: () => text(process.env.GEMINI_CLI_HOME) ?? os.homedir(),
+      ...deps,
+    };
+  }
+
+  /**
+   * What was last read, at once; anything old is read again in the background. Waits for the CLIs only when there
+   * is nothing to show yet, or with `force` (the refresh button).
+   */
+  async read(force = false): Promise<CliUsageState> {
+    const [claude, codex] = await Promise.all([
+      this.get('claude', () => this.claude(), force),
+      this.get('codex', () => this.codex(), force),
+    ]);
+    return { claude, codex, gemini: this.gemini() };
+  }
+
+  /** Usage of one extra account: the same CLI calls, pointed at that account's config folder. */
+  async readAccount(engine: CliEngine, envName: string, dir: string, force = false): Promise<CliUsage> {
+    return this.get(accountKey(dir), this.accountReader({ engine, envName, dir }), force);
+  }
+
+  /** Drops what is known about an extra account (it was removed, or is about to sign in again). */
+  forget(dir: string): void {
+    if (this.logins.delete(accountKey(dir))) this.save();
+  }
+
+  /**
+   * Keeps the usage of every login up to date in the background, one login after the other; returns the function
+   * that stops it. `accounts` lists the extra accounts there are at that moment.
+   */
+  start(accounts: () => UsageAccount[]): () => void {
+    let busy = false;
+    const tick = async (): Promise<void> => {
+      if (busy) return;
+      busy = true;
+      try {
+        await this.refreshDue(accounts());
+      } catch (error) {
+        console.warn('[Usage] Background refresh failed:', message(error));
+      } finally {
+        busy = false;
+      }
+    };
+    const first = setTimeout(() => void tick(), FIRST_TICK_MS);
+    const timer = setInterval(() => void tick(), TICK_MS);
+    first.unref?.();
+    timer.unref?.();
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }
+
+  /** Reads every login whose usage is due, and forgets extra accounts that no longer exist. */
+  async refreshDue(accounts: UsageAccount[]): Promise<void> {
+    const readers = new Map<string, () => Promise<CliUsage>>([
+      ['claude', () => this.claude()],
+      ['codex', () => this.codex()],
+      ...accounts.map((account): [string, () => Promise<CliUsage>] => [
+        accountKey(account.dir),
+        this.accountReader(account),
+      ]),
+    ]);
+    const gone = [...this.logins.keys()].filter((key) => !readers.has(key));
+    for (const key of gone) this.logins.delete(key);
+    if (gone.length) this.save();
+    for (const [key, read] of readers) {
+      // One at a time: each read starts a CLI.
+      // eslint-disable-next-line no-await-in-loop
+      if (this.due(this.logins.get(key))) await this.refresh(key, read);
+    }
+  }
+
+  private accountReader({ engine, envName, dir }: UsageAccount): () => Promise<CliUsage> {
+    const env = cliEnv({ [envName]: dir });
+    return () => (engine === 'claude' ? this.claude(env) : this.codex(env));
+  }
+
+  private age(login: Login): number {
+    const age = this.deps.now().getTime() - login.at;
+    // The clock was set back: what is known is of unknown age.
+    return age < 0 ? Number.POSITIVE_INFINITY : age;
+  }
+
+  private due(login: Login | undefined): boolean {
+    return !login || this.age(login) >= Math.min(USAGE_MAX_WAIT_MS, USAGE_REFRESH_MS * 2 ** login.failures);
+  }
+
+  private get(key: string, read: () => Promise<CliUsage>, force: boolean): Promise<CliUsage> {
+    const login = this.logins.get(key);
+    if (force || !login) return this.refresh(key, read);
+    const { usage } = login;
+    if (!usage.loggedIn && !usage.error && this.age(login) >= SIGNED_OUT_MS) return this.refresh(key, read);
+    if (this.due(login)) void this.refresh(key, read);
+    return Promise.resolve(usage);
+  }
+
+  /** Reads one login now; readers that ask meanwhile share the same read. Never rejects: errors are in the usage. */
+  private refresh(key: string, read: () => Promise<CliUsage>): Promise<CliUsage> {
+    const running = this.pending.get(key);
+    if (running) return running;
+    const started = read()
+      .then((next) => {
+        const previous = this.logins.get(key);
+        const usage = mergeUsage(previous?.usage, next);
+        const failures = usage.error ? (previous?.failures ?? 0) + 1 : 0;
+        this.logins.set(key, { usage, at: this.deps.now().getTime(), failures });
+        this.save();
+        return usage;
+      })
+      .finally(() => {
+        this.pending.delete(key);
+      });
+    this.pending.set(key, started);
+    return started;
+  }
+
+  private load(): Map<string, Login> {
+    const logins = new Map<string, Login>();
+    try {
+      const saved = record(record(JSON.parse(fs.readFileSync(this.file, 'utf8'))).logins);
+      for (const [key, value] of Object.entries(saved)) {
+        const { usage, at, failures } = record(value);
+        if (typeof at !== 'number' || !Array.isArray(record(usage).windows)) continue;
+        logins.set(key, { usage: usage as CliUsage, at, failures: typeof failures === 'number' ? failures : 0 });
+      }
+    } catch {
+      // Nothing saved yet, or not readable: everything is simply read again.
+    }
+    return logins;
+  }
+
+  private save(): void {
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      fs.writeFileSync(this.file + '.tmp', JSON.stringify({ logins: Object.fromEntries(this.logins) }));
+      fs.renameSync(this.file + '.tmp', this.file);
+    } catch (error) {
+      console.warn('[Usage] Could not save the last usage:', message(error));
+    }
+  }
+
+  private async claude(env = cliEnv()): Promise<CliUsage> {
+    const usage = blank('claude', this.deps.now().toISOString());
+    const command = cliPath('claude');
+    try {
+      fs.mkdirSync(this.scratch, { recursive: true });
+      // Signed out, `auth status` still prints its JSON (`loggedIn: false`) but exits 1.
+      const status = await this.deps.run(command, ['auth', 'status', '--json'], this.scratch, {
+        timeout: TIMEOUT_MS,
+        env,
+        okExitCodes: [1],
+      });
+      Object.assign(usage, parseClaudeAccount(status));
+      if (!usage.loggedIn) return usage;
+      const output = await this.deps.run(command, CLAUDE_USAGE_ARGS, this.scratch, { timeout: TIMEOUT_MS, env });
+      usage.windows = parseClaudeUsage(String(record(JSON.parse(output)).result ?? ''));
+    } catch (error) {
+      usage.error = message(error);
+    }
+    return usage;
+  }
+
+  /** Local files only: no process is started and no request is sent. */
+  private gemini(): CliUsage {
+    const usage = blank('gemini', this.deps.now().toISOString());
+    try {
+      const dir = path.join(this.deps.geminiHome(), '.gemini');
+      const read = (name: string): string | null => {
+        const file = path.join(dir, name);
+        return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+      };
+      Object.assign(
+        usage,
+        readGeminiAccount(
+          {
+            settings: read('settings.json'),
+            accounts: read('google_accounts.json'),
+            hasOauthCreds: fs.existsSync(path.join(dir, 'oauth_creds.json')),
+          },
+          process.env
+        )
+      );
+    } catch (error) {
+      usage.error = message(error);
+    }
+    return usage;
+  }
+
+  private async codex(env = cliEnv()): Promise<CliUsage> {
+    const usage = blank('codex', this.deps.now().toISOString());
+    try {
+      const [account, limits] = await this.deps.rpc(
+        cliPath('codex'),
+        [{ method: 'account/read' }, { method: 'account/rateLimits/read' }],
+        env
+      );
+      Object.assign(usage, parseCodexAccount(account));
+      if (usage.loggedIn) Object.assign(usage, parseCodexRateLimits(limits));
+    } catch (error) {
+      usage.error = message(error);
+    }
+    return usage;
+  }
+}

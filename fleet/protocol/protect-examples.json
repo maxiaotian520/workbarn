@@ -1,0 +1,27 @@
+{
+  "notes": "Protection-pattern matcher fixture (rules.md section 15.3). Host (TypeScript) and agent (Rust) must both return exactly `protected` for every case. Matching is case-insensitive; '/' is treated as '\\'. '*' matches any characters except '\\'; '**' matches any characters including '\\'. A pattern without '\\' matches the file or folder NAME of the path or of any of its parent folders. A pattern with '\\' matches the full path or any parent folder of it (so it protects the whole subtree).",
+  "examples": [
+    { "pattern": "*.pst", "path": "C:\\Users\\w\\Documents\\Outlook Files\\mail.PST", "protected": true },
+    { "pattern": "*.pst", "path": "C:\\Users\\w\\Documents\\mail.pst.bak", "protected": false },
+    { "pattern": "*.ost", "path": "C:\\Users\\w\\AppData\\Local\\Temp\\x.tmp", "protected": false },
+    { "pattern": "C:\\Users\\*\\OneDrive*", "path": "C:\\Users\\w\\OneDrive - Acme Corp\\Docs\\a.docx", "protected": true },
+    { "pattern": "C:\\Users\\*\\OneDrive*", "path": "C:\\Users\\w\\OneDrive", "protected": true },
+    { "pattern": "C:\\Users\\*\\OneDrive*", "path": "C:\\Users\\w\\Downloads\\OneDriveSetup.exe", "protected": false },
+    { "pattern": "C:\\Users\\*\\OneDrive*", "path": "c:/users/w/onedrive/a.txt", "protected": true },
+    { "pattern": "C:\\Users\\*\\AppData\\Local\\Microsoft\\Outlook", "path": "C:\\Users\\w\\AppData\\Local\\Microsoft\\Outlook\\RoamCache\\x.dat", "protected": true },
+    { "pattern": "C:\\Users\\*\\AppData\\Local\\Microsoft\\Outlook", "path": "C:\\Users\\w\\AppData\\Local\\Microsoft\\OutlookX\\a", "protected": false },
+    { "pattern": "**\\User Data\\**\\Login Data*", "path": "C:\\Users\\w\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Login Data", "protected": true },
+    { "pattern": "**\\User Data\\**\\Login Data*", "path": "C:\\Users\\w\\AppData\\Local\\Google\\Chrome\\User Data\\Profile 2\\Login Data For Account", "protected": true },
+    { "pattern": "**\\User Data\\**\\Login Data*", "path": "C:\\Users\\w\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Cache\\Cache_Data\\data_1", "protected": false },
+    { "pattern": "**\\User Data\\Local State", "path": "C:\\Users\\w\\AppData\\Local\\Microsoft\\Edge\\User Data\\Local State", "protected": true },
+    { "pattern": "**\\User Data\\**\\*Preferences", "path": "C:\\Users\\w\\AppData\\Local\\Microsoft\\Edge\\User Data\\Default\\Secure Preferences", "protected": true },
+    { "pattern": "**\\.ssh", "path": "C:\\Users\\w\\.ssh\\id_ed25519", "protected": true },
+    { "pattern": "**\\.ssh", "path": "C:\\Users\\w\\ssh-notes.txt", "protected": false },
+    { "pattern": "key4.db", "path": "C:\\Users\\w\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\ab.default\\key4.db", "protected": true },
+    { "pattern": "*.key", "path": "C:\\Users\\w\\Desktop\\server.key", "protected": true },
+    { "pattern": "*.key", "path": "C:\\Users\\w\\Desktop\\keynote.pptx", "protected": false },
+    { "pattern": "C:\\Users\\*\\Desktop", "path": "C:\\Users\\w\\Desktop", "protected": true },
+    { "pattern": "C:\\Users\\*\\Desktop", "path": "C:\\Users\\w\\Desktop2\\a.txt", "protected": false },
+    { "pattern": "C:\\Users\\Tony\\Downloads\\keep", "path": "C:\\Users\\tony\\downloads\\KEEP\\x.iso", "protected": true }
+  ]
+}

@@ -1,0 +1,148 @@
+{
+  "title": "Desk assistant",
+  "send": "Send",
+  "hint": "Double-click any item to open it in Workbarn",
+  "tabs": {
+    "messages": "Messages",
+    "projects": "Chats",
+    "status": "Status",
+    "cron": "Scheduled",
+    "apps": "Apps"
+  },
+  "empty": {
+    "messages": "No message is waiting for your reply.",
+    "projects": "No conversation is waiting for you or has just finished.",
+    "status": "No conversation is running right now.",
+    "cron": "There are no scheduled tasks.",
+    "apps": "The application library is empty."
+  },
+  "messages": {
+    "placeholder": "Tell the AI how to reply, e.g. \"Friday works\"",
+    "noReply": "No reply needed"
+  },
+  "task": {
+    "untitled": "Conversation",
+    "placeholder": "Tell the agent what to do next"
+  },
+  "status": {
+    "sending": "Sending…",
+    "sent": "Sent",
+    "working": "The agent is working on it…",
+    "waiting": "The agent has answered and is waiting for you",
+    "done": "Done",
+    "busy": "The agent is in the middle of a reply; send again when it has finished",
+    "noAgent": "No agent that can work on messages is set up",
+    "failed": "Failed: {{reason}}",
+    "drafted": "Draft ready: {{text}}",
+    "answered": "The assistant answered: {{text}}",
+    "confirming": "Confirm sending in the Windows dialog",
+    "mailSent": "Reply sent",
+    "notSent": "Not sent: {{reason}}"
+  },
+  "time": {
+    "justNow": "just now",
+    "minutes": "{{count}} min",
+    "hours": "{{count}} h",
+    "days": "{{count}} d"
+  },
+  "duration": {
+    "minutes": "{{count}} min",
+    "hours": "{{hours}} h {{minutes}} min"
+  },
+  "menu": {
+    "open": "Open Workbarn",
+    "hide": "Hide desk assistant"
+  },
+  "notify": {
+    "remindersTitle": "{{count}} message(s) are waiting for your reply",
+    "more": "…and {{count}} more"
+  },
+  "source": {
+    "inbox": "Messages",
+    "improvement": "Improve Workbarn"
+  },
+  "settings": {
+    "enable": "Show desk assistant",
+    "enableDescription": "A small ball that stays on top of the desktop: messages awaiting a reply, conversations waiting for you, and what is running. Right-click the ball to hide it."
+  },
+  "loading": "Loading…",
+  "loadFailed": "Could not load: {{reason}}",
+  "retry": "Try again",
+  "op": {
+    "running": "Working…",
+    "done": "Done",
+    "failed": "Failed: {{reason}}"
+  },
+  "cron": {
+    "enable": "Turn on",
+    "disable": "Turn off",
+    "runNow": "Run now",
+    "next": "Next {{time}}",
+    "never": "Not run yet",
+    "started": "Started",
+    "off": "Off",
+    "lastOk": "last run succeeded",
+    "lastError": "last run failed",
+    "lastErrorReason": "last run failed: {{reason}}",
+    "lastSkipped": "last run skipped",
+    "lastMissed": "last run missed"
+  },
+  "apps": {
+    "online": "Service running",
+    "offline": "Service stopped",
+    "checking": "Checking…",
+    "start": "Start",
+    "open": "Open",
+    "noLauncher": "No start program",
+    "starting": "Starting the service; you can open it once it is ready",
+    "startingShort": "Starting…",
+    "startFailed": "Did not start: {{reason}}"
+  },
+  "running": {
+    "stop": "Stop",
+    "stopped": "Stopped"
+  },
+  "backfill": {
+    "progress": "{{done}} / {{total}}",
+    "paused": "Paused",
+    "pause": "Pause",
+    "resume": "Resume",
+    "error": "Scan error: {{reason}}",
+    "preparing": "Getting ready"
+  },
+  "unread": {
+    "markRead": "Mark as read"
+  },
+  "collapse": "Collapse",
+  "groups": {
+    "waiting": "Waiting for you",
+    "done": "Just finished",
+    "working": "Working on it",
+    "unread": "Unread",
+    "running": "Running",
+    "usage": "Usage",
+    "backfill": "First mailbox tidy-up"
+  },
+  "summary": {
+    "toReply": "To reply {{count}}",
+    "unread": "Unread {{count}}",
+    "cron": "{{enabled}} on · {{total}} in all",
+    "apps": "{{running}} running · {{total}} in all"
+  },
+  "actions": {
+    "draft": "Draft",
+    "continue": "Continue",
+    "remove": "Remove",
+    "sendToAi": "Send to AI"
+  },
+  "when": {
+    "today": "today {{time}}",
+    "tomorrow": "tomorrow {{time}}",
+    "yesterday": "yesterday {{time}}"
+  },
+  "conversation": {
+    "openMain": "Open in main window",
+    "close": "Close",
+    "team": "This is a team conversation. Its group chat is shown in the main window."
+  }
+}

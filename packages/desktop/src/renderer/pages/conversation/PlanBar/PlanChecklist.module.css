@@ -1,0 +1,63 @@
+.checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 10px;
+  background: var(--color-bg-2);
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+
+.items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.marker {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 20px;
+}
+
+.empty {
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--color-border-3);
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+
+.done {
+  color: var(--color-text-3);
+}
+
+.current {
+  color: var(--color-text-1);
+  font-weight: 500;
+}
+
+.waiting {
+  color: var(--color-text-2);
+}

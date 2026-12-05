@@ -1,0 +1,148 @@
+{
+  "title": "Desktop-Assistent",
+  "send": "Senden",
+  "hint": "Doppelklicken Sie auf einen Eintrag, um ihn in Workbarn zu öffnen",
+  "tabs": {
+    "messages": "Nachrichten",
+    "projects": "Chats",
+    "status": "Status",
+    "cron": "Geplant",
+    "apps": "Apps"
+  },
+  "empty": {
+    "messages": "Keine Nachricht wartet auf Ihre Antwort.",
+    "projects": "Keine Unterhaltung wartet auf Sie oder wurde gerade beendet.",
+    "status": "Zurzeit läuft keine Unterhaltung.",
+    "cron": "Es gibt keine geplanten Aufgaben.",
+    "apps": "Die App-Bibliothek ist leer."
+  },
+  "messages": {
+    "placeholder": "Sagen Sie dem Assistenten, was zu tun ist, z. B. antworte, dass Freitag passt",
+    "noReply": "Keine Antwort nötig"
+  },
+  "task": {
+    "untitled": "Unterhaltung",
+    "placeholder": "Sagen Sie dem Agenten, was als Nächstes zu tun ist"
+  },
+  "status": {
+    "sending": "Wird gesendet…",
+    "sent": "Gesendet",
+    "working": "Der Agent arbeitet daran…",
+    "waiting": "Der Agent hat geantwortet und wartet auf Sie",
+    "done": "Erledigt",
+    "busy": "Der Agent antwortet gerade; senden Sie erneut, wenn er fertig ist",
+    "noAgent": "Es ist kein Agent eingerichtet, der Nachrichten bearbeiten kann",
+    "failed": "Fehlgeschlagen: {{reason}}",
+    "drafted": "Entwurf fertig: {{text}}",
+    "answered": "Der Assistent hat geantwortet: {{text}}",
+    "confirming": "Bestätigen Sie das Senden im Windows-Dialog",
+    "mailSent": "Antwort gesendet",
+    "notSent": "Nicht gesendet: {{reason}}"
+  },
+  "time": {
+    "justNow": "gerade eben",
+    "minutes": "{{count}} Min.",
+    "hours": "{{count}} Std.",
+    "days": "{{count}} T."
+  },
+  "duration": {
+    "minutes": "{{count}} Min.",
+    "hours": "{{hours}} Std. {{minutes}} Min."
+  },
+  "menu": {
+    "open": "Workbarn öffnen",
+    "hide": "Desktop-Assistenten ausblenden"
+  },
+  "notify": {
+    "remindersTitle": "{{count}} Nachricht(en) warten auf Ihre Antwort",
+    "more": "…und {{count}} weitere"
+  },
+  "source": {
+    "inbox": "Nachrichten",
+    "improvement": "Workbarn verbessern"
+  },
+  "settings": {
+    "enable": "Desktop-Assistenten anzeigen",
+    "enableDescription": "Eine kleine Kugel, die immer im Vordergrund bleibt: Nachrichten, die auf eine Antwort warten, Unterhaltungen, die auf Sie warten, und was gerade läuft. Klicken Sie mit der rechten Maustaste auf die Kugel, um sie auszublenden."
+  },
+  "loading": "Wird geladen…",
+  "loadFailed": "Laden fehlgeschlagen: {{reason}}",
+  "retry": "Erneut versuchen",
+  "op": {
+    "running": "Läuft…",
+    "done": "Erledigt",
+    "failed": "Fehlgeschlagen: {{reason}}"
+  },
+  "cron": {
+    "enable": "Einschalten",
+    "disable": "Ausschalten",
+    "runNow": "Jetzt ausführen",
+    "next": "Nächste {{time}}",
+    "never": "Noch nicht ausgeführt",
+    "started": "Gestartet",
+    "off": "Aus",
+    "lastOk": "letzte Ausführung erfolgreich",
+    "lastError": "letzte Ausführung fehlgeschlagen",
+    "lastErrorReason": "letzte Ausführung fehlgeschlagen: {{reason}}",
+    "lastSkipped": "letzte Ausführung übersprungen",
+    "lastMissed": "letzte Ausführung verpasst"
+  },
+  "apps": {
+    "online": "Dienst läuft",
+    "offline": "Dienst gestoppt",
+    "checking": "Wird geprüft…",
+    "start": "Starten",
+    "open": "Öffnen",
+    "noLauncher": "Kein Startprogramm",
+    "starting": "Dienst wird gestartet; öffnen, sobald er bereit ist",
+    "startingShort": "Startet…",
+    "startFailed": "Nicht gestartet: {{reason}}"
+  },
+  "running": {
+    "stop": "Stoppen",
+    "stopped": "Gestoppt"
+  },
+  "backfill": {
+    "progress": "{{done}} / {{total}}",
+    "paused": "Pausiert",
+    "pause": "Pausieren",
+    "resume": "Fortsetzen",
+    "error": "Scanfehler: {{reason}}",
+    "preparing": "Wird vorbereitet"
+  },
+  "unread": {
+    "markRead": "Als gelesen markieren"
+  },
+  "collapse": "Einklappen",
+  "groups": {
+    "waiting": "Wartet auf Sie",
+    "done": "Gerade beendet",
+    "working": "In Arbeit",
+    "unread": "Ungelesen",
+    "running": "Läuft",
+    "usage": "Nutzung",
+    "backfill": "Erstes Ordnen der Postfächer"
+  },
+  "summary": {
+    "toReply": "Zu beantworten {{count}}",
+    "unread": "Ungelesen {{count}}",
+    "cron": "{{enabled}} aktiv · {{total}} gesamt",
+    "apps": "{{running}} laufen · {{total}} gesamt"
+  },
+  "actions": {
+    "draft": "Entwurf",
+    "continue": "Fortsetzen",
+    "remove": "Entfernen",
+    "sendToAi": "An KI senden"
+  },
+  "when": {
+    "today": "heute {{time}}",
+    "tomorrow": "morgen {{time}}",
+    "yesterday": "gestern {{time}}"
+  },
+  "conversation": {
+    "openMain": "Im Hauptfenster öffnen",
+    "close": "Schließen",
+    "team": "Dies ist eine Team-Unterhaltung. Der Gruppenchat wird im Hauptfenster angezeigt."
+  }
+}

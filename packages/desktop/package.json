@@ -1,0 +1,10 @@
+{
+  "name": "@workbarn/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Workbarn desktop Electron application",
+  "main": "../../out/main/index.js",
+  "dependencies": {
+    "@workbarn/web-host": "workspace:*"
+  }
+}

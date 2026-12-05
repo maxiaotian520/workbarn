@@ -1,0 +1,10 @@
+{
+  "hosts": ["office-host:47800", "192.0.2.10:47800"],
+  "pinned_fingerprint": "REPLACE_WITH_HOST_TLS_CERT_SHA256",
+  "enrollment_code": "REPLACE_WITH_ONE_TIME_CODE",
+  "device_id": "",
+  "tailscale_authkey": "",
+  "data_dir": "C:\\ProgramData\\Workbarn Fleet Agent",
+  "install_dir": "C:\\Program Files\\Workbarn Fleet Agent",
+  "heartbeat_secs": 30
+}

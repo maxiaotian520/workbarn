@@ -1,0 +1,271 @@
+/* Rows of the "awaiting reply" and "topics" lists */
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 10px;
+  background: var(--color-bg-2);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.row:hover {
+  border-color: var(--color-border-3);
+  box-shadow: 0 2px 8px var(--color-fill-2);
+}
+
+.rowMain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rowTop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rowTitle {
+  overflow: hidden;
+  color: var(--color-text-1);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rowLine {
+  overflow: hidden;
+  color: var(--color-text-1);
+  font-size: 14px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Why a reply is expected: up to two lines. */
+.rowNote {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.rowMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--color-text-3);
+  font-size: 12px;
+}
+
+.waited {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: rgb(var(--warning-1));
+  color: rgb(var(--warning-6));
+  font-size: 11px;
+  line-height: 18px;
+}
+
+/* First scan of the last half year */
+.backfill {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 10px;
+  background: var(--color-bg-2);
+}
+
+.backfillLine {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.backfillText {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-2);
+  font-size: 13px;
+}
+
+.backfillError {
+  color: rgb(var(--danger-6));
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* One topic's record */
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.detailBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.detailCard {
+  padding: 18px 20px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 10px;
+  background: var(--color-bg-2);
+}
+
+.detailTitle {
+  color: var(--color-text-1);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.detailMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 8px 0 4px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-border-1);
+  color: var(--color-text-3);
+  font-size: 12px;
+}
+
+.section {
+  margin-top: 16px;
+}
+
+.sectionTitle {
+  margin-bottom: 6px;
+  color: var(--color-text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Retold mail: plain text, line breaks kept. */
+.text {
+  color: var(--color-text-1);
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.muted {
+  color: var(--color-text-3);
+  font-size: 13px;
+}
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0 0 0 14px;
+  border-inline-start: 2px solid var(--color-border-2);
+  list-style: none;
+}
+
+.event {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.eventHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 12px;
+}
+
+.eventAt {
+  color: var(--color-text-3);
+}
+
+.eventWho {
+  color: var(--color-text-2);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.openItems {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-inline-start: 20px;
+}
+
+.mailLink {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 8px;
+  color: var(--color-text-1);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.mailLink:hover {
+  border-color: var(--color-border-3);
+  background: var(--color-fill-1);
+}
+
+.mailLinkSubject {
+  flex: 1;
+  overflow: hidden;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mailLinkFrom {
+  overflow: hidden;
+  max-width: 35%;
+  color: var(--color-text-3);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mailLinkDate {
+  flex: none;
+  color: var(--color-text-3);
+  font-size: 12px;
+}
+
+.expires {
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border-1);
+  color: var(--color-text-4);
+  font-size: 12px;
+}

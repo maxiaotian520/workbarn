@@ -1,0 +1,407 @@
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import type { ProjectMemoryView } from '@/common/platformTypes';
+import { WORKBARN_CONTEXT_START, WORKBARN_CONTEXT_END, stripWorkbarnContext } from '@/common/platformTypes';
+import { MAIL_SCOPE, MemoryStore } from './MemoryStore';
+import { MemoryIntelligence } from './intelligence';
+import { archiveSnapshot, leaseHolder, type WorkerLease } from './archive';
+import { idleQuery, type ContextEntry } from './context';
+import { object, safePath, readJson } from './io';
+import { readCodeRules } from './coding/rules';
+import { CODING_SKILL, ensureCanonicalSkill, librarySkillDir } from './coding/skill';
+import { backendCaller, codexImportDirectory, runCodexImport, takeHandoff } from '../workspace/codexImport';
+import {
+  BROWSER_SERVER_NAME,
+  callerKeyOf,
+  withBrowserServer,
+  type BrowserAttachment,
+} from '../workspace/browser/sessionServer';
+
+/** How long a send waits for the query embedding before its memory block is built from keyword search alone. */
+export const MEMORY_BUDGET_MS = 300;
+/** See KnowledgeService.scheduleCapture. */
+export const CAPTURE_DELAY_MS = 1500;
+
+export class KnowledgeService {
+  readonly store: MemoryStore;
+  readonly intelligence: MemoryIntelligence;
+  platformCheckpoint?: () => unknown;
+  /** The in-app browser's tools for new conversations; set by the desktop, none while the browser cannot serve them. */
+  browserAttachment?: () => BrowserAttachment | undefined;
+  /** Told which conversation a new conversation's browser key (see `withBrowser`) turned out to be. */
+  browserCallerLinked?: (key: string, conversationId: string) => void;
+  readonly database: string;
+  memoryBudgetMs = MEMORY_BUDGET_MS;
+  constructor(
+    readonly root: string,
+    readonly desktopData: string,
+    dataRoot?: string
+  ) {
+    this.store = new MemoryStore(root, dataRoot);
+    this.intelligence = new MemoryIntelligence(this.store);
+    this.database = path.join(desktopData, 'workbarn/workbarn-backend.db');
+  }
+  async capture(): Promise<number> {
+    return archiveSnapshot(this.store, this.database);
+  }
+  /** Quiet time after the last write request before the archive runs (switching chats sends several in a row). */
+  captureDelayMs = CAPTURE_DELAY_MS;
+  private captureTimer: ReturnType<typeof setTimeout> | null = null;
+  private capturing = false;
+  private captureAgain = false;
+  /**
+   * Archives soon, off the request that asked for it: requests within `captureDelayMs` of each other share one
+   * pass, and a request during a pass makes exactly one more pass afterwards. Archiving runs in the app's main
+   * process; doing it on every switch's requests, one after another, froze the whole window.
+   */
+  scheduleCapture(): void {
+    if (this.capturing) {
+      this.captureAgain = true;
+      return;
+    }
+    if (this.captureTimer) clearTimeout(this.captureTimer);
+    this.captureTimer = setTimeout(() => {
+      this.captureTimer = null;
+      void this.runScheduledCapture();
+    }, this.captureDelayMs);
+  }
+  private async runScheduledCapture(): Promise<void> {
+    this.capturing = true;
+    try {
+      await this.capture();
+    } catch (error) {
+      this.store.audit({ action: 'archive-error', error: (error as Error).message });
+    } finally {
+      this.capturing = false;
+      if (this.captureAgain) {
+        this.captureAgain = false;
+        this.scheduleCapture();
+      }
+    }
+  }
+  private workerFile(): string {
+    const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+    const candidate = resources ? path.join(resources, 'workbarn/knowledge-worker.cjs') : '';
+    return candidate && fs.existsSync(candidate) ? candidate : path.join(this.root, 'runtime/knowledge-worker.cjs');
+  }
+  /**
+   * Gets the send path ready in the background shortly after start-up, so the first message does not pay for it:
+   * starts the local embedding model and fills the search's vector cache (in small, yielding batches).
+   */
+  warmSendPath(delayMs = 5000): void {
+    const timer = setTimeout(() => {
+      void (async () => {
+        const started = Date.now();
+        await this.intelligence.prepareQuery('platform', 'warm up').catch((): undefined => undefined);
+        const vectors = await this.store.index.preload([...this.store.projects().map((p) => p.id), MAIL_SCOPE]);
+        this.store.audit({ action: 'send-path-warm', vectors, ms: Date.now() - started });
+      })().catch((error: unknown) =>
+        this.store.audit({ action: 'send-path-warm-error', error: (error as Error)?.message || String(error) })
+      );
+    }, delayMs);
+    timer.unref?.();
+  }
+  /** Applies a pending Codex project import (if any) once the conversation backend is up. */
+  startPendingImports(delayMs = 15000): void {
+    if (!fs.existsSync(path.join(codexImportDirectory(this.store), 'plan.json'))) return;
+    const attempt = (left: number): void => {
+      const timer = setTimeout(() => {
+        const ready = Boolean((globalThis as typeof globalThis & { __backendPort?: number }).__backendPort);
+        if (!ready) {
+          if (left > 0) attempt(left - 1);
+          return;
+        }
+        runCodexImport(this.store, this.database, backendCaller()).catch((error: unknown) =>
+          this.store.audit({ action: 'codex-import-error', error: (error as Error)?.message || String(error) })
+        );
+      }, delayMs);
+      timer.unref?.();
+    };
+    attempt(20);
+  }
+  startArchiveWorker(): void {
+    const worker = this.workerFile();
+    const node = path.join(this.root, 'runtime/node.exe');
+    if (!fs.existsSync(worker) || !fs.existsSync(node)) return;
+    // A worker of this release is left alone. One of another release (it survived the install, being detached) is
+    // replaced: the new worker takes the lease over and the old one leaves (see worker.ts `archive`).
+    const lease = readJson<WorkerLease>(safePath(this.store.base, 'archive-worker.json'), {});
+    if (leaseHolder(lease, worker) === 'same') return;
+    const child = spawn(
+      node,
+      [worker, '--archive', '--root', this.root, '--data', this.store.dataRoot, '--database', this.database],
+      { detached: true, windowsHide: true, stdio: 'ignore', env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } }
+    );
+    child.on('error', (error) => this.store.audit({ action: 'archive-worker-error', error: error.message }));
+    child.unref();
+  }
+  private async backend(relative: string): Promise<Record<string, unknown>> {
+    const port = (globalThis as typeof globalThis & { __backendPort?: number }).__backendPort;
+    if (!port) throw new Error('The conversation backend is not ready.');
+    const response = await fetch(`http://127.0.0.1:${port}${relative}`, { signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw new Error('Cannot resolve the authoritative conversation workspace.');
+    const value = object(await response.json());
+    return object(value.data || value);
+  }
+  private async backendPost(relative: string, payload: unknown): Promise<void> {
+    const port = (globalThis as typeof globalThis & { __backendPort?: number }).__backendPort;
+    if (!port) throw new Error('The conversation backend is not ready.');
+    const response = await fetch(`http://127.0.0.1:${port}${relative}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) throw new Error(`The conversation backend refused ${relative} (${response.status}).`);
+  }
+  /**
+   * Make sure the `coding` skill is in the skills library (imported once from Workbarn's own copy; the background
+   * reviewer keeps both copies up to date afterwards). Returns the skill names to enable, or none when importing fails.
+   */
+  private async codingSkills(): Promise<string[]> {
+    if (fs.existsSync(path.join(librarySkillDir(this.database), 'SKILL.md'))) return [CODING_SKILL];
+    try {
+      await this.backendPost('/api/skills/import', { skill_path: ensureCanonicalSkill(this.store.base) });
+      return [CODING_SKILL];
+    } catch (error) {
+      this.store.audit({ action: 'coding-skill-import-error', error: (error as Error)?.message || String(error) });
+      return [];
+    }
+  }
+  /**
+   * Workbarn's memory MCP server for one conversation (memory tools, plan checklist), run from the current
+   * release's worker. The same server is attached to new conversations and refreshed on old ones at start-up.
+   */
+  memoryServer(
+    scope: string,
+    engine: 'claude' | 'codex',
+    model?: string,
+    effort?: string
+  ): { id: string; name: string; transport: Record<string, unknown> } {
+    return {
+      id: 'workbarn-project-memory',
+      name: 'workbarn_project_memory',
+      transport: {
+        type: 'stdio',
+        command: path.join(this.root, 'runtime/node.exe'),
+        args: [
+          this.workerFile(),
+          '--mcp',
+          '--root',
+          this.root,
+          '--data',
+          this.store.dataRoot,
+          '--scope',
+          scope,
+          '--engine',
+          engine,
+          ...(model ? ['--model', model] : []),
+          ...(effort ? ['--effort', effort] : []),
+          '--state',
+          process.env.WORKBARN_TEST_STATE_ROOT || path.join(this.root, 'data/platform'),
+        ],
+        env: {},
+      },
+    };
+  }
+  /** The memory scope of an existing conversation: mail chats share mail memory, others their folder's project. */
+  conversationScope(extra: Record<string, unknown>): string | undefined {
+    if (typeof extra.workbarn_inbox === 'string' && extra.workbarn_inbox) return MAIL_SCOPE;
+    return typeof extra.workspace === 'string' && extra.workspace ? this.store.find(extra.workspace)?.id : undefined;
+  }
+  /** Called only by the trusted desktop transport, before its ordinary Core request. */
+  async prepare(method: string, endpoint: string, input: unknown): Promise<unknown> {
+    const prepared = await this.prepareMemory(method, endpoint, input);
+    return method === 'POST' && endpoint === '/api/conversations' ? this.withBrowser(prepared) : prepared;
+  }
+  /**
+   * A new Claude Code / Codex conversation gets the in-app browser's tools, whatever page it is started from and
+   * with or without a project folder; without them its agent opens outside browser windows. Not when the user
+   * switched the browser connection off in the MCP settings.
+   */
+  private async withBrowser(input: unknown): Promise<unknown> {
+    const attachment = this.browserAttachment?.();
+    if (!attachment?.attach) return input;
+    const body = object(input);
+    const extra = object(body.extra);
+    if (extra.is_health_check === true) return input;
+    if (extra.workbarn_engine !== 'claude' && extra.workbarn_engine !== 'codex') return input;
+    try {
+      const port = (globalThis as typeof globalThis & { __backendPort?: number }).__backendPort;
+      const response = await fetch(`http://127.0.0.1:${port}/api/mcp/servers`, { signal: AbortSignal.timeout(5000) });
+      const listed = object(await response.json()).data;
+      const row = (Array.isArray(listed) ? listed : []).map(object).find((item) => item.name === BROWSER_SERVER_NAME);
+      if (row && row.enabled === false) return input;
+    } catch {
+      // The list could not be read: the browser is on unless the user is known to have switched it off.
+    }
+    // The conversation has no id yet: its launcher gets a key, linked to the id when the creation is answered.
+    const servers = withBrowserServer(extra.selected_session_mcp_servers, attachment, true, {
+      caller: `new:${randomUUID()}`,
+    });
+    return servers ? { ...body, extra: { ...extra, selected_session_mcp_servers: servers } } : input;
+  }
+  private async prepareMemory(method: string, endpoint: string, input: unknown): Promise<unknown> {
+    if (method !== 'POST') return input;
+    const body = object(input);
+    if (endpoint === '/api/conversations') {
+      const extra = object(body.extra);
+      // Mail conversations (Messages page) have no folder of their own: they read and write the shared mail memory.
+      const mailChat = typeof extra.workbarn_inbox === 'string' && extra.workbarn_inbox.length > 0;
+      if (!mailChat && (typeof extra.workspace !== 'string' || !extra.workspace || !fs.existsSync(extra.workspace)))
+        return input;
+      // `workbarn_code` (older start pages) turns the folder's Code rules on; the project menu switches them now.
+      const project = mailChat
+        ? this.store.project(MAIL_SCOPE)
+        : await this.store.register(String(extra.workspace), extra.workbarn_code === true ? { code: true } : undefined);
+      const servers = Array.isArray(extra.selected_session_mcp_servers) ? extra.selected_session_mcp_servers : [];
+      // Improvement-workbench chats work on the platform with full permissions; they are never forced read-only below
+      // (that applies to the older `workbarn_mode: 'self-improve'` chats only) but get platform memory the same way.
+      const improvementChat = typeof extra.workbarn_improvement === 'string' && extra.workbarn_improvement.length > 0;
+      // Claude Code has no built-in plan tool here, so its chats always get plan_update (and memory).
+      const needsMemoryMcp =
+        mailChat ||
+        improvementChat ||
+        project.code === true ||
+        extra.workbarn_mode === 'self-improve' ||
+        extra.workbarn_engine === 'claude' ||
+        servers.length > 0 ||
+        (Array.isArray(extra.selected_mcp_server_ids) && extra.selected_mcp_server_ids.length > 0);
+      if (!needsMemoryMcp) return input;
+      const requested = object(object(body.assistant).conversation_overrides);
+      const server = this.memoryServer(
+        project.id,
+        extra.workbarn_engine === 'claude' ? 'claude' : 'codex',
+        requested.model ? String(requested.model) : undefined,
+        requested.thought_level ? String(requested.thought_level) : undefined
+      );
+      const codeSkills = project.code ? await this.codingSkills() : [];
+      const presetSkills = Array.isArray(extra.preset_enabled_skills) ? extra.preset_enabled_skills.map(String) : [];
+      const prepared: Record<string, unknown> = {
+        ...body,
+        extra: {
+          ...extra,
+          selected_session_mcp_servers: [...servers.filter((item) => object(item).id !== server.id), server],
+          ...(codeSkills.length ? { preset_enabled_skills: [...new Set([...presetSkills, ...codeSkills])] } : {}),
+        },
+      };
+      if (project.id === 'platform' && extra.workbarn_mode === 'self-improve' && !improvementChat) {
+        const assistant = object(body.assistant);
+        const overrides = object(assistant.conversation_overrides);
+        const agents = await this.backend('/api/assistants/' + encodeURIComponent(String(assistant.id)));
+        const backend = String(agents.agent_backend || agents.backend || object(agents.agent).backend || '');
+        prepared.assistant = {
+          ...assistant,
+          conversation_overrides: {
+            ...overrides,
+            permission: /codex/i.test(String(extra.workbarn_engine || backend || agents.name)) ? ':read-only' : 'plan',
+          },
+        };
+      }
+      return prepared;
+    }
+    const match = endpoint.match(/^\/api\/conversations\/([a-zA-Z0-9_-]+)\/messages$/);
+    if (!match || typeof body.content !== 'string') return input;
+    const conversation = await this.backend('/api/conversations/' + encodeURIComponent(match[1]));
+    const conversationExtra = object(conversation.extra);
+    const mailChat = typeof conversationExtra.workbarn_inbox === 'string' && conversationExtra.workbarn_inbox;
+    const workspace = conversationExtra.workspace;
+    if (!mailChat && (typeof workspace !== 'string' || !workspace)) return input;
+    const project = mailChat ? this.store.project(MAIL_SCOPE) : await this.store.register(String(workspace));
+    // No archive snapshot here: the archive worker snapshots every 3 s and `observe` after each request, and the
+    // message being sent is not in the database yet, so a snapshot would only add lock waits to the send.
+    if (body.content.trimStart().startsWith('/')) return input;
+    // A conversation moved in from another app: its first new message carries the earlier conversation.
+    const handoff = takeHandoff(this.store, match[1]);
+    // Memory is searched for what the user wrote, not for a hidden block the message already carries.
+    const context = await this.memoryBlock(project.id, stripWorkbarnContext(body.content), match[1]);
+    // Code projects: the standing rules ride with every message, so they survive context compaction.
+    const rules = project.code
+      ? 'Workbarn Code mode rules for this conversation (standing user rules):\n' + readCodeRules(this.store.base)
+      : '';
+    const block = [handoff, rules, context].filter(Boolean).join('\n\n');
+    if (!block) return input;
+    return {
+      ...body,
+      content: `${body.content}\n\n${WORKBARN_CONTEXT_START}\n${block}\n${WORKBARN_CONTEXT_END}`,
+    };
+  }
+  /**
+   * The memory block for one message. Only the query embedding is asynchronous, so it races `memoryBudgetMs`: in
+   * time, the block uses keyword and meaning search; late, it is built at once from keyword search alone (the
+   * embedding still finishes in the background and is cached for the same text). Either way the block belongs to this
+   * message and is recorded as sent, so the full-every-N counter and the "already given" marks stay exact.
+   */
+  private async memoryBlock(scope: string, query: string, conversation: string): Promise<string> {
+    // Nothing is searched for a follow-up prompt or a one-word reply (see idleQuery), so nothing is embedded either.
+    const embedding: Promise<'hybrid' | 'full-text'> = idleQuery(query)
+      ? Promise.resolve('full-text')
+      : this.intelligence.prepareQuery(scope, query);
+    // Shared memory: other categories are searched too, so their newest memories need local vectors as well.
+    // Started after the query embedding (same worker) and never awaited by the send.
+    void embedding
+      .catch((): undefined => undefined)
+      .then(() => this.intelligence.warm(this.store.visibleScopes(scope)))
+      .catch((error: unknown) =>
+        this.store.audit({ action: 'memory-warm-error', scope, error: (error as Error)?.message || String(error) })
+      );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), this.memoryBudgetMs);
+    });
+    let outcome: Awaited<typeof embedding> | 'late';
+    try {
+      outcome = await Promise.race([embedding, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (outcome === 'late')
+      this.store.audit({ action: 'memory-budget-exceeded', scope, conversation, budgetMs: this.memoryBudgetMs });
+    const block = this.compose(scope, query, conversation, outcome === 'late' ? 'full-text' : outcome);
+    this.store.recordInjection(conversation, block.used);
+    return block.text;
+  }
+  private compose(
+    scope: string,
+    query: string,
+    conversation: string,
+    mode: string
+  ): { text: string; used: ContextEntry[] } {
+    const block = this.store.composeContext(
+      scope,
+      query,
+      conversation,
+      scope === 'platform' && this.platformCheckpoint
+        ? 'Current platform task checkpoints (use these over stale task memories):\n' +
+            JSON.stringify(this.platformCheckpoint())
+        : ''
+    );
+    // One shared search serves both the block and the settings page's retrieval trace.
+    this.intelligence.trace(scope, query, mode, block.results, true);
+    return { text: block.text, used: block.used };
+  }
+  observe(method: string, endpoint: string, body: unknown, response: unknown): void {
+    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return;
+    if (method === 'POST' && endpoint === '/api/conversations') this.linkBrowserCaller(body, response);
+    this.store.audit(
+      endpoint.startsWith('/api/conversations')
+        ? { action: 'backend-request', method, endpoint }
+        : { action: 'backend-request', method, endpoint, body, response }
+    );
+    this.scheduleCapture();
+  }
+  /** A conversation was created: the browser key its launcher carries now means that conversation. */
+  linkBrowserCaller(body: unknown, response: unknown): void {
+    const key = callerKeyOf(object(object(body).extra).selected_session_mcp_servers);
+    const answer = object(response);
+    const id = object(answer.data ?? answer).id;
+    if (key && typeof id === 'string' && id) this.browserCallerLinked?.(key, id);
+  }
+  async view(workspace: string): Promise<ProjectMemoryView> {
+    const project = await this.store.register(workspace);
+    await this.capture();
+    return this.store.view(project.id);
+  }
+}

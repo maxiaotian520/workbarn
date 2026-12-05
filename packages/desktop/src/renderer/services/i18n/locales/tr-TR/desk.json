@@ -1,0 +1,148 @@
+{
+  "title": "Masaüstü yardımcısı",
+  "send": "Gönder",
+  "hint": "Workbarn içinde açmak için bir öğeye çift tıklayın",
+  "tabs": {
+    "messages": "Mesajlar",
+    "projects": "Sohbetler",
+    "status": "Durum",
+    "cron": "Zamanlanmış",
+    "apps": "Uygulamalar"
+  },
+  "empty": {
+    "messages": "Yanıtınızı bekleyen mesaj yok.",
+    "projects": "Sizi bekleyen veya yeni biten bir konuşma yok.",
+    "status": "Şu anda çalışan bir konuşma yok.",
+    "cron": "Zamanlanmış görev yok.",
+    "apps": "Uygulama kitaplığı boş."
+  },
+  "messages": {
+    "placeholder": "Yardımcıya ne yapacağını söyleyin, ör. cuma uygun diye yanıtla",
+    "noReply": "Yanıt gerekmez"
+  },
+  "task": {
+    "untitled": "Konuşma",
+    "placeholder": "Ajana sırada ne yapacağını söyleyin"
+  },
+  "status": {
+    "sending": "Gönderiliyor…",
+    "sent": "Gönderildi",
+    "working": "Ajan üzerinde çalışıyor…",
+    "waiting": "Ajan yanıtladı ve sizi bekliyor",
+    "done": "Tamamlandı",
+    "busy": "Ajan şu anda yanıt veriyor; bitince yeniden gönderin",
+    "noAgent": "Mesajlarla çalışabilecek bir ajan ayarlanmamış",
+    "failed": "Başarısız: {{reason}}",
+    "drafted": "Taslak hazır: {{text}}",
+    "answered": "Yardımcı yanıtladı: {{text}}",
+    "confirming": "Göndermeyi Windows iletişim kutusunda onaylayın",
+    "mailSent": "Yanıt gönderildi",
+    "notSent": "Gönderilmedi: {{reason}}"
+  },
+  "time": {
+    "justNow": "az önce",
+    "minutes": "{{count}} dk",
+    "hours": "{{count}} sa",
+    "days": "{{count}} gün"
+  },
+  "duration": {
+    "minutes": "{{count}} dk",
+    "hours": "{{hours}} sa {{minutes}} dk"
+  },
+  "menu": {
+    "open": "Workbarn'yi aç",
+    "hide": "Masaüstü yardımcısını gizle"
+  },
+  "notify": {
+    "remindersTitle": "{{count}} mesaj yanıtınızı bekliyor",
+    "more": "…ve {{count}} tane daha"
+  },
+  "source": {
+    "inbox": "Mesajlar",
+    "improvement": "Workbarn'yi geliştir"
+  },
+  "settings": {
+    "enable": "Masaüstü yardımcısını göster",
+    "enableDescription": "Masaüstünde her zaman üstte duran küçük bir top: yanıt bekleyen mesajlar, sizi bekleyen konuşmalar ve çalışanlar. Gizlemek için topa sağ tıklayın."
+  },
+  "loading": "Yükleniyor…",
+  "loadFailed": "Yüklenemedi: {{reason}}",
+  "retry": "Yeniden dene",
+  "op": {
+    "running": "Çalışıyor…",
+    "done": "Tamamlandı",
+    "failed": "Başarısız: {{reason}}"
+  },
+  "cron": {
+    "enable": "Aç",
+    "disable": "Kapat",
+    "runNow": "Şimdi çalıştır",
+    "next": "Sonraki {{time}}",
+    "never": "Henüz çalışmadı",
+    "started": "Başlatıldı",
+    "off": "Kapalı",
+    "lastOk": "son çalışma başarılı",
+    "lastError": "son çalışma başarısız",
+    "lastErrorReason": "son çalışma başarısız: {{reason}}",
+    "lastSkipped": "son çalışma atlandı",
+    "lastMissed": "son çalışma kaçırıldı"
+  },
+  "apps": {
+    "online": "Hizmet çalışıyor",
+    "offline": "Hizmet durdu",
+    "checking": "Denetleniyor…",
+    "start": "Başlat",
+    "open": "Aç",
+    "noLauncher": "Başlatma programı yok",
+    "starting": "Hizmet başlatılıyor; hazır olunca açabilirsiniz",
+    "startingShort": "Başlatılıyor…",
+    "startFailed": "Başlatılamadı: {{reason}}"
+  },
+  "running": {
+    "stop": "Durdur",
+    "stopped": "Durduruldu"
+  },
+  "backfill": {
+    "progress": "{{done}} / {{total}}",
+    "paused": "Duraklatıldı",
+    "pause": "Duraklat",
+    "resume": "Sürdür",
+    "error": "Tarama hatası: {{reason}}",
+    "preparing": "Hazırlanıyor"
+  },
+  "unread": {
+    "markRead": "Okundu olarak işaretle"
+  },
+  "collapse": "Daralt",
+  "groups": {
+    "waiting": "Sizi bekliyor",
+    "done": "Yeni bitti",
+    "working": "Üzerinde çalışılıyor",
+    "unread": "Okunmamış",
+    "running": "Çalışıyor",
+    "usage": "Kullanım",
+    "backfill": "İlk posta düzenlemesi"
+  },
+  "summary": {
+    "toReply": "Yanıtlanacak {{count}}",
+    "unread": "Okunmamış {{count}}",
+    "cron": "{{enabled}} açık · toplam {{total}}",
+    "apps": "{{running}} çalışıyor · toplam {{total}}"
+  },
+  "actions": {
+    "draft": "Taslak",
+    "continue": "Devam",
+    "remove": "Kaldır",
+    "sendToAi": "AI'ye gönder"
+  },
+  "when": {
+    "today": "bugün {{time}}",
+    "tomorrow": "yarın {{time}}",
+    "yesterday": "dün {{time}}"
+  },
+  "conversation": {
+    "openMain": "Ana pencerede aç",
+    "close": "Kapat",
+    "team": "Bu bir ekip konuşması. Grup sohbeti ana pencerede gösterilir."
+  }
+}

@@ -1,0 +1,26 @@
+Workbarn
+Copyright (c) 2026 The Workbarn Authors
+
+Workbarn is released under the MIT License (see LICENSE).
+
+This product includes software derived from the following projects, which
+remain under the Apache License, Version 2.0 (see LICENSES/Apache-2.0.txt):
+
+  AionUi    https://github.com/iOfficeAI/AionUi    (derived from v2.2.2)
+  AionCore  https://github.com/iOfficeAI/AionCore  (derived from v0.2.2)
+  Copyright 2025 AionUi (aionui.com)
+
+What this means in practice:
+
+  * Files that carry the upstream copyright header are derived from those
+    projects. The header is kept as required, and every such file has been
+    modified by the Workbarn authors (renamed identifiers, removed features,
+    new features). The same applies to the Rust sources under core/, which are
+    derived from AionCore and carry no per-file header upstream.
+  * Files without an upstream header were written for Workbarn and are under
+    the MIT License.
+  * Redistributions must keep this NOTICE, LICENSE and LICENSES/Apache-2.0.txt.
+
+"AionUi" and "AionCore" are names of the upstream projects. They are used here
+only to describe where the code comes from. Workbarn is an independent project
+and is not affiliated with, sponsored by or endorsed by the upstream authors.

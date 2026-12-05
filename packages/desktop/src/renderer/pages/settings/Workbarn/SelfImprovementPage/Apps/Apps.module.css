@@ -1,0 +1,89 @@
+.page {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-1);
+}
+.header {
+  flex: 0 0 auto;
+  padding: 24px 28px 16px;
+  border-bottom: 1px solid var(--color-border-2);
+}
+.grid {
+  padding: 24px 28px;
+  overflow-y: auto;
+  min-height: 0;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  align-content: start;
+}
+.grid > :global(.arco-alert) {
+  grid-column: 1 / -1;
+}
+.card {
+  border-radius: 12px;
+}
+.path {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* The app and its 「项目对话」 dock side by side: the app's native view gets only the surface's space. */
+.body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+}
+.surface {
+  flex: 1 1 0;
+  min-width: 160px;
+  min-height: 160px;
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-1);
+}
+.dock {
+  flex: none;
+  max-width: 70%;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 10px 12px 8px 16px;
+  overflow: hidden;
+  border-left: 1px solid var(--color-border-2);
+  background: var(--color-bg-1);
+}
+.dockHeader {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dockTitle {
+  flex: 1;
+  color: var(--color-text-1);
+  font-size: 14px;
+  font-weight: 600;
+}
+.dockBody {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+@media (max-width: 700px) {
+  .header,
+  .grid {
+    padding: 16px;
+  }
+}

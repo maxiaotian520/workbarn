@@ -1,0 +1,213 @@
+.workbench {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 16px;
+  height: calc(100vh - 220px);
+  min-height: 520px;
+}
+
+.directory {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 12px;
+  background: var(--color-bg-1);
+}
+
+/* The page's global scrollbar thumb is invisible until hovered; this list is long, so its bar always shows. */
+.directory {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-fill-4) transparent;
+}
+
+.directory::-webkit-scrollbar {
+  width: 8px;
+}
+
+.directory::-webkit-scrollbar-thumb {
+  background: var(--color-fill-4);
+  border-radius: 4px;
+}
+
+.directory::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-4);
+}
+
+.conversationRow {
+  position: relative;
+}
+
+.rowMenu:global(.arco-btn) {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.conversationRow:hover .rowMenu:global(.arco-btn),
+.rowMenu:global(.arco-btn):focus-visible,
+.rowMenu:global(.arco-btn.arco-dropdown-popup-visible) {
+  opacity: 1;
+}
+
+.directoryHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 6px;
+}
+
+.entry:global(.arco-btn) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: auto;
+  min-height: 32px;
+  padding: 4px 8px;
+  text-align: left;
+}
+
+.conversation:global(.arco-btn) {
+  padding: 6px 8px;
+  line-height: 18px;
+}
+
+/* Arco's collapse has overflow: hidden, which lets it shrink inside the flex column and clip the list, so the
+   directory never had anything to scroll. Keep its full height: the directory scrolls instead. */
+.categories {
+  flex-shrink: 0;
+}
+
+.categories :global(.arco-collapse-item-content-box) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 8px;
+}
+
+.categories :global(.arco-collapse-item-header) {
+  padding-left: 28px;
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* An improvement conversation with the built-in browser at its right, as in the chat window. */
+.chatRow {
+  display: flex;
+  flex: 1;
+  gap: 16px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.chatColumn {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 380px;
+  min-height: 0;
+}
+
+.browserPane {
+  flex: 0 0 46%;
+  min-width: 420px;
+  height: 100%;
+  border: 1px solid var(--color-border-2);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--color-bg-1);
+}
+
+/* Workbarn's own browser: its width is dragged at the left edge; the conversation keeps at least 380px. */
+.browserColumn {
+  position: relative;
+  flex: 0 0 var(--workbench-browser-width, 560px);
+  min-width: 420px;
+  max-width: calc(100% - 396px);
+  height: 100%;
+}
+
+.browserColumn .browserPane {
+  width: 100%;
+  min-width: 0;
+}
+
+/* The drag handle sits in the gap left of the browser. */
+.browserHandle {
+  inset-inline-start: -14px;
+}
+
+.categoryPicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.categorySelect {
+  width: 168px;
+}
+
+.changeList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--color-fill-1);
+  font-size: 12px;
+}
+
+.releaseBox {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border-2);
+}
+
+.maintenance {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  color: var(--color-text-2);
+  font-size: 13px;
+}
+
+.step,
+.finding {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-border-1);
+}
+
+.step:last-child,
+.finding:last-child {
+  border-bottom: none;
+}
