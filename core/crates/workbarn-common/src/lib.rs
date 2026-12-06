@@ -1,36 +1,33 @@
-#![warn(clippy::disallowed_types)]
+//! Shared building blocks for every Workbarn crate.
+//!
+//! This crate sits at the bottom of the workspace: it depends on no other
+//! workspace crate and holds no global state. Everything here is plain data or
+//! synchronous logic that is safe to call from any thread.
 
-//! Shared primitives: error types, enums, ID generation, crypto, timestamps, and pagination.
+mod api_error;
+mod backend_caps;
 pub mod constants;
-pub mod user_paths;
-
-mod backend_capabilities;
-mod case_convert;
 mod crypto;
-mod enums;
-mod error;
 pub mod error_extract;
 mod hooks;
-mod id;
-mod pagination;
-mod timestamp;
-mod types;
+mod ids;
+mod json_keys;
+mod models;
+mod paths;
+mod wire;
 
-pub use backend_capabilities::{CapabilityOrigin, McpTransportCapabilities, ResolvedBackendCapabilities};
-pub use case_convert::{camel_to_snake, normalize_keys_to_snake_case};
+#[allow(clippy::disallowed_types)]
+pub use api_error::ApiError;
+pub use api_error::{ApiErrorLogContext, ErrorChain};
+pub use backend_caps::{CapabilityOrigin, McpTransportCapabilities, ResolvedBackendCapabilities};
 pub use crypto::{CryptoError, decrypt_string, encrypt_string};
-pub use enums::{
+pub use hooks::{OnConversationDelete, OnConversationTurnCancelled, TurnCancelCause};
+pub use ids::{TimestampMs, generate_id, generate_prefixed_id, generate_short_id, now_ms};
+pub use json_keys::normalize_keys_to_snake_case;
+pub use models::{CommandSpec, Confirmation, ConfirmationOption, EnvVar, PaginatedResult, ProviderWithModel};
+pub use paths::{UserDirNameError, WorkspacePathValidationError, user_dir_name, validate_workspace_path_availability};
+pub use wire::{
     AgentKillReason, AgentType, ConversationSource, ConversationStatus, FileChangeOperation, McpServerStatus,
     McpSource, MessagePosition, MessageStatus, MessageType, ProtocolType, RemoteAgentAuthType, RemoteAgentProtocol,
     RemoteAgentStatus,
 };
-#[allow(clippy::disallowed_types)]
-pub use error::{
-    ApiError, ApiErrorLogContext, ErrorChain, WorkspacePathValidationError, validate_workspace_path_availability,
-};
-pub use hooks::{OnConversationDelete, OnConversationTurnCancelled, TurnCancelCause};
-pub use id::{fnv1a_hex8, generate_id, generate_id_with_length, generate_prefixed_id, generate_short_id};
-pub use pagination::PaginatedResult;
-pub use timestamp::{TimestampMs, now_ms};
-pub use types::{CommandSpec, Confirmation, ConfirmationOption, EnvVar, ProviderWithModel, UpdateType, VersionInfo};
-pub use user_paths::{UserDirNameError, user_dir_name};

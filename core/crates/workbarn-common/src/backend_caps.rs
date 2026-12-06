@@ -1,6 +1,6 @@
-//! Backend capability values shared across domain ports.
+//! What an agent backend is known to support, and how we learned it.
 
-/// MCP transports a backend has been verified to configure and use.
+/// MCP transports a backend accepts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct McpTransportCapabilities {
     pub stdio: bool,
@@ -8,7 +8,7 @@ pub struct McpTransportCapabilities {
     pub streamable_http: bool,
 }
 
-/// Evidence source used to resolve an effective backend capability.
+/// Where a set of resolved capabilities came from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CapabilityOrigin {
     DirectDescriptor,
@@ -19,6 +19,7 @@ pub enum CapabilityOrigin {
 }
 
 impl CapabilityOrigin {
+    /// A stable label for logs.
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::DirectDescriptor => "direct_descriptor",
@@ -29,7 +30,6 @@ impl CapabilityOrigin {
     }
 }
 
-/// Unified capability conclusion consumed by Team without knowing any vendor.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ResolvedBackendCapabilities {
     pub mcp: McpTransportCapabilities,

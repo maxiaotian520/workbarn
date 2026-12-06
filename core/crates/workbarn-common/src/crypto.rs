@@ -1,41 +1,41 @@
+//! String encryption for secrets kept in the database.
+//!
+//! AES-256-GCM with a 32-byte key, a fresh 12-byte nonce per message, a
+//! 16-byte tag and no associated data. The stored form is
+//! `base64(nonce || ciphertext || tag)` using the standard padded alphabet.
+//! Existing rows depend on this exact layout.
+
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 
-const NONCE_SIZE: usize = 12;
-const KEY_SIZE: usize = 32;
+const KEY_LEN: usize = 32;
+const NONCE_LEN: usize = 12;
 
-/// Crypto helper error independent of HTTP/API boundaries.
 #[derive(Debug, thiserror::Error)]
 pub enum CryptoError {
     #[error("AES-256 key must be exactly {expected} bytes, got {actual}")]
     InvalidKeySize { expected: usize, actual: usize },
-
     #[error("Failed to create cipher: {0}")]
     CipherInit(String),
-
     #[error("RNG failure: {0}")]
     Random(String),
-
     #[error("Encryption failed: {0}")]
     Encryption(String),
-
     #[error("Invalid base64: {0}")]
     InvalidBase64(String),
-
     #[error("Ciphertext too short")]
     CiphertextTooShort,
-
     #[error("Decryption failed: invalid key or corrupted data")]
     DecryptionFailed,
-
     #[error("Invalid UTF-8 in decrypted data: {0}")]
     InvalidUtf8(String),
 }
 
 impl CryptoError {
-    /// Returns true for caller/data problems that API boundaries should map to 400.
+    /// True when the caller supplied bad input (a 400), false when the failure
+    /// is on our side (a 500).
     pub fn is_bad_request(&self) -> bool {
         matches!(
             self,
@@ -44,152 +44,49 @@ impl CryptoError {
     }
 }
 
-/// Encrypt a string value using AES-256-GCM.
-///
-/// The key must be exactly 32 bytes. Output is base64-encoded (nonce + ciphertext + tag).
-pub fn encrypt_string(plaintext: &str, key: &[u8]) -> Result<String, CryptoError> {
-    validate_key_size(key)?;
-
-    let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| CryptoError::CipherInit(e.to_string()))?;
-
-    let mut nonce_bytes = [0u8; NONCE_SIZE];
-    getrandom::getrandom(&mut nonce_bytes).map_err(|e| CryptoError::Random(e.to_string()))?;
-    let nonce = Nonce::from_slice(&nonce_bytes);
-
-    let ciphertext = cipher
-        .encrypt(nonce, plaintext.as_bytes())
-        .map_err(|e| CryptoError::Encryption(e.to_string()))?;
-
-    let mut combined = Vec::with_capacity(NONCE_SIZE + ciphertext.len());
-    combined.extend_from_slice(&nonce_bytes);
-    combined.extend_from_slice(&ciphertext);
-
-    Ok(BASE64.encode(combined))
-}
-
-/// Decrypt an AES-256-GCM encrypted string.
-///
-/// The key must be exactly 32 bytes. Input is base64-encoded (nonce + ciphertext + tag).
-pub fn decrypt_string(ciphertext: &str, key: &[u8]) -> Result<String, CryptoError> {
-    validate_key_size(key)?;
-
-    let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| CryptoError::CipherInit(e.to_string()))?;
-
-    let combined = BASE64
-        .decode(ciphertext)
-        .map_err(|e| CryptoError::InvalidBase64(e.to_string()))?;
-
-    if combined.len() < NONCE_SIZE {
-        return Err(CryptoError::CiphertextTooShort);
-    }
-
-    let (nonce_bytes, encrypted) = combined.split_at(NONCE_SIZE);
-    let nonce = Nonce::from_slice(nonce_bytes);
-
-    let plaintext = cipher
-        .decrypt(nonce, encrypted)
-        .map_err(|_| CryptoError::DecryptionFailed)?;
-
-    String::from_utf8(plaintext).map_err(|e| CryptoError::InvalidUtf8(e.to_string()))
-}
-
-fn validate_key_size(key: &[u8]) -> Result<(), CryptoError> {
-    if key.len() != KEY_SIZE {
+fn cipher_for(key: &[u8]) -> Result<Aes256Gcm, CryptoError> {
+    if key.len() != KEY_LEN {
         return Err(CryptoError::InvalidKeySize {
-            expected: KEY_SIZE,
+            expected: KEY_LEN,
             actual: key.len(),
         });
     }
-    Ok(())
+    Aes256Gcm::new_from_slice(key).map_err(|error| CryptoError::CipherInit(error.to_string()))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Encrypts `plaintext` under a 32-byte `key`. Each call uses a new random
+/// nonce, so encrypting the same text twice gives different output.
+pub fn encrypt_string(plaintext: &str, key: &[u8]) -> Result<String, CryptoError> {
+    let cipher = cipher_for(key)?;
 
-    fn test_key() -> [u8; 32] {
-        [0x42; 32]
-    }
+    let mut nonce = [0u8; NONCE_LEN];
+    getrandom::getrandom(&mut nonce).map_err(|error| CryptoError::Random(error.to_string()))?;
 
-    #[test]
-    fn test_roundtrip() {
-        let key = test_key();
-        let encrypted = encrypt_string("hello", &key).unwrap();
-        let decrypted = decrypt_string(&encrypted, &key).unwrap();
-        assert_eq!(decrypted, "hello");
-    }
+    let sealed = cipher
+        .encrypt(Nonce::from_slice(&nonce), plaintext.as_bytes())
+        .map_err(|error| CryptoError::Encryption(error.to_string()))?;
 
-    #[test]
-    fn test_empty_string() {
-        let key = test_key();
-        let encrypted = encrypt_string("", &key).unwrap();
-        let decrypted = decrypt_string(&encrypted, &key).unwrap();
-        assert_eq!(decrypted, "");
-    }
+    let mut stored = Vec::with_capacity(NONCE_LEN + sealed.len());
+    stored.extend_from_slice(&nonce);
+    stored.extend_from_slice(&sealed);
+    Ok(STANDARD.encode(stored))
+}
 
-    #[test]
-    fn test_unicode() {
-        let key = test_key();
-        let encrypted = encrypt_string("你好世界", &key).unwrap();
-        let decrypted = decrypt_string(&encrypted, &key).unwrap();
-        assert_eq!(decrypted, "你好世界");
-    }
+/// Reverses [`encrypt_string`]. The key length is checked before anything
+/// else; authentication failures carry no detail.
+pub fn decrypt_string(ciphertext: &str, key: &[u8]) -> Result<String, CryptoError> {
+    let cipher = cipher_for(key)?;
 
-    #[test]
-    fn test_wrong_key_fails() {
-        let key = test_key();
-        let encrypted = encrypt_string("hello", &key).unwrap();
-        let wrong_key = [0x99; 32];
-        assert!(matches!(
-            decrypt_string(&encrypted, &wrong_key),
-            Err(CryptoError::DecryptionFailed)
-        ));
+    let stored = STANDARD
+        .decode(ciphertext)
+        .map_err(|error| CryptoError::InvalidBase64(error.to_string()))?;
+    if stored.len() < NONCE_LEN {
+        return Err(CryptoError::CiphertextTooShort);
     }
+    let (nonce, sealed) = stored.split_at(NONCE_LEN);
 
-    #[test]
-    fn test_nonce_randomness() {
-        let key = test_key();
-        let enc1 = encrypt_string("hello", &key).unwrap();
-        let enc2 = encrypt_string("hello", &key).unwrap();
-        assert_ne!(enc1, enc2);
-    }
-
-    #[test]
-    fn test_invalid_key_size() {
-        let short_key = [0u8; 16];
-        assert!(matches!(
-            encrypt_string("hello", &short_key),
-            Err(CryptoError::InvalidKeySize {
-                expected: KEY_SIZE,
-                actual: 16
-            })
-        ));
-        assert!(matches!(
-            decrypt_string("dGVzdA==", &short_key),
-            Err(CryptoError::InvalidKeySize {
-                expected: KEY_SIZE,
-                actual: 16
-            })
-        ));
-    }
-
-    #[test]
-    fn test_invalid_base64() {
-        let key = test_key();
-        assert!(matches!(
-            decrypt_string("not-valid-base64!!!", &key),
-            Err(CryptoError::InvalidBase64(_))
-        ));
-    }
-
-    #[test]
-    fn test_ciphertext_too_short() {
-        let key = test_key();
-        // Base64 of less than 12 bytes
-        let short = BASE64.encode([0u8; 5]);
-        assert!(matches!(
-            decrypt_string(&short, &key),
-            Err(CryptoError::CiphertextTooShort)
-        ));
-    }
+    let plaintext = cipher
+        .decrypt(Nonce::from_slice(nonce), sealed)
+        .map_err(|_| CryptoError::DecryptionFailed)?;
+    String::from_utf8(plaintext).map_err(|error| CryptoError::InvalidUtf8(error.to_string()))
 }

@@ -1,33 +1,14 @@
-use serde::{Deserialize, Serialize};
+//! The `manifest.json` that describes a packaged `managed-resources` directory.
+
 use std::collections::HashSet;
-use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-pub const MANAGED_RESOURCES_CONTRACT_FILE: &str = "manifest.json";
-pub const MANAGED_RESOURCES_CONTRACT_SCHEMA_VERSION: u8 = 2;
-const SUPPORTED_RUNTIME_KEYS: [&str; 6] = [
-    "win32-x64",
-    "win32-arm64",
-    "darwin-x64",
-    "darwin-arm64",
-    "linux-x64",
-    "linux-arm64",
-];
+use serde::{Deserialize, Serialize};
 
-/// The runtime key (`<os>-<arch>`) identifying the current platform's managed
-/// resources subtree. Lives beside `SUPPORTED_RUNTIME_KEYS` — the values must
-/// stay in sync, and the bundled-CLI module that used to own this is gone.
-pub fn current_runtime_key() -> Option<&'static str> {
-    match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("macos", "aarch64") => Some("darwin-arm64"),
-        ("macos", "x86_64") => Some("darwin-x64"),
-        ("linux", "aarch64") => Some("linux-arm64"),
-        ("linux", "x86_64") => Some("linux-x64"),
-        ("windows", "x86_64") => Some("win32-x64"),
-        ("windows", "aarch64") => Some("win32-arm64"),
-        _ => None,
-    }
-}
+use crate::node_runtime::RUNTIME_KEYS;
+
+pub const MANAGED_RESOURCES_CONTRACT_SCHEMA_VERSION: u8 = 2;
+const CONTRACT_FILE_NAME: &str = "manifest.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -46,373 +27,467 @@ pub struct ManagedNodeResourceContract {
     pub executable: String,
 }
 
-/// A bundled agent CLI (claude / codex). Unlike the removed ACP-tool contract
-/// there is no node bridge or local manifest — the CLI is a native binary (plus,
-/// for codex, sidecars under its `vendor/<triple>` subtree captured via
-/// `required_files` / `required_directories`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedCliResourceContract {
     pub name: String,
     pub version: String,
-    /// Relative to the managed-resources root, e.g. `cli/claude/2.1.215/darwin-arm64`.
     pub root: String,
-    /// Must equal the contract `runtime_key`.
     pub platform_directory: String,
-    /// The main executable, relative to `root` (e.g. `claude` or
-    /// `vendor/aarch64-apple-darwin/bin/codex`).
     pub executable: String,
-    /// Extra files that must exist relative to `root` (e.g. codex sidecars
-    /// `codex-path/rg`, `codex-resources/zsh/bin/zsh`). May be empty (claude).
     #[serde(default)]
     pub required_files: Vec<String>,
-    /// Extra directories that must exist relative to `root`. May be empty.
     #[serde(default)]
     pub required_directories: Vec<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("{message}")]
-pub struct ManagedResourcesContractError {
-    message: String,
+pub enum ManagedResourcesContractError {
+    #[error("{0}")]
+    Invalid(String),
+    #[error("serialize managed resources contract: {0}")]
+    Serialize(#[source] serde_json::Error),
+    #[error("write contract {}: {source}", path.display())]
+    Write {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
 }
 
-impl ManagedResourcesContractError {
-    fn invalid(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-        }
+fn invalid(message: impl Into<String>) -> ManagedResourcesContractError {
+    ManagedResourcesContractError::Invalid(message.into())
+}
+
+/// A contract path is relative, `/`-separated and made of plain names only.
+fn is_relative_contract_path(value: &str) -> bool {
+    !value.is_empty()
+        && !value.contains('\\')
+        && value.split('/').all(|segment| {
+            let mut components = Path::new(segment).components();
+            matches!(
+                (components.next(), components.next()),
+                (Some(Component::Normal(name)), None) if name == segment
+            )
+        })
+}
+
+fn check_relative_path(field: &str, value: &str) -> Result<(), ManagedResourcesContractError> {
+    if is_relative_contract_path(value) {
+        Ok(())
+    } else {
+        Err(invalid(format!("{field}: invalid relative contract path {value:?}")))
     }
-
-    fn io(action: &str, path: &Path, error: std::io::Error) -> Self {
-        Self::invalid(format!("{action} {}: {error}", path.display()))
-    }
 }
 
-pub fn validate_contract(
-    root: &Path,
-    contract: &ManagedResourcesContract,
-) -> Result<(), ManagedResourcesContractError> {
-    validate_schema(contract)?;
-    validate_node_schema(&contract.node)?;
-    validate_clis_schema(contract)?;
-    validate_node_paths(root, &contract.node)?;
-    for cli in &contract.clis {
-        validate_cli_paths(root, cli)?;
-    }
-    Ok(())
+fn join_contract_path(base: &Path, relative: &str) -> PathBuf {
+    let mut path = base.to_path_buf();
+    path.extend(relative.split('/'));
+    path
 }
 
-pub fn write_contract(
-    root: &Path,
-    contract: &ManagedResourcesContract,
-) -> Result<PathBuf, ManagedResourcesContractError> {
-    validate_contract(root, contract)?;
-    let path = root.join(MANAGED_RESOURCES_CONTRACT_FILE);
-    let mut contents = serde_json::to_string_pretty(contract).map_err(|error| {
-        ManagedResourcesContractError::invalid(format!("serialize managed resources contract: {error}"))
-    })?;
-    contents.push('\n');
-    fs::write(&path, contents).map_err(|error| ManagedResourcesContractError::io("write contract", &path, error))?;
-    Ok(path)
-}
-
-pub fn relative_contract_path(base: &Path, path: &Path) -> Result<String, ManagedResourcesContractError> {
-    let relative = path.strip_prefix(base).map_err(|_| {
-        ManagedResourcesContractError::invalid(format!(
+/// Expresses `path` relative to `root` in contract form.
+pub(crate) fn relative_contract_path(root: &Path, path: &Path) -> Result<String, String> {
+    let relative = path.strip_prefix(root).map_err(|_| {
+        format!(
             "path {} is not under managed resources root {}",
             path.display(),
-            base.display()
-        ))
+            root.display()
+        )
     })?;
-    let value = relative.to_string_lossy().replace('\\', "/");
-    validate_contract_relative_path(&value)?;
-    Ok(value)
+    let segments: Vec<String> = relative
+        .components()
+        .map(|component| component.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    let value = segments.join("/");
+    if is_relative_contract_path(&value) {
+        Ok(value)
+    } else {
+        Err(format!("invalid relative contract path {value:?}"))
+    }
 }
 
-fn validate_schema(contract: &ManagedResourcesContract) -> Result<(), ManagedResourcesContractError> {
+fn require_directory(path: &Path) -> Result<(), ManagedResourcesContractError> {
+    if path.is_dir() {
+        Ok(())
+    } else {
+        Err(invalid(format!("required directory missing: {}", path.display())))
+    }
+}
+
+fn require_file(path: &Path) -> Result<(), ManagedResourcesContractError> {
+    if path.is_file() {
+        Ok(())
+    } else {
+        Err(invalid(format!("required file missing: {}", path.display())))
+    }
+}
+
+fn validate_fields(contract: &ManagedResourcesContract) -> Result<(), ManagedResourcesContractError> {
     if contract.schema_version != MANAGED_RESOURCES_CONTRACT_SCHEMA_VERSION {
-        return Err(ManagedResourcesContractError::invalid(format!(
-            "unsupported schemaVersion {}",
-            contract.schema_version
-        )));
+        return Err(invalid(format!("unsupported schemaVersion {}", contract.schema_version)));
     }
-    require_non_empty("runtimeKey", &contract.runtime_key)?;
-    if !SUPPORTED_RUNTIME_KEYS.contains(&contract.runtime_key.as_str()) {
-        return Err(ManagedResourcesContractError::invalid(format!(
-            "unsupported runtimeKey {}",
-            contract.runtime_key
-        )));
+    if contract.runtime_key.is_empty() {
+        return Err(invalid("runtimeKey is required"));
     }
-    Ok(())
-}
+    if !RUNTIME_KEYS.contains(&contract.runtime_key.as_str()) {
+        return Err(invalid(format!("unsupported runtimeKey {}", contract.runtime_key)));
+    }
+    if contract.node.version.is_empty() {
+        return Err(invalid("node.version is required"));
+    }
+    check_relative_path("node.root", &contract.node.root)?;
+    check_relative_path("node.executable", &contract.node.executable)?;
 
-fn validate_node_schema(node: &ManagedNodeResourceContract) -> Result<(), ManagedResourcesContractError> {
-    require_non_empty("node.version", &node.version)?;
-    validate_contract_relative_path_field("node.root", &node.root)?;
-    validate_contract_relative_path_field("node.executable", &node.executable)?;
-    Ok(())
-}
-
-fn validate_clis_schema(contract: &ManagedResourcesContract) -> Result<(), ManagedResourcesContractError> {
     let mut names = HashSet::new();
+    for cli in &contract.clis {
+        let name = cli.name.as_str();
+        if name.is_empty() {
+            return Err(invalid("clis[].name is required"));
+        }
+        if !names.insert(name) {
+            return Err(invalid(format!("duplicate clis name {name}")));
+        }
+        if cli.version.is_empty() {
+            return Err(invalid(format!("clis[{name}].version is required")));
+        }
+        check_relative_path(&format!("clis[{name}].root"), &cli.root)?;
+        if cli.platform_directory.is_empty() {
+            return Err(invalid(format!("clis[{name}].platformDirectory is required")));
+        }
+        if cli.platform_directory != contract.runtime_key {
+            return Err(invalid(format!(
+                "clis[{name}].platformDirectory {} does not match runtimeKey {}",
+                cli.platform_directory, contract.runtime_key
+            )));
+        }
+        check_relative_path(&format!("clis[{name}].executable"), &cli.executable)?;
+        for (index, file) in cli.required_files.iter().enumerate() {
+            check_relative_path(&format!("clis[{name}].requiredFiles[{index}]"), file)?;
+        }
+        for (index, directory) in cli.required_directories.iter().enumerate() {
+            check_relative_path(&format!("clis[{name}].requiredDirectories[{index}]"), directory)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_files(root: &Path, contract: &ManagedResourcesContract) -> Result<(), ManagedResourcesContractError> {
+    let node_root = join_contract_path(root, &contract.node.root);
+    require_directory(&node_root)?;
+    require_file(&join_contract_path(&node_root, &contract.node.executable))?;
 
     for cli in &contract.clis {
-        require_non_empty("clis[].name", &cli.name)?;
-        if !names.insert(cli.name.as_str()) {
-            return Err(ManagedResourcesContractError::invalid(format!(
-                "duplicate clis name {}",
-                cli.name
-            )));
+        let cli_root = join_contract_path(root, &cli.root);
+        require_directory(&cli_root)?;
+        require_file(&join_contract_path(&cli_root, &cli.executable))?;
+        for file in &cli.required_files {
+            require_file(&join_contract_path(&cli_root, file))?;
         }
-
-        let label = format!("clis[{}]", cli.name);
-        require_non_empty(format!("{label}.version"), &cli.version)?;
-        validate_contract_relative_path_field(format!("{label}.root"), &cli.root)?;
-        require_non_empty(format!("{label}.platformDirectory"), &cli.platform_directory)?;
-        if cli.platform_directory != contract.runtime_key {
-            return Err(ManagedResourcesContractError::invalid(format!(
-                "clis[{}].platformDirectory {} does not match runtimeKey {}",
-                cli.name, cli.platform_directory, contract.runtime_key
-            )));
+        for directory in &cli.required_directories {
+            require_directory(&join_contract_path(&cli_root, directory))?;
         }
-        validate_contract_relative_path_field(format!("{label}.executable"), &cli.executable)?;
-        for (index, entry) in cli.required_files.iter().enumerate() {
-            validate_contract_relative_path_field(format!("{label}.requiredFiles[{index}]"), entry)?;
-        }
-        for (index, entry) in cli.required_directories.iter().enumerate() {
-            validate_contract_relative_path_field(format!("{label}.requiredDirectories[{index}]"), entry)?;
-        }
-    }
-
-    // No CLI is REQUIRED to be present. claude and codex used to be demanded
-    // here because the app shipped a pinned copy of each; it no longer ships
-    // any, so an empty `clis` list is the normal shape and demanding entries
-    // would fail every build. Entries that ARE present (an older bundle) are
-    // still validated above — dropping the requirement must not mean dropping
-    // the validation.
-    Ok(())
-}
-
-fn validate_node_paths(root: &Path, node: &ManagedNodeResourceContract) -> Result<(), ManagedResourcesContractError> {
-    let node_root = root.join(&node.root);
-    if !node_root.is_dir() {
-        return Err(ManagedResourcesContractError::invalid(format!(
-            "required directory missing: {}",
-            node_root.display()
-        )));
-    }
-    let executable = node_root.join(&node.executable);
-    if !executable.is_file() {
-        return Err(ManagedResourcesContractError::invalid(format!(
-            "required file missing: {}",
-            executable.display()
-        )));
     }
     Ok(())
 }
 
-fn validate_cli_paths(root: &Path, cli: &ManagedCliResourceContract) -> Result<(), ManagedResourcesContractError> {
-    let cli_root = root.join(&cli.root);
-    if !cli_root.is_dir() {
-        return Err(ManagedResourcesContractError::invalid(format!(
-            "required directory missing: {}",
-            cli_root.display()
-        )));
-    }
-
-    let executable = cli_root.join(&cli.executable);
-    if !executable.is_file() {
-        return Err(ManagedResourcesContractError::invalid(format!(
-            "required file missing: {}",
-            executable.display()
-        )));
-    }
-
-    for required_file in &cli.required_files {
-        let path = cli_root.join(required_file);
-        if !path.is_file() {
-            return Err(ManagedResourcesContractError::invalid(format!(
-                "required file missing: {}",
-                path.display()
-            )));
-        }
-    }
-    for required_directory in &cli.required_directories {
-        let path = cli_root.join(required_directory);
-        if !path.is_dir() {
-            return Err(ManagedResourcesContractError::invalid(format!(
-                "required directory missing: {}",
-                path.display()
-            )));
-        }
-    }
-
-    Ok(())
+/// Checks the contract's fields first, then that everything it names exists
+/// under `root`. The first problem found is returned.
+pub fn validate_contract(root: &Path, contract: &ManagedResourcesContract) -> Result<(), ManagedResourcesContractError> {
+    validate_fields(contract)?;
+    validate_files(root, contract)
 }
 
-fn require_non_empty(field: impl std::fmt::Display, value: &str) -> Result<(), ManagedResourcesContractError> {
-    if value.is_empty() {
-        return Err(ManagedResourcesContractError::invalid(format!("{field} is required")));
+/// Validates the contract and writes it to `<root>/manifest.json`.
+pub fn write_contract(root: &Path, contract: &ManagedResourcesContract) -> Result<PathBuf, ManagedResourcesContractError> {
+    validate_contract(root, contract)?;
+    let mut json = serde_json::to_string_pretty(contract).map_err(ManagedResourcesContractError::Serialize)?;
+    json.push('\n');
+    let path = root.join(CONTRACT_FILE_NAME);
+    match std::fs::write(&path, json) {
+        Ok(()) => Ok(path),
+        Err(source) => Err(ManagedResourcesContractError::Write { path, source }),
     }
-    Ok(())
-}
-
-fn validate_contract_relative_path_field(
-    field: impl std::fmt::Display,
-    value: &str,
-) -> Result<(), ManagedResourcesContractError> {
-    validate_contract_relative_path(value)
-        .map_err(|error| ManagedResourcesContractError::invalid(format!("{field}: {error}")))
-}
-
-fn validate_contract_relative_path(value: &str) -> Result<(), ManagedResourcesContractError> {
-    if value.is_empty()
-        || value.contains('\\')
-        || Path::new(value).is_absolute()
-        || Path::new(value)
-            .components()
-            .any(|component| !matches!(component, Component::Normal(_)))
-    {
-        return Err(ManagedResourcesContractError::invalid(format!(
-            "invalid relative contract path {value:?}"
-        )));
-    }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn example_contract(runtime_key: &str) -> ManagedResourcesContract {
+    const NODE_ROOT: &str = "node/node-v24.11.0-win-x64";
+
+    fn contract() -> ManagedResourcesContract {
         ManagedResourcesContract {
             schema_version: MANAGED_RESOURCES_CONTRACT_SCHEMA_VERSION,
-            runtime_key: runtime_key.into(),
+            runtime_key: "win32-x64".to_owned(),
             node: ManagedNodeResourceContract {
-                version: "24.11.0".into(),
-                root: "node/node-v24.11.0-win-x64".into(),
-                executable: "node.exe".into(),
+                version: "24.11.0".to_owned(),
+                root: NODE_ROOT.to_owned(),
+                executable: "node.exe".to_owned(),
             },
-            clis: vec![
-                ManagedCliResourceContract {
-                    name: "claude".into(),
-                    version: "2.1.215".into(),
-                    root: "cli/claude/2.1.215/win32-x64".into(),
-                    platform_directory: "win32-x64".into(),
-                    executable: "claude.exe".into(),
-                    required_files: vec![],
-                    required_directories: vec![],
-                },
-                ManagedCliResourceContract {
-                    name: "codex".into(),
-                    version: "0.144.6".into(),
-                    root: "cli/codex/0.144.6/win32-x64".into(),
-                    platform_directory: "win32-x64".into(),
-                    executable: "vendor/x86_64-pc-windows-msvc/bin/codex.exe".into(),
-                    required_files: vec!["vendor/x86_64-pc-windows-msvc/codex-path/rg.exe".into()],
-                    required_directories: vec!["vendor/x86_64-pc-windows-msvc".into()],
-                },
-            ],
+            clis: Vec::new(),
+        }
+    }
+
+    fn cli(name: &str) -> ManagedCliResourceContract {
+        ManagedCliResourceContract {
+            name: name.to_owned(),
+            version: "1.0.0".to_owned(),
+            root: format!("cli/{name}"),
+            platform_directory: "win32-x64".to_owned(),
+            executable: format!("{name}.exe"),
+            required_files: Vec::new(),
+            required_directories: Vec::new(),
+        }
+    }
+
+    /// A bundle root holding the Node directory and executable of `contract()`.
+    fn bundle() -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+        let node_root = join_contract_path(root.path(), NODE_ROOT);
+        std::fs::create_dir_all(&node_root).unwrap();
+        std::fs::write(node_root.join("node.exe"), "").unwrap();
+        root
+    }
+
+    fn error_of(root: &Path, contract: &ManagedResourcesContract) -> String {
+        validate_contract(root, contract).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn the_manifest_uses_camel_case_keys() {
+        let mut contract = contract();
+        contract.clis.push(cli("claude"));
+
+        let json = serde_json::to_value(&contract).unwrap();
+
+        assert_eq!(json["schemaVersion"], 2);
+        assert_eq!(json["runtimeKey"], "win32-x64");
+        assert_eq!(json["node"]["root"], NODE_ROOT);
+        assert_eq!(json["clis"][0]["platformDirectory"], "win32-x64");
+        assert_eq!(json["clis"][0]["requiredFiles"], serde_json::json!([]));
+        assert_eq!(json["clis"][0]["requiredDirectories"], serde_json::json!([]));
+        assert!(!serde_json::to_string(&contract).unwrap().contains('_'));
+    }
+
+    #[test]
+    fn optional_cli_lists_default_to_empty_when_read() {
+        let json = r#"{
+            "schemaVersion": 2,
+            "runtimeKey": "win32-x64",
+            "node": { "version": "24.11.0", "root": "node/x", "executable": "node.exe" },
+            "clis": [{
+                "name": "claude", "version": "1.0.0", "root": "cli/claude",
+                "platformDirectory": "win32-x64", "executable": "claude.exe"
+            }]
+        }"#;
+
+        let contract: ManagedResourcesContract = serde_json::from_str(json).unwrap();
+
+        assert!(contract.clis[0].required_files.is_empty());
+        assert!(contract.clis[0].required_directories.is_empty());
+    }
+
+    #[test]
+    fn a_contract_without_clis_is_valid() {
+        let root = bundle();
+
+        validate_contract(root.path(), &contract()).unwrap();
+    }
+
+    #[test]
+    fn schema_version_and_runtime_key_are_checked_first() {
+        let root = bundle();
+
+        let mut old = contract();
+        old.schema_version = 1;
+        assert_eq!(error_of(root.path(), &old), "unsupported schemaVersion 1");
+
+        let mut no_key = contract();
+        no_key.runtime_key.clear();
+        assert_eq!(error_of(root.path(), &no_key), "runtimeKey is required");
+
+        let mut unknown_key = contract();
+        unknown_key.runtime_key = "freebsd-x64".to_owned();
+        assert_eq!(error_of(root.path(), &unknown_key), "unsupported runtimeKey freebsd-x64");
+
+        let mut no_version = contract();
+        no_version.node.version.clear();
+        assert_eq!(error_of(root.path(), &no_version), "node.version is required");
+    }
+
+    #[test]
+    fn every_runtime_key_is_accepted() {
+        let root = bundle();
+        for key in ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64", "win32-arm64"] {
+            let mut contract = contract();
+            contract.runtime_key = key.to_owned();
+            validate_contract(root.path(), &contract).unwrap();
         }
     }
 
     #[test]
-    fn contract_serializes_v2_camel_case_schema() {
-        let contract = example_contract("win32-x64");
-        let value = serde_json::to_value(&contract).expect("serialize");
+    fn paths_must_be_plain_relative_paths() {
+        let root = bundle();
+        for bad in ["/abs/path", r"cli\claude", "", "../escape", "cli/../escape", "./cli", "cli//claude", "cli/"] {
+            let mut node_contract = contract();
+            node_contract.node.root = bad.to_owned();
+            assert_eq!(
+                error_of(root.path(), &node_contract),
+                format!("node.root: invalid relative contract path {bad:?}")
+            );
 
-        assert_eq!(value["schemaVersion"], 2);
-        assert_eq!(value["runtimeKey"], "win32-x64");
-        assert!(value.get("schema_version").is_none());
-        assert_eq!(value["clis"][0]["name"], "claude");
+            let mut cli_contract = contract();
+            cli_contract.clis.push(cli("claude"));
+            cli_contract.clis[0].root = bad.to_owned();
+            assert_eq!(
+                error_of(root.path(), &cli_contract),
+                format!("clis[claude].root: invalid relative contract path {bad:?}")
+            );
+        }
+
+        let mut contract = contract();
+        contract.node.executable = "../node.exe".to_owned();
         assert_eq!(
-            value["clis"][1]["executable"],
-            "vendor/x86_64-pc-windows-msvc/bin/codex.exe"
+            error_of(root.path(), &contract),
+            r#"node.executable: invalid relative contract path "../node.exe""#
         );
     }
 
     #[test]
-    fn validate_contract_rejects_duplicate_cli_names() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let mut contract = example_contract("win32-x64");
-        contract.clis[1].name = "claude".into();
+    fn cli_entries_are_checked_one_at_a_time() {
+        let root = bundle();
 
-        let error = validate_contract(temp.path(), &contract).expect_err("duplicate name should fail");
+        let mut unnamed = contract();
+        unnamed.clis.push(cli(""));
+        assert_eq!(error_of(root.path(), &unnamed), "clis[].name is required");
 
-        assert!(error.to_string().contains("duplicate clis name claude"));
-    }
+        let mut duplicate = contract();
+        duplicate.clis.extend([cli("claude"), cli("claude")]);
+        assert_eq!(error_of(root.path(), &duplicate), "duplicate clis name claude");
 
-    /// The app bundles no agent CLI, so a contract that declares none is the
-    /// normal shape — not a defect. This is the assertion that would have caught
-    /// the packaging failure: the bundling was removed while this validator
-    /// still demanded claude and codex, so every macOS build died on
-    /// `missing required clis name claude`.
-    #[test]
-    fn validate_contract_accepts_an_empty_cli_list() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let mut contract = example_contract("win32-x64");
-        contract.clis.clear();
-        // The node runtime is still bundled and still validated, so the tree has
-        // to exist for this to reach the CLI question at all.
-        let node_root = temp.path().join("node").join("node-v24.11.0-win-x64");
-        std::fs::create_dir_all(&node_root).expect("create node root");
-        std::fs::write(node_root.join("node.exe"), b"").expect("create node executable");
+        let mut no_version = contract();
+        no_version.clis.push(cli("claude"));
+        no_version.clis[0].version.clear();
+        assert_eq!(error_of(root.path(), &no_version), "clis[claude].version is required");
 
-        validate_contract(temp.path(), &contract).expect("a bundle with no agent CLI is valid");
-    }
+        let mut no_platform = contract();
+        no_platform.clis.push(cli("claude"));
+        no_platform.clis[0].platform_directory.clear();
+        assert_eq!(error_of(root.path(), &no_platform), "clis[claude].platformDirectory is required");
 
-    /// Dropping the requirement must not drop the validation: an entry that IS
-    /// present (an older bundle, or a future one) is still checked.
-    #[test]
-    fn validate_contract_still_rejects_a_malformed_cli_entry() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let mut contract = example_contract("win32-x64");
-        contract.clis[0].name = String::new();
+        let mut wrong_platform = contract();
+        wrong_platform.clis.push(cli("claude"));
+        wrong_platform.clis[0].platform_directory = "linux-x64".to_owned();
+        assert_eq!(
+            error_of(root.path(), &wrong_platform),
+            "clis[claude].platformDirectory linux-x64 does not match runtimeKey win32-x64"
+        );
 
-        let error = validate_contract(temp.path(), &contract).expect_err("a nameless CLI entry must fail");
-
-        assert!(error.to_string().contains("clis[].name"), "got: {error}");
-    }
-
-    #[test]
-    fn validate_contract_rejects_unsafe_relative_paths() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        for bad in ["/abs/path", "cli\\claude", "", "../escape", "cli/../escape"] {
-            let mut contract = example_contract("win32-x64");
-            contract.clis[0].root = bad.into();
-
-            let error = validate_contract(temp.path(), &contract).expect_err("unsafe path should fail");
-
-            assert!(error.to_string().contains("invalid relative contract path"), "{error}");
-        }
-    }
-
-    #[test]
-    fn validate_contract_rejects_platform_mismatch() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let mut contract = example_contract("win32-x64");
-        contract.clis[0].platform_directory = "linux-x64".into();
-
-        let error = validate_contract(temp.path(), &contract).expect_err("platform mismatch should fail");
-        assert!(
-            error
-                .to_string()
-                .contains("platformDirectory linux-x64 does not match runtimeKey win32-x64")
+        let mut bad_lists = contract();
+        bad_lists.clis.push(cli("claude"));
+        bad_lists.clis[0].required_files = vec!["ok.txt".to_owned(), "/abs".to_owned()];
+        assert_eq!(
+            error_of(root.path(), &bad_lists),
+            r#"clis[claude].requiredFiles[1]: invalid relative contract path "/abs""#
+        );
+        bad_lists.clis[0].required_files.clear();
+        bad_lists.clis[0].required_directories = vec!["..".to_owned()];
+        assert_eq!(
+            error_of(root.path(), &bad_lists),
+            r#"clis[claude].requiredDirectories[0]: invalid relative contract path "..""#
+        );
+        bad_lists.clis[0].required_directories.clear();
+        bad_lists.clis[0].executable = String::new();
+        assert_eq!(
+            error_of(root.path(), &bad_lists),
+            r#"clis[claude].executable: invalid relative contract path """#
         );
     }
 
     #[test]
-    fn validate_contract_rejects_missing_required_paths() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let contract = example_contract("win32-x64");
-        std::fs::create_dir_all(temp.path().join("node").join("node-v24.11.0-win-x64")).expect("create node root");
+    fn named_files_and_directories_must_exist() {
+        let empty = tempfile::tempdir().unwrap();
+        let node_root = join_contract_path(empty.path(), NODE_ROOT);
+        assert_eq!(
+            error_of(empty.path(), &contract()),
+            format!("required directory missing: {}", node_root.display())
+        );
 
-        let error = validate_contract(temp.path(), &contract).expect_err("missing paths should fail");
+        std::fs::create_dir_all(&node_root).unwrap();
+        assert_eq!(
+            error_of(empty.path(), &contract()),
+            format!("required file missing: {}", node_root.join("node.exe").display())
+        );
 
-        assert!(
-            error.to_string().contains("required file missing")
-                || error.to_string().contains("required directory missing")
+        let root = bundle();
+        let mut with_cli = contract();
+        with_cli.clis.push(cli("claude"));
+        with_cli.clis[0].required_files = vec!["data/index.json".to_owned()];
+        with_cli.clis[0].required_directories = vec!["vendor".to_owned()];
+        let cli_root = join_contract_path(root.path(), "cli/claude");
+        assert!(error_of(root.path(), &with_cli).starts_with("required directory missing: "));
+        std::fs::create_dir_all(cli_root.join("data")).unwrap();
+        assert!(error_of(root.path(), &with_cli).ends_with("claude.exe"));
+        std::fs::write(cli_root.join("claude.exe"), "").unwrap();
+        assert!(error_of(root.path(), &with_cli).ends_with("index.json"));
+        std::fs::write(cli_root.join("data").join("index.json"), "{}").unwrap();
+        assert!(error_of(root.path(), &with_cli).ends_with("vendor"));
+        std::fs::create_dir_all(cli_root.join("vendor")).unwrap();
+        validate_contract(root.path(), &with_cli).unwrap();
+    }
+
+    #[test]
+    fn field_problems_are_reported_before_missing_files() {
+        let empty = tempfile::tempdir().unwrap();
+        let mut contract = contract();
+        contract.clis.push(cli(""));
+
+        assert_eq!(error_of(empty.path(), &contract), "clis[].name is required");
+    }
+
+    #[test]
+    fn a_written_manifest_reads_back_equal() {
+        let root = bundle();
+        let contract = contract();
+
+        let path = write_contract(root.path(), &contract).unwrap();
+
+        assert_eq!(path, root.path().join("manifest.json"));
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.ends_with("}\n"));
+        assert!(text.starts_with("{\n  \"schemaVersion\": 2,\n  \"runtimeKey\": \"win32-x64\",\n  \"node\": {"));
+        assert!(text.contains("\"clis\": []"));
+        assert_eq!(serde_json::from_str::<ManagedResourcesContract>(&text).unwrap(), contract);
+    }
+
+    #[test]
+    fn an_invalid_contract_is_not_written() {
+        let root = bundle();
+        let mut invalid_contract = contract();
+        invalid_contract.schema_version = 1;
+
+        assert!(write_contract(root.path(), &invalid_contract).is_err());
+        assert!(!root.path().join("manifest.json").exists());
+
+        let empty = tempfile::tempdir().unwrap();
+        assert!(write_contract(empty.path(), &contract()).is_err());
+        assert!(!empty.path().join("manifest.json").exists());
+    }
+
+    #[test]
+    fn relative_contract_paths_use_forward_slashes() {
+        let root = Path::new("bundle").join("out");
+        let nested = root.join("node").join("node-v24.11.0-linux-x64");
+
+        assert_eq!(relative_contract_path(&root, &nested).unwrap(), "node/node-v24.11.0-linux-x64");
+        assert_eq!(
+            relative_contract_path(&root, Path::new("elsewhere")).unwrap_err(),
+            format!("path elsewhere is not under managed resources root {}", root.display())
+        );
+        assert_eq!(
+            relative_contract_path(&root, &root).unwrap_err(),
+            r#"invalid relative contract path """#
         );
     }
 }

@@ -1,33 +1,31 @@
-#![warn(clippy::disallowed_types)]
-
-//! Managed runtime and subprocess infrastructure for workbarncore.
+//! Process-level runtime support: command lookup, PATH enrichment, child
+//! process spawning, the managed Node.js runtime and npx package pinning.
 
 mod agent_env;
-mod cache;
-mod http_client;
+mod command_lookup;
 pub mod managed_resources;
 pub mod managed_resources_contract;
-pub use managed_resources_contract::current_runtime_key;
 pub mod node_runtime;
-mod registry_npx_lock;
-mod resolver;
-mod shell_env;
-
-pub use agent_env::agent_process_env;
-pub use cache::init;
-pub use managed_resources::{ManagedResourcesMode, managed_resources_mode, set_managed_resources_mode};
-pub use node_runtime::{
-    DoctorRow, NodeRuntimeError, NodeRuntimeFailureKind, NodeRuntimeProgress, NodeRuntimeProgressPhase,
-    NodeRuntimeProgressReporter, NodeRuntimeSupport, NodeTool, ResolvedCommand, ResolvedNodeRuntime,
-    ResolvedNodeSource, RuntimeCommandProbe, SharedNodeRuntimeProgressReporter, doctor_snapshot,
-    doctor_snapshot_for_test, ensure_node_runtime, ensure_node_runtime_with_reporter, ensure_runtime_command,
-    ensure_runtime_command_with_reporter, probe_node_runtime_supported, probe_runtime_command,
-};
-pub use registry_npx_lock::{RegistryNpxLockError, pin_registry_npx_args, should_skip_registry_npx_version_probe};
-pub use resolver::{resolve_command_in, resolve_command_path};
-pub use shell_env::{ShellProbeReport, ShellProbeStatus, enhance_process_path, login_shell_probe_report};
+mod npx_lock;
+mod process_path;
+mod runtime_command;
 mod spawn;
-pub use spawn::{Builder, kill_process_tree};
-
 #[cfg(test)]
 mod test_support;
+
+pub use agent_env::agent_process_env;
+pub use command_lookup::resolve_command_path;
+pub use managed_resources::{ManagedResourcesMode, init, set_managed_resources_mode};
+pub use node_runtime::{
+    DoctorRow, NodeRuntimeError, NodeRuntimeFailureKind, NodeRuntimeProgress, NodeRuntimeProgressPhase,
+    NodeRuntimeProgressReporter, NodeRuntimeSupport, ResolvedNodeRuntime, SharedNodeRuntimeProgressReporter,
+    current_runtime_key, doctor_snapshot, ensure_node_runtime, ensure_node_runtime_with_reporter,
+    probe_node_runtime_supported,
+};
+pub use npx_lock::{RegistryNpxLockError, pin_registry_npx_args, should_skip_registry_npx_version_probe};
+pub use process_path::{ShellProbeReport, ShellProbeStatus, enhance_process_path, login_shell_probe_report};
+pub use runtime_command::{
+    NodeTool, ResolvedCommand, RuntimeCommandProbe, ensure_runtime_command, ensure_runtime_command_with_reporter,
+    probe_runtime_command,
+};
+pub use spawn::{Builder, kill_process_tree};

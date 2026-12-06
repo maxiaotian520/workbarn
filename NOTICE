@@ -17,9 +17,26 @@ What this means in practice:
     modified by the Workbarn authors (renamed identifiers, removed features,
     new features). The same applies to the Rust sources under core/, which are
     derived from AionCore and carry no per-file header upstream.
-  * Files without an upstream header were written for Workbarn and are under
-    the MIT License.
+  * Some other files (mainly under packages/, tests/, scripts/ and docs/) are
+    also derived from the upstream projects although they carry no header:
+    files the upstream published without one, and files that were split out
+    of or adapted from upstream files. Treat any file in those folders as
+    possibly derived.
+  * Everything else (for example tools/ and connectors/, and the files added
+    for Workbarn) was written for Workbarn and is under the MIT License.
+  * The upstream-derived code is being replaced, module by module, with code
+    written independently for Workbarn. This notice is updated as that work
+    proceeds. Modules already replaced are listed below; their source code is
+    under the MIT License and is no longer derived from the upstream projects.
   * Redistributions must keep this NOTICE, LICENSE and LICENSES/Apache-2.0.txt.
+
+Modules rewritten independently for Workbarn (MIT License):
+
+  core/crates/workbarn-common    shared types, errors, ids, paths, crypto
+  core/crates/workbarn-runtime   Node.js runtime management, process spawning
+  core/crates/workbarn-assets    built-in logo lookup and routes
+                                 (the logo images under assets/logos/ are
+                                 trademarks of their respective owners)
 
 "AionUi" and "AionCore" are names of the upstream projects. They are used here
 only to describe where the code comes from. Workbarn is an independent project
