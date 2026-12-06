@@ -47,10 +47,6 @@ vi.mock('@/renderer/pages/settings/AssistantSettings/AssistantEditorPage', () =>
   default: () => <div data-testid='assistant-editor-page' />,
 }));
 
-vi.mock('@/renderer/pages/settings/AssistantSettings/AssistantListPanel', () => ({
-  default: () => <div data-testid='assistant-list-panel' />,
-}));
-
 vi.mock('@/renderer/utils/model/agentLogo', async () => {
   const actual = await vi.importActual<typeof import('@/renderer/utils/model/agentLogo')>(
     '@/renderer/utils/model/agentLogo'
