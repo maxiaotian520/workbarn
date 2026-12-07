@@ -82,6 +82,7 @@ export function hostIpc({ core, host }: { core: BrowserCoreApi; host: BrowserHos
       return null;
     },
     nav: (payload) => core.navigate(tabOf(payload).id, navigation(payload), 'user'),
+    'tabs.mute': (payload) => core.setMuted(tabOf(payload).id, payload.muted !== false),
     'panel.show': (payload, sender) => {
       const window = windowOf(sender);
       const request = {

@@ -59,3 +59,51 @@ describe('improvement-workbench conversations in the platform root', () => {
     ).rejects.toThrow(/backend is not ready/);
   });
 });
+
+describe('Auto agent: caller identity and worker memory', () => {
+  const argAfter = (args: string[], flag: string): string | undefined => args[args.indexOf(flag) + 1];
+
+  it('gives a new conversation’s memory server a caller key and links it to the created id', async () => {
+    const { knowledge, root } = service();
+    const prepared = (await knowledge.prepare(
+      'POST',
+      '/api/conversations',
+      body(root, { workbarn_improvement: 'apps', workbarn_engine: 'claude' })
+    )) as Prepared;
+    const args = prepared.extra.selected_session_mcp_servers.find((row) => row.id === 'workbarn-project-memory')!
+      .transport.args;
+    const key = argAfter(args, '--caller');
+    expect(key).toMatch(/^new:[0-9a-f-]{36}$/);
+    const linked: Array<[string, string]> = [];
+    knowledge.memoryCallerLinked = (from, id) => linked.push([from, id]);
+    knowledge.linkBrowserCaller(prepared, { data: { id: 'conv-9' } });
+    expect(linked).toEqual([[key, 'conv-9']]);
+    // An existing conversation's server names the conversation itself.
+    expect(knowledge.memoryServer('platform', 'codex', undefined, undefined, 'conv-9').transport.args).toEqual(
+      expect.arrayContaining(['--caller', 'conv-9'])
+    );
+  });
+
+  it('files an Auto worker under its dispatcher’s scope instead of registering its worktree', async () => {
+    const { knowledge, root } = service();
+    const worktree = path.join(root, '.workbarn', 'worktrees', 't1');
+    fs.mkdirSync(worktree, { recursive: true });
+    expect((await knowledge.store.register(root)).id).toBe('platform');
+    const before = knowledge.store.projects().length;
+    const prepared = (await knowledge.prepare('POST', '/api/conversations', {
+      name: 'Auto · part',
+      assistant: { id: 'codex', conversation_overrides: { permission: 'yolo' } },
+      extra: {
+        workspace: worktree,
+        workbarn_engine: 'codex',
+        workbarn_auto_worker: 'root-1',
+        workbarn_auto_scope: 'platform',
+      },
+    })) as Prepared;
+    const args = prepared.extra.selected_session_mcp_servers.find((row) => row.id === 'workbarn-project-memory')!
+      .transport.args;
+    expect(argAfter(args, '--scope')).toBe('platform');
+    expect(knowledge.store.projects().length).toBe(before);
+    expect(knowledge.conversationScope({ workspace: worktree, workbarn_auto_scope: 'platform' })).toBe('platform');
+  });
+});

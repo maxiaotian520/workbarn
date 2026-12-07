@@ -15,10 +15,14 @@ function showDialog(title, message) {
       "$r = [System.Windows.Forms.MessageBox]::Show($d.message, $d.title, 'YesNo', 'Warning', 'Button2', 'DefaultDesktopOnly')",
       "if ($r -eq 'Yes') { 'YES' } else { 'NO' }",
     ].join('; ');
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
+    const child = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+      {
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }
+    );
     let output = '';
     const timer = setTimeout(() => child.kill(), TIMEOUT_MS);
     child.stdout.on('data', (chunk) => (output += chunk));

@@ -1,1 +1,12 @@
-{"name":"workbarn-gmail-mcp","version":"1.0.0","private":true,"type":"module","description":"Workbarn-managed Gmail MCP server (Gmail API, local OAuth)","dependencies":{"@modelcontextprotocol/sdk":"1.32.2","keytar":"7.9.0","zod":"3.25.76"}}
+{
+  "name": "workbarn-gmail-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Workbarn-managed Gmail MCP server (Gmail API, local OAuth)",
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "keytar": "7.9.0",
+    "zod": "3.25.76"
+  }
+}

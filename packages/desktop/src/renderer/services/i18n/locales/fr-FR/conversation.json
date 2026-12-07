@@ -110,6 +110,7 @@
     "presetAssistants": "Assistants prédéfinis"
   },
   "noAgentsAvailable": "Aucun agent disponible",
+  "noModelConfigured": "Aucun modèle configuré. Veuillez configurer dans les paramètres.",
   "createFailed": "Échec de la création de la conversation",
   "createError": {
     "pathVariants": {
@@ -447,6 +448,7 @@
     "count_other": "{{count}} échanges"
   },
   "chat": {
+    "noModelSelected": "Aucun modèle sélectionné pour la session actuelle, impossible d'envoyer le message",
     "sendMessageTo": "Envoyer un message à {{model}}",
     "processing": "Traitement...",
     "quotaExceededTitle": "Quota du modèle atteint",
@@ -834,5 +836,67 @@
     "forSeconds": "depuis {{n}} s",
     "forMinutes": "depuis {{n}} min",
     "forHours": "depuis {{n}} h"
+  },
+  "auto": {
+    "option": "Auto",
+    "label": "Auto",
+    "tooltip": "Auto : Workbarn choisit l’agent, le modèle et l’effort de chaque message",
+    "handingOff": "Auto : ce message est confié à {{name}}…",
+    "reasonTitle": "Pourquoi Auto a choisi ceci",
+    "partReason": "{{name}} : {{reason}}",
+    "partLabel": "{{name}} · Auto",
+    "noReason": "Rien n’est encore choisi : Auto décide à l’envoi du prochain message",
+    "rule": {
+      "image": "Image ou demande de dessin → Codex (a un modèle d’image)",
+      "quota": "L’agent actuel approche de sa limite d’utilisation → l’autre agent",
+      "progress": "Question sur l’avancement → modèle standard, effort faible",
+      "brain": "Choisi par Auto"
+    }
+  },
+  "autoTasks": {
+    "inProgress": "Tâches en cours : {{count}}",
+    "finished": "Les {{count}} tâches sont terminées",
+    "doneCount": "{{done}}/{{total}} terminées",
+    "expand": "Afficher les tâches",
+    "collapse": "Masquer les tâches",
+    "state": {
+      "queued": "En file d’attente",
+      "running": "En cours",
+      "done": "Terminée",
+      "failed": "Échec",
+      "cancelled": "Annulée",
+      "waitingUser": "Attend votre accord",
+      "merged": "Fusionnée",
+      "declined": "Non fusionné"
+    },
+    "wait": {
+      "dependency": "attend une autre tâche",
+      "memory": "attend de la mémoire libre",
+      "quota": "attend le quota d’utilisation",
+      "capacity": "attend un exécutant libre"
+    },
+    "noAnswer": "Pas encore de réponse.",
+    "error": "Erreur : {{message}}",
+    "waitingDecision": "En attente de votre décision : {{count}}",
+    "mergeFailed": "Non fusionné : {{message}}",
+    "decision": {
+      "needsUser": "« {{title}} » modifie quelque chose qui n'est fusionné qu'avec votre accord.",
+      "reviewChanges": "La revue croisée de l'autre IA a demandé des modifications de « {{title}} ».",
+      "reasons": "Raison : {{reasons}}",
+      "allow": "Autoriser la fusion",
+      "decline": "Ne pas fusionner",
+      "failed": "Impossible d'appliquer votre décision : {{message}}"
+    },
+    "reason": {
+      "businessData": "données métier",
+      "erp": "ERP",
+      "databaseMigration": "migration de base de données",
+      "folderDeleted": "dossier supprimé",
+      "security": "sécurité",
+      "permissions": "permissions",
+      "concurrency": "concurrence",
+      "largeChange": "changement important",
+      "untested": "ni tests ni vérifications"
+    }
   }
 }

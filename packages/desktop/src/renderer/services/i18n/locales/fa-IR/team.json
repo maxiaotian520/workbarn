@@ -43,6 +43,7 @@
     "subAgentsPlaceholder": "انتخاب عامل‌های فرعی",
     "confirm": "Confirm Create",
     "noSupportedAgents": "عامل پشتیبانی‌شده‌ای نصب نشده است",
+    "supportedAgentsHint": "در حال حاضر از Claude و Codex پشتیبانی می‌شود. عامل‌های بیشتر به‌زودی اضافه خواهند شد.",
     "leaderDesc": "اهداف شما را درک می‌کند و عامل‌ها را برای تکمیل وظایف هماهنگ می‌کند",
     "searchPlaceholder": "Search",
     "noSearchResults": "نتیجه‌ای یافت نشد",
@@ -193,5 +194,11 @@
       "idle_notification": "اعلان بی‌کاری",
       "shutdown_request": "درخواست توقف"
     }
+  },
+  "mute": {
+    "mute": "بی‌صدا",
+    "unmute": "لغو بی‌صدا",
+    "mutedHint": "بی‌صدا: تا لغو بی‌صدا شرکت نمی‌کند",
+    "quotaHint": "سهمیه تمام شد، خودکار بی‌صدا شد. پس از تمدید، بی‌صدا را لغو کنید"
   }
 }

@@ -114,19 +114,35 @@ export const handoffMessage = (handoff: ImprovementHandoff): string =>
     `(Handed over to 「改进 Workbarn」 from ${handoff.from || 'another Workbarn module'}: this is a change to Workbarn itself. Work on it here with the Workbarn improvement rules.)`,
   ].join('\n');
 
-/** Starts one handed-over request as a new 「改进 Workbarn」 conversation and returns its id. */
-export async function openImprovement(deps: HandoffDeps, handoff: ImprovementHandoff): Promise<string> {
-  const assistants = rows(await deps.backend('GET', '/api/assistants')).filter(
+/** The backend's agent for an engine (any other CLI agent when it is missing and `strict` is off). */
+export type ChosenAgent = { assistant: Row; permission: string; engine: string; sameEngine: boolean };
+
+/**
+ * Picks the generated assistant of `engine` and its full auto permission mode (the agent's own auto-approve mode,
+ * like a conversation started in the workbench). With `strict`, only that engine's assistant is accepted.
+ */
+export async function chooseAgent(
+  backend: HandoffDeps['backend'],
+  engine: 'claude' | 'codex',
+  strict = false
+): Promise<ChosenAgent> {
+  const assistants = rows(await backend('GET', '/api/assistants')).filter(
     (row) => row.source === 'generated' && row.enabled !== false && record(row.agent).acp_backend
   );
   const assistant =
-    assistants.find((row) => record(row.agent).acp_backend === handoff.engine && row.agent_status !== 'missing') ??
-    assistants.find((row) => row.agent_status !== 'missing');
-  if (!assistant) throw new Error('No Claude Code or Codex agent is available.');
-  const agents = rows(await deps.backend('GET', '/api/agents/management'));
-  // Full permissions, like a conversation started in the workbench (the agent's own auto-approve mode).
+    assistants.find((row) => record(row.agent).acp_backend === engine && row.agent_status !== 'missing') ??
+    (strict ? undefined : assistants.find((row) => row.agent_status !== 'missing'));
+  if (!assistant)
+    throw new Error(strict ? `No ${engine} agent is available.` : 'No Claude Code or Codex agent is available.');
+  const agents = rows(await backend('GET', '/api/agents/management'));
   const permission = String(agents.find((row) => row.id === assistant.agent_id)?.yolo_id || 'yolo');
-  const sameEngine = record(assistant.agent).acp_backend === handoff.engine;
+  const actual = String(record(assistant.agent).acp_backend);
+  return { assistant, permission, engine: actual, sameEngine: actual === engine };
+}
+
+/** Starts one handed-over request as a new 「改进 Workbarn」 conversation and returns its id. */
+export async function openImprovement(deps: HandoffDeps, handoff: ImprovementHandoff): Promise<string> {
+  const { assistant, permission, sameEngine } = await chooseAgent(deps.backend, handoff.engine);
   const body = {
     name: handoff.title,
     assistant: {

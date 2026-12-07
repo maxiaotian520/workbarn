@@ -433,6 +433,7 @@
     "count_other": "{{count}} dönüş"
   },
   "chat": {
+    "noModelSelected": "Mevcut oturum için model seçilmedi, mesaj gönderilemiyor",
     "sendMessageTo": "{{model}} modeline mesaj gönder",
     "processing": "İşleniyor...",
     "quotaExceededTitle": "Model kotasına ulaşıldı",
@@ -562,6 +563,7 @@
     "presetAssistants": "Preset Assistants"
   },
   "noAgentsAvailable": "No agents available",
+  "noModelConfigured": "No model configured. Please configure in settings.",
   "createFailed": "Failed to create conversation",
   "createError": {
     "pathVariants": {
@@ -836,5 +838,67 @@
     "forSeconds": "{{n}} sn'dir",
     "forMinutes": "{{n}} dk'dır",
     "forHours": "{{n}} sa'dir"
+  },
+  "auto": {
+    "option": "Auto",
+    "label": "Auto",
+    "tooltip": "Auto: Workbarn her mesaj için ajanı, modeli ve düşünme düzeyini seçer",
+    "handingOff": "Auto: bu mesaj {{name}} ajanına veriliyor…",
+    "reasonTitle": "Auto neden bunu seçti",
+    "partReason": "{{name}}: {{reason}}",
+    "partLabel": "{{name}} · Auto",
+    "noReason": "Henüz seçim yok: Auto bir sonraki mesajı gönderdiğinizde karar verir",
+    "rule": {
+      "image": "Resim veya çizim isteği → Codex (görüntü modeli var)",
+      "quota": "Mevcut ajan kullanım sınırına yakın → diğer ajan",
+      "progress": "İlerleme sorusu → standart model, düşük çaba",
+      "brain": "Auto tarafından seçildi"
+    }
+  },
+  "autoTasks": {
+    "inProgress": "Devam eden görevler: {{count}}",
+    "finished": "{{count}} görevin tümü bitti",
+    "doneCount": "{{done}}/{{total}} bitti",
+    "expand": "Görevleri göster",
+    "collapse": "Görevleri gizle",
+    "state": {
+      "queued": "Sırada",
+      "running": "Çalışıyor",
+      "done": "Tamamlandı",
+      "failed": "Başarısız",
+      "cancelled": "İptal edildi",
+      "waitingUser": "Onayınız gerekiyor",
+      "merged": "Birleştirildi",
+      "declined": "Birleştirilmedi"
+    },
+    "wait": {
+      "dependency": "başka bir görevi bekliyor",
+      "memory": "boş bellek bekliyor",
+      "quota": "kullanım kotasını bekliyor",
+      "capacity": "boş bir çalışan bekliyor"
+    },
+    "noAnswer": "Henüz yanıt yok.",
+    "error": "Hata: {{message}}",
+    "waitingDecision": "Kararınızı bekliyor: {{count}}",
+    "mergeFailed": "Birleştirilmedi: {{message}}",
+    "decision": {
+      "needsUser": "“{{title}}” yalnızca onayınızla birleştirilen bir şeyi değiştiriyor.",
+      "reviewChanges": "Diğer yapay zekânın çapraz incelemesi “{{title}}” için değişiklik istedi.",
+      "reasons": "Neden: {{reasons}}",
+      "allow": "Birleştirmeye izin ver",
+      "decline": "Birleştirme",
+      "failed": "Kararınız uygulanamadı: {{message}}"
+    },
+    "reason": {
+      "businessData": "iş verileri",
+      "erp": "ERP",
+      "databaseMigration": "veritabanı geçişi",
+      "folderDeleted": "silinen klasör",
+      "security": "güvenlik",
+      "permissions": "izinler",
+      "concurrency": "eşzamanlılık",
+      "largeChange": "büyük değişiklik",
+      "untested": "test veya kontrol yok"
+    }
   }
 }

@@ -1,0 +1,147 @@
+import type { CliEngine, CliUsageState } from '@/common/platformTypes';
+import { codexMainModel } from './codexPolicy';
+
+/** Messages at least this long (or the first message of an Auto conversation) are worth asking the brain about. */
+export const AUTO_BRAIN_MIN_CHARS = 200;
+/** A follow-up this short keeps the current agent and model. */
+export const AUTO_FOLLOW_UP_MAX_CHARS = 12;
+/** A CLI that used this much of any usage window gets no new messages while the other brand has room. */
+export const AUTO_QUOTA_PERCENT = 90;
+/** Phase 0 measured `claude -p` sonnet low at 1.85 s median; anything slower keeps the current agent. */
+export const AUTO_BRAIN_TIMEOUT_MS = 3000;
+export const AUTO_BRAIN_SETTINGS = { model: 'sonnet', effort: 'low' } as const;
+
+const IMAGE_REQUEST = [
+  // Chinese: draw / generate / edit a picture, logo, icon, poster…
+  /(画|绘制|生成|做|设计|改|修|编辑|p)(一|个|张|幅|下|这)*(张|幅|个)?(图|图片|插图|插画|海报|logo|图标|头像|壁纸|照片)(?!表|纸)/i,
+  /(图片|照片|图像|截图)(里|中|上)?的?.{0,12}(改|换|去掉|抠|修|调|编辑)/,
+  /文生图|图生图|出图|画一/,
+  // English
+  /\b(draw|paint|sketch|illustrate)\s+(me\s+)?(a|an|some|this|my|the)\b/i,
+  /\b(generate|create|make|design|render|edit|retouch)\b.{0,40}\b(image|picture|photo|illustration|logo|icon|poster|wallpaper|avatar|drawing)s?\b/i,
+  /\b(image|picture|photo)\s+(generation|editing)\b/i,
+];
+
+/** The message asks to draw, generate or edit an image. */
+export const wantsImage = (text: string): boolean => IMAGE_REQUEST.some((pattern) => pattern.test(text));
+
+const FOLLOW_UPS = new Set([
+  '继续',
+  '接着',
+  '接着来',
+  '继续吧',
+  '好',
+  '好的',
+  '好吧',
+  '行',
+  '可以',
+  '嗯',
+  '对',
+  '是的',
+  '谢谢',
+  '为什么',
+  '为啥',
+  '然后呢',
+  '还有吗',
+  '再来',
+  'ok',
+  'okay',
+  'yes',
+  'no',
+  'go',
+  'go on',
+  'continue',
+  'next',
+  'why',
+  'thanks',
+  'sure',
+  'more',
+]);
+
+/** A short follow-up such as "继续", "好的", "ok" or "why?": the agent that has the context answers it. */
+export function isFollowUp(text: string): boolean {
+  const clean = text
+    .trim()
+    .toLowerCase()
+    .replace(/[\s.,!?;:'"`~。，！？；：、…]+$/u, '')
+    .trim();
+  if (!clean) return true;
+  return FOLLOW_UPS.has(clean) || [...clean].length <= AUTO_FOLLOW_UP_MAX_CHARS;
+}
+
+/** A progress question is at most this long; anything longer carries more of a task than "is it done?". */
+export const AUTO_PROGRESS_MAX_CHARS = 30;
+/** What may remain beside the question: a short subject such as a project name. */
+const AUTO_PROGRESS_REST_MAX_CHARS = 10;
+
+const PROGRESS_QUESTION = [
+  // Chinese: is it done / finished / ready? how far along? what is the status?
+  /(做|弄|改|搞|修|装|跑|写|编译|安装)(完|好)了?(吗|没|么|没有|嘛)/,
+  /(完成|做完|好|结束|装好|跑完)了(吗|没|么|没有|嘛)/,
+  /(进度|进展|状态)(怎么样|如何|呢|到哪|是什么|多少)/,
+  /到哪(一步|了)|怎么样了|还要多久/,
+  // English
+  /\b(is it|is this|are you|is that) (done|finished|ready|complete)\b/i,
+  /\b(any )?(status|progress)( update)?\s*\??$/i,
+  /\bhow far along\b|\bhow is it going\b/i,
+];
+
+/**
+ * "做完了吗?", "进度怎么样", "is it done?": the answer only reads records and reports, so it needs the standard model at
+ * low effort, whatever the conversation did before (weekly maintenance 2026-12-06).
+ */
+export function isProgressCheck(text: string): boolean {
+  const clean = text.trim();
+  if (!clean || [...clean].length > AUTO_PROGRESS_MAX_CHARS) return false;
+  // Besides the question itself only a short subject may remain ("Workbarn 做完了吗"), not another task.
+  return PROGRESS_QUESTION.some((pattern) => {
+    if (!pattern.test(clean)) return false;
+    const rest = clean.replace(pattern, '').replace(/[\s.,!?;:'"`~。，！？；：、…呢啊呀]+/gu, '');
+    return [...rest].length <= AUTO_PROGRESS_REST_MAX_CHARS;
+  });
+}
+
+/**
+ * The light setting for a progress question: Claude's standard model (sonnet), Codex's main model; low effort. A value
+ * the session does not offer is skipped when it is applied, so the current one stays.
+ */
+export function progressSettings(
+  brand: CliEngine,
+  catalog: Array<{ value: string; efforts?: string[] }>
+): { model?: string; effort?: string } {
+  const offered = catalog.map((choice) => choice.value);
+  const model = brand === 'claude' ? 'sonnet' : codexMainModel(offered);
+  const efforts = (model ? catalog.find((choice) => choice.value === model)?.efforts : undefined) ?? [];
+  return { model, effort: !efforts.length || efforts.includes('low') ? 'low' : undefined };
+}
+
+/** The highest share of any usage window of a CLI, or undefined when unknown (not signed in, never read). */
+export function usedPercent(usage: CliUsageState | null | undefined, brand: CliEngine): number | undefined {
+  const windows = usage?.[brand]?.windows ?? [];
+  if (!windows.length) return undefined;
+  return Math.max(...windows.map((window) => window.usedPercent));
+}
+
+export const otherBrand = (brand: CliEngine): CliEngine => (brand === 'claude' ? 'codex' : 'claude');
+
+export const asBrand = (backend: string): CliEngine | undefined =>
+  backend === 'claude' || backend === 'codex' ? backend : undefined;
+
+/**
+ * The dispatcher of a big job (mode "parallel"): Claude's strongest model (Opus) when offered, high effort when the
+ * model offers it. Codex uses its main model under the temporary Codex rule (gpt-6.1-sol).
+ */
+export function dispatcherSettings(
+  brand: CliEngine,
+  catalog: Array<{ value: string; efforts?: string[] }>
+): { model?: string; effort?: string } {
+  const offered = catalog.map((choice) => choice.value);
+  const model =
+    brand === 'claude'
+      ? catalog.find((choice) => choice.value === 'opus')?.value
+      : offered.length
+        ? codexMainModel(offered)
+        : undefined;
+  const efforts = (model ? catalog.find((choice) => choice.value === model)?.efforts : undefined) ?? [];
+  return { model, effort: !efforts.length || efforts.includes('high') ? 'high' : undefined };
+}

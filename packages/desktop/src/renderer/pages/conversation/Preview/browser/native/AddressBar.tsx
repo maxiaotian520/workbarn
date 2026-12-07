@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Input, Tooltip } from '@arco-design/web-react';
-import { Close, Left, Refresh, Right } from '@icon-park/react';
+import { Close, Left, Refresh, Right, VolumeMute, VolumeNotice } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
 import { BROWSER_BLANK_URL, resolveAddressBarInput } from '../constants';
 import styles from './BrowserPanel.module.css';
@@ -10,6 +10,8 @@ type AddressBarProps = {
   /** The tab the frame shows; without one, an address opens a new tab. */
   tab: BrowserTab | undefined;
   onNavigate: (tabId: string, action: BrowserNavigation, url?: string) => void;
+  /** Turns the tab's sound on or off (pages start muted). */
+  onMute: (tabId: string, muted: boolean) => void;
   onOpen: (url: string) => void;
   /** Buttons at the end of the bar (separate window / put back). */
   trailing?: React.ReactNode;
@@ -18,7 +20,7 @@ type AddressBarProps = {
 const shownAddress = (tab: BrowserTab | undefined): string => (!tab || tab.url === BROWSER_BLANK_URL ? '' : tab.url);
 
 /** Back, forward, reload or stop, and the address (a URL, a bare host, or words to search for). */
-const AddressBar: React.FC<AddressBarProps> = ({ tab, onNavigate, onOpen, trailing }) => {
+const AddressBar: React.FC<AddressBarProps> = ({ tab, onNavigate, onMute, onOpen, trailing }) => {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(shownAddress(tab));
   const editing = useRef(false);
@@ -53,6 +55,23 @@ const AddressBar: React.FC<AddressBarProps> = ({ tab, onNavigate, onOpen, traili
     </Tooltip>
   );
 
+  // Muted while the page plays sound: the icon turns to the primary color so the user sees there is something to hear.
+  const soundLabel = t(tab?.muted === false ? 'preview.nativeBrowser.mute' : 'preview.nativeBrowser.unmute');
+  const soundButton = tab ? (
+    <Tooltip content={soundLabel} position='top'>
+      <Button
+        type='text'
+        size='small'
+        icon={tab.muted ? <VolumeMute size='16' /> : <VolumeNotice size='16' />}
+        className={tab.muted && tab.audible ? 'text-primary' : undefined}
+        aria-label={soundLabel}
+        aria-pressed={!tab.muted}
+        data-testid='browser-sound'
+        onClick={() => onMute(tab.id, !tab.muted)}
+      />
+    </Tooltip>
+  ) : null;
+
   return (
     <div className={styles.address}>
       {button('back', <Left size='16' />, Boolean(tab?.canGoBack))}
@@ -80,6 +99,7 @@ const AddressBar: React.FC<AddressBarProps> = ({ tab, onNavigate, onOpen, traili
           setDraft(address);
         }}
       />
+      {soundButton}
       {trailing}
     </div>
   );

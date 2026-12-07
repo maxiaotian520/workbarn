@@ -65,3 +65,34 @@ export function readTeamSource(teamId: string): TeamSource | undefined {
     return undefined;
   }
 }
+
+/** Keys the backend writes on the conversation of a member removed from a team (it keeps the conversation). */
+export const FORMER_TEAM_KEY = 'workbarn_former_team_id';
+export const FORMER_SLOT_KEY = 'workbarn_former_slot_id';
+
+/** A member removed from the team whose conversation is kept, so what it said stays in the group's record. */
+export type FormerMember = { slotId: string; conversationId: string; createdAt: number };
+
+const stringField = (extra: unknown, key: string): string => {
+  const value = (extra as Record<string, unknown> | undefined)?.[key];
+  return typeof value === 'string' ? value : '';
+};
+
+/**
+ * The removed members of `teamId` among `conversations`, oldest first. A conversation that is a current member again
+ * (`currentIds`) is left out. A removed member without a recorded slot gets one from its conversation id.
+ */
+export function formerMembersOf(
+  conversations: ConversationLike[],
+  teamId: string,
+  currentIds: ReadonlySet<string>
+): FormerMember[] {
+  return conversations
+    .filter((row) => stringField(row.extra, FORMER_TEAM_KEY) === teamId && !currentIds.has(row.id))
+    .toSorted((a, b) => a.created_at - b.created_at)
+    .map((row) => ({
+      slotId: stringField(row.extra, FORMER_SLOT_KEY) || `former:${row.id}`,
+      conversationId: row.id,
+      createdAt: row.created_at,
+    }));
+}

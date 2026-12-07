@@ -170,9 +170,20 @@ export function isTeamConversation(conversation: ConversationInfo): boolean {
   );
 }
 
-/** Conversations the follow-up leaves alone: team members and old health-check rows. */
+/** An Auto agent worker (background conversation driven by its dispatcher, see `services/workbarn/auto`). */
+export const isAutoWorker = (conversation: ConversationInfo): boolean => {
+  const root = (conversation.extra ?? {}).workbarn_auto_worker;
+  return typeof root === 'string' && root.length > 0;
+};
+
+/**
+ * Conversations the follow-up leaves alone: team members, Auto workers (their dispatcher reads and continues them)
+ * and old health-check rows.
+ */
 export const isFollowed = (conversation: ConversationInfo): boolean =>
-  !isTeamConversation(conversation) && (conversation.extra ?? {}).is_health_check !== true;
+  !isTeamConversation(conversation) &&
+  !isAutoWorker(conversation) &&
+  (conversation.extra ?? {}).is_health_check !== true;
 
 type StoredMessage = { type?: string; position?: string; content?: unknown };
 

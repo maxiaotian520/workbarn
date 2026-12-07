@@ -114,6 +114,7 @@
     "presetAssistants": "Предустановленные ассистенты"
   },
   "noAgentsAvailable": "Нет доступных агентов",
+  "noModelConfigured": "Модель не настроена. Настройте в параметрах.",
   "createFailed": "Не удалось создать диалог",
   "createError": {
     "pathVariants": {
@@ -453,6 +454,7 @@
     "count_many": "{{count}} ходов"
   },
   "chat": {
+    "noModelSelected": "Модель для текущей сессии не выбрана, невозможно отправить сообщение",
     "sendMessageTo": "Отправить сообщение {{model}}",
     "processing": "Обработка...",
     "quotaExceededTitle": "Лимит модели исчерпан",
@@ -850,5 +852,67 @@
     "forSeconds": "уже {{n}} с",
     "forMinutes": "уже {{n}} мин",
     "forHours": "уже {{n}} ч"
+  },
+  "auto": {
+    "option": "Auto",
+    "label": "Auto",
+    "tooltip": "Auto: Workbarn выбирает агента, модель и уровень рассуждения для каждого сообщения",
+    "handingOff": "Auto: это сообщение передаётся {{name}}…",
+    "reasonTitle": "Почему Auto выбрал это",
+    "partReason": "{{name}}: {{reason}}",
+    "partLabel": "{{name}} · Auto",
+    "noReason": "Пока ничего не выбрано: Auto решит при отправке следующего сообщения",
+    "rule": {
+      "image": "Картинка или просьба нарисовать → Codex (есть модель изображений)",
+      "quota": "Текущий агент почти исчерпал лимит → другой агент",
+      "progress": "Вопрос о ходе работы → стандартная модель, низкое усилие",
+      "brain": "Выбрано Auto"
+    }
+  },
+  "autoTasks": {
+    "inProgress": "Задач в работе: {{count}}",
+    "finished": "Все задачи завершены: {{count}}",
+    "doneCount": "Завершено {{done}}/{{total}}",
+    "expand": "Показать задачи",
+    "collapse": "Скрыть задачи",
+    "state": {
+      "queued": "В очереди",
+      "running": "Выполняется",
+      "done": "Готово",
+      "failed": "Ошибка",
+      "cancelled": "Отменено",
+      "waitingUser": "Нужно ваше подтверждение",
+      "merged": "Слито",
+      "declined": "Не объединено"
+    },
+    "wait": {
+      "dependency": "ждёт другую задачу",
+      "memory": "ждёт свободную память",
+      "quota": "ждёт лимит использования",
+      "capacity": "ждёт свободного исполнителя"
+    },
+    "noAnswer": "Ответа пока нет.",
+    "error": "Ошибка: {{message}}",
+    "waitingDecision": "Ждут вашего решения: {{count}}",
+    "mergeFailed": "Не объединено: {{message}}",
+    "decision": {
+      "needsUser": "«{{title}}» меняет то, что объединяется только с вашего согласия.",
+      "reviewChanges": "Перекрёстная проверка другим ИИ запросила изменения в «{{title}}».",
+      "reasons": "Причина: {{reasons}}",
+      "allow": "Разрешить слияние",
+      "decline": "Не объединять",
+      "failed": "Не удалось применить ваше решение: {{message}}"
+    },
+    "reason": {
+      "businessData": "бизнес-данные",
+      "erp": "ERP",
+      "databaseMigration": "миграция базы данных",
+      "folderDeleted": "удалённая папка",
+      "security": "безопасность",
+      "permissions": "права доступа",
+      "concurrency": "параллельность",
+      "largeChange": "большое изменение",
+      "untested": "нет тестов и проверок"
+    }
   }
 }

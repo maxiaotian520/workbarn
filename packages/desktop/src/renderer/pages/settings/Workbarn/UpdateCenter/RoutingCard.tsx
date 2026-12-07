@@ -9,6 +9,7 @@ const SOURCE_COLORS: Record<RoutingDecision['source'], string> = {
   brain: 'arcoblue',
   cache: 'green',
   fallback: 'orange',
+  rule: 'purple',
 };
 
 /** Older main processes answer unknown actions differently; render only a real routing state. */

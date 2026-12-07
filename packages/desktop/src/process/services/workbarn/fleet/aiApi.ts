@@ -49,6 +49,24 @@ export type AiApiDeps = {
 const isObject = (v: unknown): v is Record<string, JsonValue> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
 
+/**
+ * Endpoints other Workbarn modules add to this local API (same port, token and origin rule), e.g. the Auto
+ * agent's `/auto/*` for the memory MCP's dispatcher tools. They are not fleet tools, so the fleet's "allow AI"
+ * switch does not turn them off.
+ */
+export type AiRouteHandler = (pathname: string, input: Record<string, JsonValue>) => Promise<AiApiResponse>;
+const extraRoutes = new Map<string, AiRouteHandler>();
+
+/** Serves every path under `prefix` (e.g. '/auto/') with `handler`; returns the function that removes it. */
+export function registerAiRoutes(prefix: string, handler: AiRouteHandler): () => void {
+  extraRoutes.set(prefix, handler);
+  return () => {
+    if (extraRoutes.get(prefix) === handler) extraRoutes.delete(prefix);
+  };
+}
+const extraRoute = (pathname: string): AiRouteHandler | undefined =>
+  [...extraRoutes.entries()].find(([prefix]) => pathname.startsWith(prefix))?.[1];
+
 export class FleetAiApi {
   readonly token: string;
   private server: http.Server | null = null;
@@ -84,6 +102,11 @@ export class FleetAiApi {
   /** What the HTTP listener calls: like `handle`, but `/request` for
    *  file_push first reads the host `source` (sha256, size). */
   async handleAsync(req: AiApiRequest): Promise<AiApiResponse> {
+    const other = extraRoute(req.path);
+    if (other) {
+      const checked = this.gate(req, false);
+      return 'status' in checked ? checked : other(req.path, checked.input);
+    }
     const gate = this.gate(req);
     if ('status' in gate) return gate;
     if (req.path === '/request' && gate.input.kind === 'file_push') {
@@ -97,8 +120,8 @@ export class FleetAiApi {
     return this.route(req.path, gate.input);
   }
 
-  /** Origin, bearer token, the AI switch, method and JSON body. */
-  private gate(req: AiApiRequest): AiApiResponse | { input: Record<string, JsonValue> } {
+  /** Origin, bearer token, the AI switch (fleet endpoints only), method and JSON body. */
+  private gate(req: AiApiRequest, fleet = true): AiApiResponse | { input: Record<string, JsonValue> } {
     if (req.origin) {
       // Browsers send Origin; the MCP worker does not. No web page may call this.
       return { status: 403, body: { error: 'Browser requests are not allowed.' } };
@@ -106,7 +129,7 @@ export class FleetAiApi {
     if (!this.authorized(req.authorization)) {
       return { status: 401, body: { error: 'Missing or wrong bearer token (see ai-api.json).' } };
     }
-    if (!this.deps.settings().aiAccess) {
+    if (fleet && !this.deps.settings().aiAccess) {
       return {
         status: 403,
         body: {

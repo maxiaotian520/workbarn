@@ -1,4 +1,5 @@
 import type { ChatFileRef } from '@/common/types/chatFile';
+import { isQuotaReply } from '@/common/platformTypes';
 import { buildEditedInput } from '@renderer/hooks/editResend/editedTurns';
 
 /** One member as the group chat round sees it. */
@@ -14,7 +15,7 @@ export type GroupRoundRecord = {
 };
 
 /** Why a member's step did not give an answer. */
-export type GroupRoundErrorCode = 'failed' | 'stopped' | 'timeout' | 'cancelled' | 'empty' | 'busy';
+export type GroupRoundErrorCode = 'failed' | 'stopped' | 'timeout' | 'cancelled' | 'empty' | 'busy' | 'quota';
 
 /** A member's step ended without an answer; `code` picks the message the UI shows. */
 export class GroupRoundError extends Error {
@@ -54,9 +55,15 @@ export type GroupRoundDeps = {
   ) => Promise<string>;
   record: (entry: GroupRoundRecord) => void;
   now: () => number;
-  onPhase?: (phase: 'draft' | 'review' | 'integrate') => void;
+  /** `host` is who answers first; it changes when the first one turned out to be out of usage. */
+  onPhase?: (phase: 'draft' | 'review' | 'integrate', host: GroupMember) => void;
   /** A reviewer gave no review; the round goes on with the reviews that came back. */
   onReviewFailed?: (member: GroupMember, error: unknown) => void;
+  /**
+   * The member ran out of usage (its step got only an out-of-usage notice). The round goes on without it: the next
+   * member answers first in its place, its review is left out, or a reviewer writes the final answer instead.
+   */
+  onQuota?: (member: GroupMember) => void;
   /**
    * The first member still busy with other work. A step sent to a busy member would be mixed into that work and
    * its reply could not be told apart, so the round does not start then.
@@ -115,10 +122,18 @@ export function reviewNote(question: string, hostName: string, answer: string): 
 }
 
 /** Hidden instructions for the member who writes the final answer. */
-export function integrateNote(reviews: Array<{ name: string; text: string }>, missing: string[] = []): string {
+export function integrateNote(
+  reviews: Array<{ name: string; text: string }>,
+  missing: string[] = [],
+  takeoverFrom?: string
+): string {
   const missingNote = missing.length ? `\n\n${missing.join(', ')} could not review this time.` : '';
+  const opening = takeoverFrom
+    ? `${takeoverFrom} answered first but has run out of usage, so you write the final answer in its place, from ` +
+      'its answer you reviewed and the reviews below.'
+    : 'Your teammates reviewed your answer.';
   return (
-    `${TEAM_NOTE}\nYour teammates reviewed your answer. Write the final answer for the user, the version the whole ` +
+    `${TEAM_NOTE}\n${opening} Write the final answer for the user, the version the whole ` +
     'group discussed: keep the good points from everyone, adopt the corrections and additions that are right, drop ' +
     'what is wrong or does not fit, and where you disagree, say why in a sentence. Give ONE complete answer, not a ' +
     'summary of the discussion, and do not ask the teammates anything further.\n\n' +
@@ -126,6 +141,9 @@ export function integrateNote(reviews: Array<{ name: string; text: string }>, mi
     missingNote
   );
 }
+
+/** The member's step got only an out-of-usage notice. */
+const isQuotaError = (error: unknown): boolean => error instanceof GroupRoundError && error.code === 'quota';
 
 const throwIfCancelled = (signal: AbortSignal, member: GroupMember): void => {
   if (signal.aborted) throw new GroupRoundError('cancelled', member.name);
@@ -159,6 +177,7 @@ export async function runGroupRound(
     if (!earlier) return undefined;
     if (earlier.reply?.trim()) {
       caughtUp.add(member.slotId);
+      if (isQuotaReply(earlier.reply)) throw new GroupRoundError('quota', member.name);
       return earlier.reply;
     }
     if (deps.wasDelivered && !(await deps.wasDelivered(member, earlier))) return undefined;
@@ -168,6 +187,7 @@ export async function runGroupRound(
     const reply = await deps.replyAfter(member, earlier.at, { visible: earlier.visible, signal });
     if (!reply.trim()) throw new GroupRoundError('empty', member.name);
     deps.onStep?.(key, { ...earlier, reply });
+    if (isQuotaReply(reply)) throw new GroupRoundError('quota', member.name);
     return reply;
   };
   const ask = async (
@@ -200,6 +220,8 @@ export async function runGroupRound(
     // nothing to build the next step on, so this step counts as failed.
     if (!reply.trim()) throw new GroupRoundError('empty', member.name);
     deps.onStep?.(key, { at, visible, reply });
+    // "You've hit your weekly limit": not an answer, the member is out of usage.
+    if (isQuotaReply(reply)) throw new GroupRoundError('quota', member.name);
     return reply;
   };
 
@@ -208,33 +230,63 @@ export async function runGroupRound(
   if (busy) throw new GroupRoundError('busy', busy.name);
   throwIfCancelled(signal, host);
 
-  deps.onPhase?.('draft');
-  const draft = await ask(host, 'question', question, draftNote(others.map((member) => member.name)));
-  if (!others.length) return;
+  // Whoever answers first: the chosen member, or the next one when it turns out to be out of usage.
+  const queue = [host, ...others];
+  let lead: GroupMember | undefined;
+  let draft = '';
+  while (!lead) {
+    const candidate = queue.shift()!;
+    deps.onPhase?.('draft', candidate);
+    try {
+      draft = await ask(candidate, 'question', question, draftNote(queue.map((member) => member.name)));
+      lead = candidate;
+    } catch (error) {
+      if (!isQuotaError(error)) throw error;
+      deps.onQuota?.(candidate);
+      if (!queue.length) throw error;
+    }
+  }
+  const first = lead;
+  const reviewers = queue;
+  // Only one member left: it answers alone.
+  if (!reviewers.length) return;
 
-  deps.onPhase?.('review');
+  deps.onPhase?.('review', first);
   // Wait for every reviewer, so no review is still running once this round lets go of the team.
   const settled = await Promise.allSettled(
-    others.map((member) => ask(member, 'review', texts.reviewLabel(host.name), reviewNote(question, host.name, draft)))
+    reviewers.map((member) =>
+      ask(member, 'review', texts.reviewLabel(first.name), reviewNote(question, first.name, draft))
+    )
   );
-  throwIfCancelled(signal, host);
-  const reviews: Array<{ name: string; text: string }> = [];
+  throwIfCancelled(signal, first);
+  const reviews: Array<{ member: GroupMember; name: string; text: string }> = [];
   const failures: Array<{ member: GroupMember; error: unknown }> = [];
   settled.forEach((result, index) => {
-    const member = others[index];
-    if (result.status === 'fulfilled') reviews.push({ name: member.name, text: result.value });
+    const member = reviewers[index];
+    if (result.status === 'fulfilled') reviews.push({ member, name: member.name, text: result.value });
+    else if (isQuotaError(result.reason)) deps.onQuota?.(member);
     else failures.push({ member, error: result.reason });
   });
-  // No review at all: the round fails with the first reason instead of a final answer built on nothing.
-  if (!reviews.length) throw failures[0].error;
+  if (!reviews.length) {
+    // Every reviewer is out of usage: the first answer stands on its own.
+    if (!failures.length) return;
+    // No review at all: the round fails with the first reason instead of a final answer built on nothing.
+    throw failures[0].error;
+  }
   for (const failure of failures) deps.onReviewFailed?.(failure.member, failure.error);
   const missing = failures.map((failure) => failure.member.name);
 
-  deps.onPhase?.('integrate');
-  await ask(
-    host,
-    'integrate',
-    texts.integrateLabel(reviews.map((review) => review.name).join(', ')),
-    integrateNote(reviews, missing)
-  );
+  deps.onPhase?.('integrate', first);
+  const label = texts.integrateLabel(reviews.map((review) => review.name).join(', '));
+  const written = reviews.map(({ name, text }) => ({ name, text }));
+  // The first member writes the final answer; when it has run out of usage by now, a reviewer takes over.
+  for (const writer of [first, ...reviews.map((review) => review.member)]) {
+    try {
+      await ask(writer, 'integrate', label, integrateNote(written, missing, writer === first ? undefined : first.name));
+      return;
+    } catch (error) {
+      if (!isQuotaError(error)) throw error;
+      deps.onQuota?.(writer);
+    }
+  }
 }

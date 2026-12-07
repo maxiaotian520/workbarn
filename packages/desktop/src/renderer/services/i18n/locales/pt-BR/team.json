@@ -43,6 +43,7 @@
     "subAgentsPlaceholder": "Selecione os assistentes da equipe",
     "confirm": "Confirm Create",
     "noSupportedAgents": "Nenhum assistente compatível disponível",
+    "supportedAgentsHint": "Atualmente oferece suporte a assistentes Claude e Workbarn CLI. Mais assistentes em breve.",
     "leaderDesc": "Entende seus objetivos e coordena assistentes para concluir tarefas",
     "searchPlaceholder": "Search",
     "noSearchResults": "Nenhum resultado encontrado",
@@ -193,5 +194,11 @@
       "idle_notification": "Aviso de inatividade",
       "shutdown_request": "Pedido de encerramento"
     }
+  },
+  "mute": {
+    "mute": "Silenciar",
+    "unmute": "Reativar som",
+    "mutedHint": "Silenciado: não participa até ser reativado",
+    "quotaHint": "Sem cota, silenciado automaticamente. Reative quando a cota for renovada"
   }
 }

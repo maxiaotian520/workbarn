@@ -385,12 +385,18 @@ export const isSidebarConversation = (conversation: { extra?: unknown }): boolea
         teamId?: string;
         workbarn_inbox?: string;
         workbarn_improvement?: string;
+        workbarn_former_team_id?: string;
+        workbarn_auto_worker?: string;
       }
     | undefined;
   return (
     extra?.is_health_check !== true &&
     !extra?.team_id &&
     !extra?.teamId &&
+    // A member removed from a team keeps its conversation for the team's record; it is not a conversation of its own.
+    !extra?.workbarn_former_team_id &&
+    // An Auto worker belongs to the conversation that dispatched it (its progress card shows it).
+    !extra?.workbarn_auto_worker &&
     !extra?.workbarn_inbox &&
     !extra?.workbarn_improvement &&
     !appDockOf(conversation)

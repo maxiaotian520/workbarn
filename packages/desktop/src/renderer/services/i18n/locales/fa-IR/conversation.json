@@ -110,6 +110,7 @@
     "presetAssistants": "دستیارهای پیش‌تنظیم"
   },
   "noAgentsAvailable": "ایجنتی در دسترس نیست",
+  "noModelConfigured": "مدلی پیکربندی نشده است. لطفاً در تنظیمات پیکربندی کنید.",
   "createFailed": "ایجاد مکالمه ناموفق بود",
   "createError": {
     "pathVariants": {
@@ -447,6 +448,7 @@
     "count_other": "{{count}} نوبت"
   },
   "chat": {
+    "noModelSelected": "مدلی برای جلسه فعلی انتخاب نشده، امکان ارسال پیام وجود ندارد",
     "sendMessageTo": "ارسال پیام به {{model}}",
     "processing": "در حال پردازش...",
     "quotaExceededTitle": "سهمیه مدل تمام شد",
@@ -834,5 +836,67 @@
     "forSeconds": "{{n}} ثانیه است",
     "forMinutes": "{{n}} دقیقه است",
     "forHours": "{{n}} ساعت است"
+  },
+  "auto": {
+    "option": "Auto",
+    "label": "Auto",
+    "tooltip": "Auto: Workbarn برای هر پیام عامل، مدل و میزان استدلال را انتخاب می‌کند",
+    "handingOff": "Auto: این پیام به {{name}} سپرده می‌شود…",
+    "reasonTitle": "چرا Auto این را انتخاب کرد",
+    "partReason": "{{name}}: {{reason}}",
+    "partLabel": "{{name}} · Auto",
+    "noReason": "هنوز انتخابی نشده: Auto هنگام ارسال پیام بعدی تصمیم می‌گیرد",
+    "rule": {
+      "image": "تصویر یا درخواست نقاشی ← Codex (مدل تصویر دارد)",
+      "quota": "سهمیهٔ عامل فعلی رو به پایان است ← عامل دیگر",
+      "progress": "پرسش دربارهٔ پیشرفت ← مدل استاندارد، تلاش کم",
+      "brain": "انتخاب‌شده توسط Auto"
+    }
+  },
+  "autoTasks": {
+    "inProgress": "کارهای در حال انجام: {{count}}",
+    "finished": "همه {{count}} کار تمام شد",
+    "doneCount": "{{done}}/{{total}} تمام شده",
+    "expand": "نمایش کارها",
+    "collapse": "پنهان کردن کارها",
+    "state": {
+      "queued": "در صف",
+      "running": "در حال اجرا",
+      "done": "انجام شد",
+      "failed": "ناموفق",
+      "cancelled": "لغو شد",
+      "waitingUser": "منتظر تأیید شما",
+      "merged": "ادغام شد",
+      "declined": "ادغام نشد"
+    },
+    "wait": {
+      "dependency": "در انتظار کار دیگر",
+      "memory": "در انتظار حافظه آزاد",
+      "quota": "در انتظار سهمیه استفاده",
+      "capacity": "در انتظار یک کارگر آزاد"
+    },
+    "noAnswer": "هنوز پاسخی نیست.",
+    "error": "خطا: {{message}}",
+    "waitingDecision": "در انتظار تصمیم شما: {{count}}",
+    "mergeFailed": "ادغام نشد: {{message}}",
+    "decision": {
+      "needsUser": "«{{title}}» چیزی را تغییر می‌دهد که فقط با تأیید شما ادغام می‌شود.",
+      "reviewChanges": "بازبینی متقابل هوش مصنوعی دیگر برای «{{title}}» تغییراتی خواست.",
+      "reasons": "دلیل: {{reasons}}",
+      "allow": "اجازهٔ ادغام",
+      "decline": "ادغام نکن",
+      "failed": "اعمال تصمیم شما ممکن نشد: {{message}}"
+    },
+    "reason": {
+      "businessData": "داده‌های کسب‌وکار",
+      "erp": "ERP",
+      "databaseMigration": "مهاجرت پایگاه داده",
+      "folderDeleted": "پوشهٔ حذف‌شده",
+      "security": "امنیت",
+      "permissions": "مجوزها",
+      "concurrency": "هم‌زمانی",
+      "largeChange": "تغییر بزرگ",
+      "untested": "بدون تست یا بررسی"
+    }
   }
 }

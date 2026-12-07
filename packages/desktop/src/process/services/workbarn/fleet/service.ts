@@ -1,7 +1,7 @@
 /**
  * Fleet orchestration: the host-side state machine behind "AI asks → tier
  * decides → risky waits for your click(s) → signed and sent → result tracked".
- * Tiers follow fleet/protocol/rules.md §9–11 and §15:
+ * Tiers follow Engineering/protocol/rules.md §9–11 and §15:
  *   0 sent at once · 1 one confirmation · 2 two-step confirmation with the
  *   device name typed · 3 blocked outright.
  * Paused devices and bursts of change requests are blocked too.

@@ -43,6 +43,7 @@
     "subAgentsPlaceholder": "Select teammate assistants",
     "confirm": "Confirm Create",
     "noSupportedAgents": "No supported assistants available",
+    "supportedAgentsHint": "Currently supports Claude and Workbarn CLI assistants. More assistants coming soon.",
     "leaderDesc": "Understands your goals and coordinates assistants to complete tasks",
     "searchPlaceholder": "Search",
     "noSearchResults": "No results found",
@@ -193,5 +194,11 @@
       "idle_notification": "Idle notice",
       "shutdown_request": "Shutdown request"
     }
+  },
+  "mute": {
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "mutedHint": "Muted: takes no part until unmuted",
+    "quotaHint": "Out of usage, muted automatically. Unmute once its usage resets"
   }
 }

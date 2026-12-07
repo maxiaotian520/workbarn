@@ -61,6 +61,38 @@
   "cancel": "취소",
   "minimize": "최소화",
   "restoreUpdateNotification": "업데이트 진행 상황 복원",
+  "migration": {
+    "capsule": "사용자에게 드리는 편지",
+    "letter": {
+      "title": "Workbarn 팀이 보내는 편지",
+      "whyTitle": "왜 이렇게 하나요?",
+      "whyLead": "기존의 \"설치 파일 배포 후 각자 로컬 실행\" 방식으로는 저희가 전하고 싶은 경험을 뒷받침하기 어려웠습니다.",
+      "whyReason1": "설치 파일은 배포되고 나면 더 이상 손이 닿지 않아, 수정 사항을 제때 전달할 수도, 최신 스킬과 어시스턴트를 동기화할 수도 없습니다.",
+      "whyReason2": "Mac과 Windows용 설치 파일을 안정적으로 유지하려면 서명·인증·보안에 대한 지속적인 투자가 필요합니다.",
+      "whyReason3": "많은 분들이 기다려 온 다중 계정, 데이터 동기화, 더 안전한 모바일 연동은 모두 더 안전하고 전문적인 서비스 체계를 기반으로 합니다.",
+      "promisesTitle": "안심하고 업데이트하세요:",
+      "promise2": "로컬 데이터는 그대로 유지됩니다. 새 버전에서 처음 로그인하면 현재의 대화·설정·API 키를 그 자리에서 이어받으며, 다시 설정할 필요가 없습니다. 이 이어받기는 한 번뿐인 이전입니다. 완료된 뒤에는 해당 데이터를 새 버전이 보관하며, 현재 버전은 더 이상 그 데이터의 입구가 아닙니다.",
+      "promise3": "새 버전에 소비 강요는 없습니다. 지금처럼 사용하시던 방식 그대로이며, 지금 무료인 기능은 앞으로도 무료입니다.",
+      "choicesTitle": "여전히 자유롭게 선택하실 수 있습니다:",
+      "choice2": "로컬 DIY를 선호하신다면, 오픈소스 코드를 계속 받아 직접 빌드하시면 됩니다.",
+      "closing": "끝으로, 지금까지 Workbarn와 함께해 주셔서 감사합니다. 새 버전에서 뵙기를 기대합니다.",
+      "signature": "Workbarn 팀",
+      "downloadNew": "공식 사이트에서 새 버전 받기",
+      "greeting": "친애하는 Workbarn 사용자님께,",
+      "whyOutroPrefix": "따라서 ",
+      "whyOutroBold": "새 버전은 로그인 후 사용할 수 있습니다",
+      "whyOutroSuffix": " (Google 로그인 지원, 더 많은 방식이 준비 중입니다). 저희는 Workbarn를 하나의 제품으로서 진지하게 만들어 가고자 합니다. 계정이 그 출발점이 되며, 보내 주시는 문제에도 더 잘 대응할 수 있게 됩니다.",
+      "choice1Bold": "Workbarn를 일상적으로 사용하신다면 새 버전으로의 업그레이드를 권장합니다",
+      "choice1Rest": ". 새로운 기능·스킬·어시스턴트를 가장 먼저 받아 보실 수 있고, 데이터 동기화 등 계정 기반 서비스도 원활하게 이용하실 수 있습니다.",
+      "promise1Bold": "대화와 파일은 여전히 로컬에만 있습니다",
+      "promise1Rest": ": 에이전트는 사용자님의 컴퓨터에서 실행되며, 대화 내용과 파일은 저희 서버로 업로드되지 않습니다.",
+      "introPrefix": "Workbarn를 아껴 주셔서 감사합니다. ",
+      "introBold": "이 편지는 Workbarn 새 버전 다운로드 초대장입니다",
+      "introSuffix": ". 앞으로 Workbarn의 설치 파일과 업데이트는 GitHub Release가 아닌 공식 웹사이트를 통해 제공됩니다. 공식 웹사이트에서 새 버전을 받아 보시기를 진심으로 권해 드립니다.",
+      "promise4": "오픈소스 저장소는 계속 업데이트되며, 핵심 기능은 동기화되고, 오픈소스 정신은 변하지 않습니다.",
+      "noRush": "아직 업그레이드하지 않으셔도 현재 버전은 평소처럼 사용할 수 있으며, 다만 업데이트는 제공되지 않습니다. 그러나 새 버전에서 첫 로그인을 마치면 로컬 데이터는 이미 그쪽으로 이전되므로, 이후에는 새 버전을 평소 사용 입구로 삼아 주세요."
+    }
+  },
   "workbarn": {
     "title": "Update Center",
     "workspace": "Project Workspace",
@@ -302,7 +334,8 @@
       "source": {
         "brain": "브레인",
         "cache": "재사용",
-        "fallback": "배정 안 됨"
+        "fallback": "배정 안 됨",
+        "rule": "규칙"
       },
       "kind": {
         "chat": "대화",
@@ -310,7 +343,8 @@
         "team-member": "팀원",
         "improvement": "자기 개선",
         "upgrade": "업스트림 업데이트",
-        "routine": "백그라운드 작업"
+        "routine": "백그라운드 작업",
+        "auto": "Auto 에이전트"
       }
     },
     "projectMembers": "멤버",
@@ -393,7 +427,11 @@
       "rulesOffDone": "「{{name}}」의 Code 규칙을 껐습니다.",
       "rulesTag": "Code 규칙 켜짐",
       "rulesCheckbox": "코딩 프로젝트: 대화에 Code 규칙과 coding 스킬을 자동으로 적용"
-    }
+    },
+    "groupFormerMember": "{{name}} (제거됨)",
+    "groupMemberMuted": "{{name}}이(가) 음소거되었습니다. 다른 멤버를 선택하거나 탭에서 음소거를 해제하세요.",
+    "groupError_quota": "{{name}}의 사용량이 소진되어 음소거했습니다.",
+    "groupQuotaMuted": "{{name}}의 사용량이 소진되어 자동으로 음소거했으며 그룹 채팅에서 빠집니다. 사용량이 초기화되면 탭에서 음소거를 해제하세요."
   },
   "apps": {
     "title": "Apps",
@@ -632,6 +670,7 @@
     "steps": "단계",
     "stepModels": "모델: CLI 업데이트 및 모델 목록 새로 고침",
     "stepRules": "규칙 및 스킬 검토",
+    "stepRouting": "모델 배정 점검: 한 주의 일일 보고서 요약",
     "stepBugs": "버그 검사: 타입 검사, 테스트, 로그",
     "statusPending": "대기 중",
     "statusRunning": "실행 중",
@@ -643,6 +682,7 @@
     "kindModels": "모델",
     "kindRules": "규칙",
     "kindSkills": "스킬",
+    "kindRouting": "모델 배정",
     "kindBug": "버그",
     "severityHigh": "높음",
     "severityMedium": "보통",

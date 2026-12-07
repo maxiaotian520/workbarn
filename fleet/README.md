@@ -13,11 +13,11 @@ operator's approval.
 
 | Path         | What it is                                                                                   |
 | ------------ | -------------------------------------------------------------------------------------------- |
-| `agent/`     | Rust source of `fleet-agent.exe` (one binary: installer, Windows service, tray, desk helper)  |
-| `protocol/`  | The contract both sides follow: `rules.md`, `messages.md`, `tiers.json` and shared examples   |
-| `docs/`      | `security.md` — the safety model and the notices shown to employees                           |
-| `installer/` | How the host turns the agent into an installer, plus an example config                        |
-| `tray/`      | Notes on the tray mode (`fleet-agent.exe --tray`)                                             |
+| `agent/`     | Rust source of `fleet-agent.exe` (one binary: installer, Windows service, tray, desk helper) |
+| `protocol/`  | The contract both sides follow: `rules.md`, `messages.md`, `tiers.json` and shared examples  |
+| `docs/`      | `security.md` — the safety model and the notices shown to employees                          |
+| `installer/` | How the host turns the agent into an installer, plus an example config                       |
+| `tray/`      | Notes on the tray mode (`fleet-agent.exe --tray`)                                            |
 
 The protocol and design documents are written in Chinese.
 
@@ -67,12 +67,12 @@ The agent connects out to the host over TLS and accepts only the host certificat
 was written into its installer; it opens no inbound port to the network. Every operation gets a tier, judged
 independently by the host and by the agent from the same table:
 
-| Tier | Meaning                                                    | How it is released                                         |
-| ---- | ---------------------------------------------------------- | ---------------------------------------------------------- |
-| 0    | Look, search, read ordinary files, create in normal places | Automatic, logged                                          |
-| 1    | A change that can be fully undone                          | The operator confirms once on the host                     |
-| 2    | Cannot be fully undone, or has a wide effect               | Two-step confirmation, typing the computer's name          |
-| 3    | Forbidden list                                             | Refused by both sides, even if someone approves it         |
+| Tier | Meaning                                                    | How it is released                                 |
+| ---- | ---------------------------------------------------------- | -------------------------------------------------- |
+| 0    | Look, search, read ordinary files, create in normal places | Automatic, logged                                  |
+| 1    | A change that can be fully undone                          | The operator confirms once on the host             |
+| 2    | Cannot be fully undone, or has a wide effect               | Two-step confirmation, typing the computer's name  |
+| 3    | Forbidden list                                             | Refused by both sides, even if someone approves it |
 
 An approval is an Ed25519-signed token bound to one device and one operation, valid for five minutes and
 usable once; the agent refuses a token whose tier is lower than the tier it worked out itself. Files are

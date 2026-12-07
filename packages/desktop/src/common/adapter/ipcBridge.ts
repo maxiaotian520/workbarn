@@ -18,7 +18,7 @@ import type { AcpSlashCommandApiItem } from '@/common/chat/slash/types';
 import { bridge } from '@/common/platform/bridge';
 import { buildListTasksPath } from './teamTaskPath';
 import type { OpenDialogOptions } from 'electron';
-import type { DeskAssistantState, DeskOpenTarget } from '@/common/platformTypes';
+import type { AutoTasksView, DeskAssistantState, DeskOpenTarget } from '@/common/platformTypes';
 import type {
   ICssTheme,
   IMcpServer,
@@ -1540,6 +1540,16 @@ export type INotificationOptions = {
 export const notification = {
   show: bridge.buildProvider<void, INotificationOptions>('notification.show'),
   clicked: bridge.buildEmitter<{ conversation_id?: string; route?: string }>('notification.clicked'),
+};
+
+// ---------------------------------------------------------------------------
+// Auto agent phase 2 — background worker tasks of a conversation. The main
+// process sends the whole list of one root conversation whenever it changes.
+// ---------------------------------------------------------------------------
+
+export const autoTasks = {
+  /** main → renderer: the worker tasks of `rootId` changed. */
+  changed: bridge.buildEmitter<AutoTasksView>('auto-tasks:changed'),
 };
 
 // ---------------------------------------------------------------------------

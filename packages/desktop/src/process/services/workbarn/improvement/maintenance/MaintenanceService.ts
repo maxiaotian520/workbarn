@@ -70,9 +70,12 @@ export type MaintenanceDeps = {
   now: () => Date;
   home: string;
   bun: string;
+  /** Model-allocation audit: turns the week's daily reports into `routing` findings (step runs only when given). */
+  routing?: { weekly: (scratch: string) => Promise<{ findings: MaintenanceFinding[]; notes: string[] }> };
 };
 
 const STEPS: MaintenanceStepId[] = ['models', 'rules', 'bugs'];
+const ROUTING_STEPS: MaintenanceStepId[] = ['models', 'rules', 'routing', 'bugs'];
 /** Scheduled runs wait for the app and its backend to settle after a start. */
 const STARTUP_GRACE = 5 * 60_000;
 
@@ -267,12 +270,18 @@ export class MaintenanceService {
       try {
         const home = this.deps.home;
         const sources = await this.ruleSources();
-        const files = findingFiles(reviewRows, home, source, [
-          path.join(home, '.claude', 'CLAUDE.md'),
-          path.join(home, '.codex', 'AGENTS.md'),
-          this.deps.notes,
-          path.join(this.deps.root, 'Explanation.md'),
-        ]);
+        const files = findingFiles(
+          reviewRows,
+          home,
+          source,
+          [
+            path.join(home, '.claude', 'CLAUDE.md'),
+            path.join(home, '.codex', 'AGENTS.md'),
+            this.deps.notes,
+            path.join(this.deps.root, 'Explanation.md'),
+          ],
+          this.deps.root
+        );
         let changes = '';
         if (reviewRows.some((row) => row.kind === 'bug'))
           changes = await this.deps
@@ -390,7 +399,7 @@ export class MaintenanceService {
       trigger,
       status: 'running',
       startedAt: now.toISOString(),
-      steps: STEPS.map((step) => ({ id: step, status: 'pending' })),
+      steps: (this.deps.routing ? ROUTING_STEPS : STEPS).map((step) => ({ id: step, status: 'pending' })),
       findings: [],
       modelsAdded: [],
     };
@@ -402,6 +411,7 @@ export class MaintenanceService {
     const work: Record<MaintenanceStepId, (step: MaintenanceStep) => Promise<void>> = {
       models: (step) => this.models(report, step),
       rules: (step) => this.rules(report, step),
+      routing: (step) => this.routing(report, step),
       bugs: (step) => this.bugs(report, step),
     };
     // Sequential on purpose: the machine is low on memory.
@@ -489,6 +499,13 @@ export class MaintenanceService {
     const findings = sanitizeFindings(raw, ['rules', 'skills']);
     report.findings.push(...findings);
     step.notes = [`findings: ${findings.length}`];
+  }
+  /** Model-allocation audit: the week's daily reports (and the monthly re-test) become `routing` findings. */
+  private async routing(report: MaintenanceReport, step: MaintenanceStep): Promise<void> {
+    if (!this.deps.routing) return;
+    const result = await this.deps.routing.weekly(path.dirname(this.scratch(report, 'routing.json')));
+    report.findings.push(...result.findings);
+    step.notes = result.notes;
   }
   /** Step 3: typecheck, tests and a read-only review of last week's errors and changes. */
   private async bugs(report: MaintenanceReport, step: MaintenanceStep): Promise<void> {

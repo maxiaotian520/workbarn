@@ -10,6 +10,9 @@ import type { ChatFileRef } from '@/common/types/chatFile';
 import { assistantRuntimeKey, type Assistant } from '@/common/types/agent/assistantTypes';
 import AcpModelSelector from '@/renderer/components/agent/AcpModelSelector';
 import NextAgentSettings, { type HandOffSettings } from '@/renderer/components/agentThread/NextAgentSettings';
+import AutoReasonTag from '@/renderer/components/agentThread/AutoReasonTag';
+import { AUTO_AGENT_ID } from '@/renderer/components/agentThread/autoAgent';
+import useThreadAuto from '@/renderer/components/agentThread/useThreadAuto';
 import { messageText } from '@renderer/hooks/editResend/useEditResend';
 import AcpChat from '@renderer/pages/conversation/platforms/acp/AcpChat';
 import { useActiveLease } from '@renderer/pages/conversation/hooks/useActiveLease';
@@ -85,7 +88,7 @@ export const replyAgents = (assistants: Assistant[]): Assistant[] =>
     (row) =>
       row.source === 'generated' &&
       row.enabled &&
-      // CLI agents (ACP) only: gateways have no backend name and no mail tools of their own.
+      // CLI agents (ACP) only: Workbarn CLI and gateways have no backend name and no mail tools of their own.
       Boolean(row.agent?.acp_backend) &&
       row.agent_status !== 'missing'
   );
@@ -201,7 +204,7 @@ export async function createMailConversation({
   locale: string;
   assistant: Assistant;
   accounts: InboxAccount[];
-  options: { model?: string; thoughtLevel?: string; mode?: string; root?: string };
+  options: { model?: string; thoughtLevel?: string; mode?: string; root?: string; extra?: Record<string, unknown> };
 }): Promise<string> {
   // The same reach as the Messages assistant: every mailbox, Teams and WhatsApp connection (each keeps its own
   // protection: sending asks in a Windows dialog, destructive tools stay blocked). Shared memory is added by the
@@ -231,6 +234,7 @@ export async function createMailConversation({
       selected_mcp_server_ids: ids,
       selected_session_mcp_servers: [...servers, ...browser].map(toSessionMcpServer),
       ...(options.model ? { current_model_id: options.model } : {}),
+      ...options.extra,
     },
   });
   return created.id;
@@ -294,6 +298,9 @@ function MailChatSurface({
   messageKey,
   nextSettings,
   onNextSettings,
+  auto,
+  autoSend,
+  prepareAuto,
 }: {
   parts: Part[];
   agents: Assistant[];
@@ -306,6 +313,11 @@ function MailChatSurface({
   /** Model and effort picked for the next agent (undefined: its defaults). */
   nextSettings: HandOffSettings | undefined;
   onNextSettings: (settings: HandOffSettings) => void;
+  /** Auto picks the agent of every message (see `useThreadAuto`). */
+  auto: boolean;
+  autoSend: (payload: { input: string; files: ChatFileRef[] }) => Promise<boolean | string>;
+  /** The send box draft changed: Auto prepares its decision in the background. */
+  prepareAuto?: (draft: string) => void;
 }): React.ReactElement {
   const { t } = useTranslation();
   const last = parts[parts.length - 1];
@@ -314,7 +326,7 @@ function MailChatSurface({
   const extra = conversation.extra as { current_model_id?: string; workspace?: string };
   const backend = last.backend;
   const lastOwner = ownerOf(agents, last);
-  const next = chosen && chosen.id !== lastOwner?.id ? chosen : undefined;
+  const next = !auto && chosen && chosen.id !== lastOwner?.id ? chosen : undefined;
   const { sending, send } = useMailSender(messageKey);
 
   // The agent hands over a reply to send in a ```send block once the user tells it to; act on each block once.
@@ -354,7 +366,10 @@ function MailChatSurface({
     <div className={styles.aiChat} data-testid='inbox-ai-chat'>
       <div className={styles.aiChatHeader}>
         {agents.length > 0 ? (
-          <AgentSwitch agents={agents} value={(chosen ?? lastOwner)?.id} onChange={onChoose} />
+          <>
+            <AgentSwitch agents={agents} value={auto ? AUTO_AGENT_ID : (chosen ?? lastOwner)?.id} onChange={onChoose} />
+            <AutoReasonTag parts={parts} active={auto} testId='inbox-ai-auto-tag' />
+          </>
         ) : (
           <span className={styles.agentName} data-testid='inbox-ai-name'>
             {last.name}
@@ -398,6 +413,8 @@ function MailChatSurface({
           backend={backend}
           messageSlot={parts.length > 1 ? <ThreadTimeline parts={parts} /> : undefined}
           teamSendMessage={next ? ({ input }) => onHandOff(next, input) : undefined}
+          beforeSend={auto ? autoSend : undefined}
+          onDraftChange={auto ? prepareAuto : undefined}
           sendBoxExtra={(input, clear) => (
             <Tooltip content={t('update.inbox.sendTypedHint')}>
               <Button
@@ -452,7 +469,11 @@ export default function MailAiChat({
     setThread(readChat(detail.key));
     chooseAgent(undefined);
   }, [detail.key]);
-  const { data: parts, isLoading } = useSWR(thread.length ? ['inbox.chat', ...thread] : null, async () => {
+  const {
+    data: parts,
+    isLoading,
+    mutate: reloadParts,
+  } = useSWR(thread.length ? ['inbox.chat', ...thread] : null, async () => {
     const found = await Promise.all(thread.map((id) => getConversationOrNull(id)));
     // Deleted elsewhere: what is left still reads in order; without its first part it starts over.
     if (!found[0]) {
@@ -474,7 +495,14 @@ export default function MailAiChat({
   const createPart = async (
     assistant: Assistant,
     input: string,
-    options: { model?: string; thoughtLevel?: string; mode?: string; files?: ChatFileRef[]; root?: string }
+    options: {
+      model?: string;
+      thoughtLevel?: string;
+      mode?: string;
+      files?: ChatFileRef[];
+      root?: string;
+      extra?: Record<string, unknown>;
+    }
   ): Promise<string> => {
     const id = await createMailConversation({
       messageKey: detail.key,
@@ -489,18 +517,42 @@ export default function MailAiChat({
   };
 
   /** The chosen agent takes over: it gets the message and the conversation so far (hidden) with the user's message. */
-  const handOff = async (assistant: Assistant, input: string): Promise<void> => {
+  const handOff = async (
+    assistant: Assistant,
+    input: string,
+    auto?: { files: ChatFileRef[]; settings: HandOffSettings; extra: Record<string, unknown> }
+  ): Promise<void> => {
     if (!parts?.length) return;
     const pages = await threadPages(parts);
-    const { model, thoughtLevel } = nextSettings ?? (await handOffSettings(assistant));
+    const { model, thoughtLevel } = auto?.settings ?? nextSettings ?? (await handOffSettings(assistant));
     const access = `${inboxContext(accounts, inboxMessages)}\n\n${threadTranscript(pages)}`;
     const id = await createPart(assistant, buildMailPrompt(detail, input, kind, access), {
       model,
       thoughtLevel,
       root: parts[0].id,
+      files: auto?.files,
+      extra: auto?.extra,
     });
     setChat([...thread, id]);
     chooseAgent(undefined);
+  };
+  // Auto (picked in the switcher): before each message, the agent, model and effort that suit it.
+  const autoThread = useThreadAuto({
+    root: parts?.[0]?.conversation,
+    parts: parts?.length ? parts : undefined,
+    agents,
+    handOff: (target, { input, files, settings, extra }) => handOff(target, input, { files, settings, extra }),
+    onNoted: () => void reloadParts(),
+  });
+  const pickAgent = (id: string): void => {
+    if (id === AUTO_AGENT_ID) {
+      if (!autoThread.auto) autoThread.setAuto(true);
+      chooseAgent(undefined);
+      return;
+    }
+    // A concrete agent turns Auto off.
+    if (autoThread.auto) autoThread.setAuto(false);
+    chooseAgent(id);
   };
 
   const start = async ({
@@ -533,11 +585,14 @@ export default function MailAiChat({
           parts={parts}
           agents={agents}
           chosen={agents.find((row) => row.id === agentId)}
-          onChoose={chooseAgent}
+          onChoose={pickAgent}
           onHandOff={handOff}
           messageKey={detail.key}
           nextSettings={nextSettings}
           onNextSettings={setNextSettings}
+          auto={autoThread.auto}
+          autoSend={autoThread.autoSend}
+          prepareAuto={autoThread.prepareAuto}
         />
       </ConversationOpenContext.Provider>
     );

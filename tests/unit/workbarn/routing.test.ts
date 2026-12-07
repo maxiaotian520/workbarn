@@ -2,12 +2,25 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AutoRouteRequest, CliUsageState } from '@/common/platformTypes';
 import {
+  AUTO_BRAIN_SCHEMA,
+  AUTO_BRAIN_SYSTEM_PROMPT,
   brainArgs,
   brainInput,
+  validateAutoBrainResult,
   validateBrainResult,
   type BrainRequest,
 } from '@/process/services/workbarn/updates/routing/brain';
+import {
+  AUTO_BRAIN_SETTINGS,
+  dispatcherSettings,
+  isFollowUp,
+  isProgressCheck,
+  usedPercent,
+  wantsImage,
+} from '@/process/services/workbarn/updates/routing/autoRules';
+import { DEFAULT_AUTO_PROFILES, loadAutoProfiles } from '@/process/services/workbarn/updates/routing/autoProfiles';
 import { TaskRouter } from '@/process/services/workbarn/updates/routing/TaskRouter';
 import { SessionRouter, sessionOptions } from '@/process/services/workbarn/updates/routing/targets';
 
@@ -285,5 +298,395 @@ describe('SessionRouter', () => {
     instance.router.configure({ enabled: false });
     expect(await instance.prepare('POST', '/api/teams/t1/agents/w1/messages', { content: 'hi' })).toBeNull();
     expect(calls).toEqual([]);
+  });
+});
+
+describe('Auto agent rules', () => {
+  it('recognises drawing and image-editing requests, but not charts or ordinary code', () => {
+    expect(wantsImage('帮我画一只猫')).toBe(true);
+    expect(wantsImage('把这张图片的背景去掉')).toBe(true);
+    expect(wantsImage('Generate a logo for my bakery')).toBe(true);
+    expect(wantsImage('draw me a sunset over the sea')).toBe(true);
+    expect(wantsImage('做个图表统计销量')).toBe(false);
+    expect(wantsImage('Fix the null check in the inbox parser')).toBe(false);
+  });
+  it('treats short follow-ups as follow-ups and longer requests as new work', () => {
+    expect(isFollowUp('继续')).toBe(true);
+    expect(isFollowUp('OK!')).toBe(true);
+    expect(isFollowUp('why?')).toBe(true);
+    expect(isFollowUp('Please refactor the routing module into smaller files')).toBe(false);
+  });
+  it('reads the highest usage window and ignores CLIs without windows', () => {
+    const usage = {
+      claude: { windows: [{ usedPercent: 40 }, { usedPercent: 93 }] },
+      codex: { windows: [] },
+    } as unknown as CliUsageState;
+    expect(usedPercent(usage, 'claude')).toBe(93);
+    expect(usedPercent(usage, 'codex')).toBeUndefined();
+    expect(usedPercent(null, 'claude')).toBeUndefined();
+  });
+});
+
+describe('Auto agent brain contract', () => {
+  const autoRequest = (): BrainRequest => ({
+    kind: 'auto',
+    engine: 'claude',
+    task: 'Draw a diagram',
+    models: [],
+    efforts: [],
+    current: { model: 'opus', effort: 'high' },
+    candidates: [
+      {
+        brand: 'claude',
+        models: [{ value: 'sonnet', efforts: ['low', 'medium'] }],
+        efforts: ['low', 'medium', 'high'],
+      },
+      { brand: 'codex', models: [{ value: 'gpt-6-sol' }], efforts: ['low', 'medium', 'high'] },
+    ],
+    profiles: { codex: { canDrawImages: true } },
+  });
+  it('sends both brands, the strengths table and the current agent to the brain', () => {
+    const input = JSON.parse(brainInput(autoRequest())) as Record<string, unknown>;
+    expect(input).toMatchObject({
+      kind: 'auto',
+      current: { brand: 'claude', model: 'opus', effort: 'high' },
+      profiles: { codex: { canDrawImages: true } },
+    });
+    expect((input.candidates as Array<{ brand: string }>).map((row) => row.brand)).toEqual(['claude', 'codex']);
+  });
+  it('asks sonnet at low effort with the Auto schema', () => {
+    const args = brainArgs(AUTO_BRAIN_SETTINGS, AUTO_BRAIN_SYSTEM_PROMPT, AUTO_BRAIN_SCHEMA);
+    expect(args.slice(args.indexOf('--model'), args.indexOf('--model') + 2)).toEqual(['--model', 'sonnet']);
+    expect(args[args.indexOf('--effort') + 1]).toBe('low');
+    expect(JSON.parse(args[args.indexOf('--json-schema') + 1]).required).toContain('brand');
+  });
+  it('accepts an offered brand and drops models or efforts that brand does not offer', () => {
+    expect(
+      validateAutoBrainResult({ brand: 'codex', model: 'gpt-6-sol', effort: 'medium', reason: '画图' }, autoRequest())
+    ).toEqual({
+      brand: 'codex',
+      model: 'gpt-6-sol',
+      effort: 'medium',
+      parallel: false,
+      complexity: 'moderate',
+      reason: '画图',
+    });
+    // Sonnet only offers low/medium; an invented model is dropped but the brand stays.
+    expect(validateAutoBrainResult({ brand: 'claude', model: 'sonnet', effort: 'high' }, autoRequest())).toMatchObject({
+      brand: 'claude',
+      model: 'sonnet',
+      effort: undefined,
+    });
+    expect(validateAutoBrainResult({ brand: 'claude', model: 'gpt-x', effort: 'low' }, autoRequest())).toMatchObject({
+      model: undefined,
+      effort: 'low',
+    });
+  });
+  it('marks a big job for parallel workers only when the brain says so', () => {
+    expect(
+      validateAutoBrainResult({ brand: 'claude', model: 'sonnet', effort: 'low', mode: 'parallel' }, autoRequest())
+        .parallel
+    ).toBe(true);
+    expect(
+      validateAutoBrainResult({ brand: 'claude', model: 'sonnet', effort: 'low', mode: 'whatever' }, autoRequest())
+        .parallel
+    ).toBe(false);
+    expect(AUTO_BRAIN_SCHEMA.required).toContain('mode');
+  });
+  it('gives the dispatcher of a big job the strongest Claude model at high effort', () => {
+    const catalog = [
+      { value: 'sonnet', efforts: ['low', 'medium'] },
+      { value: 'opus', efforts: ['low', 'medium', 'high', 'max'] },
+    ];
+    expect(dispatcherSettings('claude', catalog)).toEqual({ model: 'opus', effort: 'high' });
+    expect(dispatcherSettings('claude', [{ value: 'sonnet', efforts: ['low'] }])).toEqual({
+      model: undefined,
+      effort: 'high',
+    });
+    expect(dispatcherSettings('codex', [{ value: 'gpt-6.2-sol' }])).toEqual({ model: undefined, effort: 'high' });
+  });
+  it('rejects a brand that is not a candidate', () => {
+    expect(() => validateAutoBrainResult({ brand: 'gemini', model: '', effort: '' }, autoRequest())).toThrow(
+      /no offered brand/
+    );
+  });
+});
+
+describe('TaskRouter.autoRoute', () => {
+  const LONG = 'Please review the whole inbox module and explain the threading model in detail. '.repeat(4);
+  const ask = (overrides: Partial<AutoRouteRequest> = {}): AutoRouteRequest => ({
+    rootId: 'root-1',
+    backend: 'claude',
+    model: 'opus',
+    effort: 'high',
+    text: LONG,
+    hasImage: false,
+    ...overrides,
+  });
+  const usageOf = (claude: number, codex: number) => async () =>
+    ({
+      claude: { windows: [{ usedPercent: claude }] },
+      codex: { windows: [{ usedPercent: codex }] },
+    }) as unknown as CliUsageState;
+  beforeEach(() => {
+    run = vi.fn(async () => brainReply({ brand: 'codex', model: '', effort: 'medium', reason: '截图分析' }));
+  });
+
+  it('sends an image attachment to Codex at once, without the brain', async () => {
+    const decision = await router().autoRoute(ask({ text: 'what is this?', hasImage: true }));
+    expect(decision).toMatchObject({ backend: 'codex', ruleHit: 'image' });
+    expect(run).not.toHaveBeenCalled();
+  });
+  it('keeps the current agent and model for a short follow-up', async () => {
+    const decision = await router().autoRoute(ask({ text: '继续' }));
+    expect(decision).toMatchObject({ backend: 'claude', ruleHit: 'followUp' });
+    expect(decision.model).toBeUndefined();
+    expect(run).not.toHaveBeenCalled();
+  });
+  it('answers a progress question with the standard model at low effort, then goes back (2026-12-06)', async () => {
+    const instance = router();
+    const asked = await instance.autoRoute(ask({ text: '做完了吗？' }));
+    expect(asked).toMatchObject({ backend: 'claude', model: 'sonnet', effort: 'low', ruleHit: 'progress' });
+    expect(asked).not.toHaveProperty('returnTo');
+    expect(instance.status().decisions[0]).toMatchObject({ returnTo: { model: 'opus', effort: 'high' } });
+    // A second progress question keeps the way back to the original settings.
+    await instance.autoRoute(ask({ text: '进度怎么样', model: 'sonnet', effort: 'low' }));
+    expect(instance.status().decisions[0]).toMatchObject({ returnTo: { model: 'opus', effort: 'high' } });
+    const next = await instance.autoRoute(ask({ text: '继续', model: 'sonnet', effort: 'low' }));
+    expect(next).toMatchObject({ backend: 'claude', model: 'opus', effort: 'high', ruleHit: 'followUp' });
+    // Only once: the follow-up after that keeps whatever is current.
+    const later = await instance.autoRoute(ask({ text: '好的' }));
+    expect(later.model).toBeUndefined();
+    expect(run).not.toHaveBeenCalled();
+  });
+  it('gives a Codex progress question the main Codex model at low effort', async () => {
+    const decision = await router().autoRoute(
+      ask({ backend: 'codex', model: 'gpt-6.2-astra', effort: 'xhigh', text: 'is it done?' })
+    );
+    expect(decision).toMatchObject({ backend: 'codex', model: 'gpt-6.1-sol', effort: 'low', ruleHit: 'progress' });
+  });
+  it('treats only short questions about the state as progress questions', () => {
+    for (const text of [
+      '做完了吗',
+      '好了没',
+      '装好了吗？',
+      '进度怎么样',
+      '到哪一步了',
+      '还要多久',
+      'is it done?',
+      'status?',
+    ])
+      expect(isProgressCheck(text)).toBe(true);
+    for (const text of [
+      '继续',
+      '帮我把登录页改成深色',
+      '做完了吗？做完以后把整个收件箱模块重构一遍，再写测试',
+      'what is the status code of this API',
+    ])
+      expect(isProgressCheck(text)).toBe(false);
+  });
+  it('moves to the other brand when the current one used 90% of its usage', async () => {
+    const decision = await router().autoRoute(ask(), usageOf(92, 30));
+    expect(decision).toMatchObject({ backend: 'codex', ruleHit: 'quota' });
+    expect(run).not.toHaveBeenCalled();
+  });
+  it('does not move when the other brand is just as exhausted', async () => {
+    await router().autoRoute(ask(), usageOf(95, 97));
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+  it('asks the brain (sonnet low, 3 s) for long messages with both brands as candidates', async () => {
+    const decision = await router().autoRoute(ask());
+    expect(decision).toMatchObject({ backend: 'codex', effort: 'medium', reason: '截图分析', ruleHit: null });
+    const [, args, , options] = run.mock.calls[0] as [string, string[], string, { input: string; timeout: number }];
+    expect(args[args.indexOf('--model') + 1]).toBe('sonnet');
+    expect(options.timeout).toBe(3000);
+    expect(JSON.parse(options.input)).toMatchObject({ kind: 'auto', current: { brand: 'claude' } });
+  });
+  it('asks the brain for the first message even when it is short, but not for later short ones', async () => {
+    const instance = router();
+    await instance.autoRoute(ask({ text: 'Summarise my unread mail' }));
+    await instance.autoRoute(ask({ text: 'Summarise my starred mail' }));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(instance.status().decisions[0]).toMatchObject({ ruleHit: 'short', backend: 'claude' });
+  });
+  it('keeps the current agent when the brain times out', async () => {
+    run.mockRejectedValueOnce(new Error('Command timed out: claude.exe'));
+    const decision = await router().autoRoute(ask());
+    expect(decision).toMatchObject({ backend: 'claude', ruleHit: 'fallback' });
+    expect(decision.model).toBeUndefined();
+    expect(decision.reason).toContain('timed out');
+  });
+  it('logs every decision with its conversation, rule and latency', async () => {
+    let tick = 0;
+    const instance = new TaskRouter(dir, { run: run as never, now: () => new Date(now.getTime() + 1200 * tick++) });
+    await instance.autoRoute(ask({ text: 'draw a cat', hasImage: false }));
+    expect(instance.status().decisions[0]).toMatchObject({
+      kind: 'auto',
+      rootId: 'root-1',
+      backend: 'codex',
+      ruleHit: 'image',
+      source: 'rule',
+      latencyMs: 1200,
+      previousModel: 'opus',
+    });
+  });
+  it('creates the editable strengths table with defaults and uses the user’s copy afterwards', async () => {
+    await router().autoRoute(ask());
+    const file = path.join(dir, 'routing', 'auto-profiles.json');
+    const stored = JSON.parse(fs.readFileSync(file, 'utf8')) as typeof DEFAULT_AUTO_PROFILES;
+    expect(stored.brands.codex.canDrawImages).toBe(true);
+    stored.brands.claude.strengths = ['only poetry'];
+    fs.writeFileSync(file, JSON.stringify(stored));
+    await router().autoRoute(ask({ rootId: 'root-2' }));
+    expect(JSON.parse((run.mock.calls[1][3] as { input: string }).input).profiles.claude.strengths).toEqual([
+      'only poetry',
+    ]);
+  });
+  it('falls back to the default table when the file is damaged', () => {
+    const routing = path.join(dir, 'routing');
+    fs.mkdirSync(routing, { recursive: true });
+    fs.writeFileSync(path.join(routing, 'auto-profiles.json'), '{ not json');
+    expect(loadAutoProfiles(routing)).toEqual(DEFAULT_AUTO_PROFILES);
+  });
+});
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('TaskRouter.autoPrepare (speculative triage)', () => {
+  const LONG = 'Please review the whole inbox module and explain the threading model in detail. '.repeat(4);
+  const ask = (overrides: Partial<AutoRouteRequest> = {}): AutoRouteRequest => ({
+    rootId: 'root-1',
+    backend: 'claude',
+    model: 'opus',
+    effort: 'high',
+    text: LONG,
+    hasImage: false,
+    ...overrides,
+  });
+  const reply = brainReply({ brand: 'codex', model: '', effort: 'medium', mode: 'answer', reason: '写作' });
+  /** A brain call that answers only when the test says so. */
+  const deferredRun = () => {
+    const pending: Array<(value: string) => void> = [];
+    run = vi.fn(() => new Promise<string>((resolve) => pending.push(resolve)));
+    return pending;
+  };
+  beforeEach(() => {
+    run = vi.fn(async () => reply);
+  });
+
+  it('a send of the prepared draft reuses its brain call', async () => {
+    const instance = router();
+    expect(await instance.autoPrepare(ask())).toBe(true);
+    const decision = await instance.autoRoute(ask());
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(decision).toMatchObject({ backend: 'codex', effort: 'medium', ruleHit: null });
+    expect(instance.status().decisions).toHaveLength(1);
+    expect(instance.status().decisions[0]).toMatchObject({ kind: 'auto', source: 'brain', backend: 'codex' });
+  });
+
+  it('a send that joins a speculation still running waits for it instead of asking again', async () => {
+    const pending = deferredRun();
+    const instance = router();
+    await instance.autoPrepare(ask());
+    const sending = instance.autoRoute(ask());
+    await flush();
+    expect(run).toHaveBeenCalledTimes(1);
+    pending[0](reply);
+    expect(await sending).toMatchObject({ backend: 'codex', ruleHit: null });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('a different text, agent or model decides as before', async () => {
+    const instance = router();
+    await instance.autoPrepare(ask());
+    await instance.autoRoute(ask({ text: LONG + ' And the mail module too.' }));
+    await instance.autoRoute(ask({ model: 'sonnet' }));
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  it('a prepared call is used once and expires after two minutes', async () => {
+    const instance = router();
+    await instance.autoPrepare(ask());
+    await instance.autoRoute(ask());
+    await instance.autoRoute(ask());
+    expect(run).toHaveBeenCalledTimes(2);
+    await instance.autoPrepare(ask({ rootId: 'root-2' }));
+    now = new Date(now.getTime() + 2 * 60 * 1000 + 1);
+    await instance.autoRoute(ask({ rootId: 'root-2' }));
+    expect(run).toHaveBeenCalledTimes(4);
+  });
+
+  it('speculation records no decision and never asks the brain when the rules decide', async () => {
+    const instance = router();
+    await instance.autoPrepare(ask());
+    await flush();
+    expect(await instance.autoPrepare(ask({ text: '继续' }))).toBe(false);
+    expect(await instance.autoPrepare(ask({ hasImage: true }))).toBe(false);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(instance.status().decisions).toEqual([]);
+    expect(fs.existsSync(path.join(dir, 'routing', 'decisions.json'))).toBe(false);
+  });
+
+  it('runs one speculation per conversation; the newest waiting draft replaces older ones', async () => {
+    const pending = deferredRun();
+    const instance = router();
+    await instance.autoPrepare(ask({ text: LONG + ' one' }));
+    await instance.autoPrepare(ask({ text: LONG + ' two' }));
+    await instance.autoPrepare(ask({ text: LONG + ' three' }));
+    await instance.autoPrepare(ask({ rootId: 'root-2' }));
+    expect(run).toHaveBeenCalledTimes(2);
+    pending[0](reply);
+    await flush();
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(JSON.parse((run.mock.calls[2][3] as { input: string }).input).task).toContain('three');
+    // The older finished draft stays usable.
+    pending[1](reply);
+    pending[2](reply);
+    await flush();
+    await instance.autoRoute(ask({ text: LONG + ' one' }));
+    await instance.autoRoute(ask({ text: LONG + ' three' }));
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  it('a waiting draft is dropped when a message is sent', async () => {
+    const pending = deferredRun();
+    const instance = router();
+    await instance.autoPrepare(ask({ text: LONG + ' one' }));
+    await instance.autoPrepare(ask({ text: LONG + ' two' }));
+    const sending = instance.autoRoute(ask({ text: LONG + ' one' }));
+    await flush();
+    pending[0](reply);
+    await sending;
+    await flush();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed speculation is not kept: the send asks the brain itself', async () => {
+    run.mockRejectedValueOnce(new Error('Command timed out: claude.exe'));
+    const instance = router();
+    await instance.autoPrepare(ask());
+    await flush();
+    const decision = await instance.autoRoute(ask());
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(decision).toMatchObject({ backend: 'codex', ruleHit: null });
+  });
+});
+
+describe('TaskRouter.autoSignal', () => {
+  it('annotates the latest Auto decision of the conversation once per signal', async () => {
+    const instance = router();
+    await instance.autoRoute({ rootId: 'root-1', backend: 'claude', text: '继续', hasImage: false });
+    expect(instance.autoSignal('root-1', 'reask')).toBe(true);
+    expect(instance.autoSignal('root-1', 'reask')).toBe(true);
+    expect(instance.autoSignal('root-1', 'stop')).toBe(true);
+    expect(instance.status().decisions[0].signals).toEqual(['reask', 'stop']);
+  });
+  it('ignores unknown conversations, unknown signals and old decisions', async () => {
+    const instance = router();
+    await instance.autoRoute({ rootId: 'root-1', backend: 'claude', text: '继续', hasImage: false });
+    expect(instance.autoSignal('root-x', 'stop')).toBe(false);
+    expect(instance.autoSignal('root-1', 'liked' as never)).toBe(false);
+    now = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+    expect(instance.autoSignal('root-1', 'stop')).toBe(false);
   });
 });

@@ -43,6 +43,10 @@ export type TabInfo = {
   loading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
+  /** Every page starts muted; the user can turn the sound on for one tab. */
+  muted: boolean;
+  /** The page is playing sound (whether or not it is muted). */
+  audible: boolean;
   /** The tab that opened this one (a popup, e.g. "Sign in with Google"). */
   openerId?: TabId;
   createdAt: number;
@@ -129,6 +133,8 @@ export type BrowserCoreApi<Page extends PageEngineBase = PageEngineBase> = {
   closeTab(tabId: TabId, actor?: Actor): Promise<void>;
   closeGroup(groupId: GroupId): Promise<void>;
   activateTab(tabId: TabId): void;
+  /** Turns the sound of a tab off or on (the user's choice; pages start muted). */
+  setMuted(tabId: TabId, muted: boolean): TabInfo;
   /** Moves every tab of `from` into `to` (an anonymous agent connection turned out to be conversation `to`). */
   adoptGroup(from: GroupId, to: GroupId): void;
   navigate(tabId: TabId, action: NavigateAction, actor?: Actor): Promise<TabInfo>;

@@ -186,6 +186,8 @@
     "back": "Back",
     "forward": "Forward",
     "reload": "Reload",
+    "mute": "Mute",
+    "unmute": "Turn sound on",
     "stop": "Stop loading",
     "addressPlaceholder": "Enter a URL or search",
     "loading": "Loading",

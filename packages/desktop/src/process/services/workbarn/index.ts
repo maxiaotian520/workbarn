@@ -8,6 +8,12 @@ import { CategoryStore } from './improvement/categories';
 import { LibraryCatalogService } from './library/LibraryCatalog';
 import { CheckpointService, releaseChoice } from './improvement/checkpoints';
 import { backendRequest, bunPath, MaintenanceService } from './improvement/maintenance/MaintenanceService';
+import { codexMainModel, CODEX_POLICY_TEXT } from './updates/routing/codexPolicy';
+import { RoutingAuditService } from './improvement/routingAudit/RoutingAuditService';
+import { sessionRoots } from './improvement/routingAudit/sessions';
+import { replayAuto } from './improvement/routingAudit/replay';
+import { AUTO_BRAIN_SYSTEM_PROMPT, BRAIN_SYSTEM_PROMPT } from './updates/routing/brain';
+import { AUTO_PROFILES_FILE, DEFAULT_AUTO_PROFILES, loadAutoProfiles } from './updates/routing/autoProfiles';
 import { structuredCli } from './improvement/patches';
 import os from 'node:os';
 import { object } from './memory/io';
@@ -64,7 +70,7 @@ import { UsageService } from './updates/UsageService';
 import { backendMailConnections, callMcpTool, connectionLogin, MailInboxService } from './updates/MailInboxService';
 import { InboxInsights } from './updates/inbox/InboxInsights';
 import { mailCompressor } from './updates/inbox/mailEngine';
-import type { InboxAction, InboxInsightsState, InboxMessage, InboxReminder } from '@/common/platformTypes';
+import type { AutoSignal, InboxAction, InboxInsightsState, InboxMessage, InboxReminder } from '@/common/platformTypes';
 import { ACCOUNT_ENV, CliAccountService } from './updates/CliAccountService';
 import { TaskRouter } from './updates/routing/TaskRouter';
 import { SessionRouter } from './updates/routing/targets';
@@ -75,6 +81,7 @@ import { upgradeConversations, type UpgradeReport } from './workspace/conversati
 import { HANDOFF_CATEGORY, openImprovement, takeHandoffs } from './improvement/handoffs';
 import { sweepExplainImages } from './improvement/maintenance/explainImages';
 
+const NEWLINE = '\n';
 const INBOX_ACTIONS: InboxAction[] = ['read', 'unread', 'star', 'unstar', 'flag', 'unflag', 'archive', 'delete'];
 function inboxAction(value: unknown): InboxAction {
   if (INBOX_ACTIONS.includes(value as InboxAction)) return value as InboxAction;
@@ -98,6 +105,8 @@ export class WorkbarnService {
   readonly library: LibraryCatalogService;
   readonly checkpoints: CheckpointService;
   readonly maintenance: MaintenanceService;
+  /** Daily model-allocation audit, rolled up in the weekly maintenance (temporary, about six months). */
+  readonly routingAudit: RoutingAuditService;
   readonly integration: IntegrationService;
   readonly cli: CliUpdateService;
   readonly usage: UsageService;
@@ -179,6 +188,47 @@ export class WorkbarnService {
       backups: path.join(this.knowledge.store.base, 'library-backups'),
     });
     this.checkpoints = new CheckpointService(this.improvement.directory);
+    this.routingAudit = new RoutingAuditService({
+      dataRoot: this.knowledge.store.dataRoot,
+      directory: this.improvement.directory,
+      database: path.join(desktop, 'workbarn', 'workbarn-backend.db'),
+      sessionRoots: () => sessionRoots(this.knowledge.store.dataRoot, os.homedir()),
+      rules: () => {
+        const targets = this.cli.read().targets;
+        return {
+          rules: [
+            'Auto agent (per message):',
+            AUTO_BRAIN_SYSTEM_PROMPT,
+            'Allocation brain (team members, background jobs):',
+            BRAIN_SYSTEM_PROMPT,
+            CODEX_POLICY_TEXT,
+            // Read without creating auto-profiles.json: Auto creates it on first use, and it then overrides defaults.
+            'Brand profiles: ' +
+              JSON.stringify(
+                fs.existsSync(path.join(this.store.root, 'routing', AUTO_PROFILES_FILE))
+                  ? loadAutoProfiles(path.join(this.store.root, 'routing')).brands
+                  : DEFAULT_AUTO_PROFILES.brands
+              ),
+          ].join(NEWLINE),
+          catalogs: Object.values(targets)
+            .map((target) => `${target.engine}: ${target.models.map((model) => model.id).join(', ')}`)
+            .join(NEWLINE),
+        };
+      },
+      review: (reviewer, prompt, schema, workspace, output) =>
+        structuredCli(
+          reviewer.engine,
+          prompt,
+          schema,
+          workspace,
+          output,
+          path.join(root, '.updates/cache'),
+          reviewer.model,
+          reviewer.effort
+        ),
+      replay: (text, current) => replayAuto(this.store.root, text, current),
+      now: () => new Date(),
+    });
     this.maintenance = new MaintenanceService({
       root,
       directory: this.improvement.directory,
@@ -204,6 +254,7 @@ export class WorkbarnService {
       now: () => new Date(),
       home: os.homedir(),
       bun: bunPath(),
+      routing: this.routingAudit,
     });
     this.knowledge.platformCheckpoint = () => ({
       currentRelease: this.store.read().currentRelease,
@@ -480,6 +531,22 @@ export class WorkbarnService {
         return this.router.status();
       case 'routingSettings':
         return this.router.configure(object(payload.settings));
+      case 'autoRoute': {
+        const autoRequest = {
+          rootId: String(payload.rootId || ''),
+          backend: String(payload.backend || 'claude'),
+          model: typeof payload.model === 'string' && payload.model ? payload.model : undefined,
+          effort: typeof payload.effort === 'string' && payload.effort ? payload.effort : undefined,
+          text: typeof payload.text === 'string' ? payload.text : '',
+          hasImage: payload.hasImage === true,
+        };
+        // `prepare`: the draft is still being typed; only warm the decision, the real send routes and records it.
+        return payload.prepare === true
+          ? this.router.autoPrepare(autoRequest, () => this.usage.read())
+          : this.router.autoRoute(autoRequest, () => this.usage.read());
+      }
+      case 'autoSignal':
+        return this.router.autoSignal(String(payload.rootId || ''), String(payload.signal) as AutoSignal);
       case 'knowledgePrepare':
         return this.knowledge.prepare(String(payload.method), String(payload.path), payload.body);
       case 'knowledgeObserve':
@@ -615,9 +682,11 @@ export class WorkbarnService {
         return {
           command,
           legacyCommand: path.join(this.root, 'runtime/codex.exe'),
-          original: cliPath('codex'),
+          original: process.env.WORKBARN_CODEX_CLI || cliPath('codex'),
           model:
-            this.store.read().settings.codexModel || this.cli.read().targets.codex.models[0]?.id || DEFAULT_CODEX_MODEL,
+            this.store.read().settings.codexModel ||
+            codexMainModel(this.cli.read().targets.codex.models.map((row) => row.id)) ||
+            DEFAULT_CODEX_MODEL,
         };
       }
       case 'status':
@@ -910,7 +979,8 @@ export class WorkbarnService {
     return upgradeConversations({
       database: this.knowledge.database,
       undoDir: path.join(this.store.root, 'conversation-upgrade'),
-      memoryServer: (scope, engine, model, effort) => this.knowledge.memoryServer(scope, engine, model, effort),
+      memoryServer: (scope, engine, model, effort, caller) =>
+        this.knowledge.memoryServer(scope, engine, model, effort, caller),
       scopeOf: (extra) => this.knowledge.conversationScope(extra),
       browser: this.knowledge.browserAttachment?.(),
     });
@@ -922,6 +992,8 @@ export class WorkbarnService {
         void this.background('check').catch(() => {});
       // Weekly maintenance shares the upstream check's schedule and this timer.
       if (process.env.WORKBARN_E2E_TEST !== '1') this.maintenance.tick();
+      // The daily model-allocation audit (yesterday's conversations, after 04:00) shares it as well.
+      if (process.env.WORKBARN_E2E_TEST !== '1') this.routingAudit.tick();
       // Reply reminders, topics and the first mail scan share this minute timer too.
       if (process.env.WORKBARN_E2E_TEST !== '1') void this.insights.tick().catch(() => {});
     };

@@ -234,6 +234,8 @@ function fakeCore() {
         loading: false,
         canGoBack: false,
         canGoForward: false,
+        muted: true,
+        audible: false,
         createdAt: next,
         lastUsedAt: next,
         asleep: false,
@@ -555,7 +557,7 @@ describe('browser host: standalone window', () => {
 describe('browser host: never keeps the app alive', () => {
   it('closes its windows when the last ordinary window is really closed', async () => {
     const { main, host, core } = setup();
-    // A non-focusable helper window does not count as an ordinary window.
+    // A non-focusable window (such as the desk assistant) does not count as an ordinary window.
     new fake.Browser({ focusable: false });
     const shown = await core.openTab('c1');
     const parked = await core.openTab('c1');

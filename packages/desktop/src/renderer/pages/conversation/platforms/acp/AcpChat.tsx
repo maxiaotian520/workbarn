@@ -42,6 +42,10 @@ const AcpChat: React.FC<{
   loadedMcpServers?: string[];
   loadedMcpStatuses?: IConversationMcpStatus[];
   teamSendMessage?: (payload: { input: string; files: ChatFileRef[] }) => Promise<void>;
+  /** Runs before a message is sent here (e.g. Auto picking the agent); resolving true means it was sent elsewhere. */
+  beforeSend?: (payload: { input: string; files: ChatFileRef[] }) => Promise<boolean | string>;
+  /** Gets every change of the send box draft (e.g. Auto preparing its decision while the user types). */
+  onDraftChange?: (draft: string) => void;
   teamRuntime?: TeamSendBoxRuntime;
   assistantId?: string;
   forkCapability?: { at_turn: boolean };
@@ -63,6 +67,8 @@ const AcpChat: React.FC<{
   loadedMcpServers,
   loadedMcpStatuses,
   teamSendMessage,
+  beforeSend,
+  onDraftChange,
   teamRuntime,
   assistantId,
   forkCapability,
@@ -115,6 +121,8 @@ const AcpChat: React.FC<{
               agent_name={agent_name}
               messageState={messageState}
               teamSendMessage={teamSendMessage}
+              beforeSend={beforeSend}
+              onDraftChange={onDraftChange}
               teamRuntime={teamRuntime}
               sendBoxExtra={sendBoxExtra}
             ></AcpSendBox>

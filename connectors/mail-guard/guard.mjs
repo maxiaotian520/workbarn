@@ -74,25 +74,55 @@ export function chatImageError(args) {
 function draftEditError(name, args) {
   if (!args || typeof args.messageId !== 'string' || !args.messageId.trim()) return 'A messageId is required.';
   const allowedArgs = name === 'delete-mail-attachment' ? ['messageId', 'attachmentId'] : ['messageId', 'body'];
-  if (Object.keys(args).some((key) => !allowedArgs.includes(key))) return 'Only draft body or file attachment changes are allowed.';
-  if (name === 'delete-mail-attachment') return typeof args.attachmentId === 'string' && args.attachmentId.trim() ? null : 'An attachmentId is required.';
+  if (Object.keys(args).some((key) => !allowedArgs.includes(key)))
+    return 'Only draft body or file attachment changes are allowed.';
+  if (name === 'delete-mail-attachment')
+    return typeof args.attachmentId === 'string' && args.attachmentId.trim() ? null : 'An attachmentId is required.';
   const body = args.body;
   if (!body || typeof body !== 'object' || Array.isArray(body)) return 'A body object is required.';
   if (name === 'update-mail-message') {
-    if (Object.keys(body).length !== 1 || !body.body || Object.keys(body)[0] !== 'body') return 'Only the draft body may be edited; recipients and other message properties are unchanged.';
+    if (Object.keys(body).length !== 1 || !body.body || Object.keys(body)[0] !== 'body')
+      return 'Only the draft body may be edited; recipients and other message properties are unchanged.';
     const content = body.body;
-    if (!content || typeof content !== 'object' || Array.isArray(content) || Object.keys(content).some((key) => !['content', 'contentType'].includes(key))) return 'A text or HTML draft body is required.';
-    return typeof content.content === 'string' && ['text', 'html'].includes(content.contentType) ? null : 'A text or HTML draft body is required.';
+    if (
+      !content ||
+      typeof content !== 'object' ||
+      Array.isArray(content) ||
+      Object.keys(content).some((key) => !['content', 'contentType'].includes(key))
+    )
+      return 'A text or HTML draft body is required.';
+    return typeof content.content === 'string' && ['text', 'html'].includes(content.contentType)
+      ? null
+      : 'A text or HTML draft body is required.';
   }
-  if (Object.keys(body).some((key) => !['@odata.type', 'name', 'contentType', 'contentBytes', 'isInline'].includes(key))) return 'Only a file attachment is allowed.';
-  if (body['@odata.type'] !== '#microsoft.graph.fileAttachment' || typeof body.name !== 'string' || !body.name.trim() || typeof body.contentType !== 'string' || !body.contentType.trim() || (body.isInline !== undefined && body.isInline !== false)) return 'A named, non-inline file attachment is required.';
-  if (typeof body.contentBytes !== 'string' || body.contentBytes.length > 4 * 1024 * 1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(body.contentBytes)) return 'Complete base64 attachment bytes are required.';
+  if (
+    Object.keys(body).some((key) => !['@odata.type', 'name', 'contentType', 'contentBytes', 'isInline'].includes(key))
+  )
+    return 'Only a file attachment is allowed.';
+  if (
+    body['@odata.type'] !== '#microsoft.graph.fileAttachment' ||
+    typeof body.name !== 'string' ||
+    !body.name.trim() ||
+    typeof body.contentType !== 'string' ||
+    !body.contentType.trim() ||
+    (body.isInline !== undefined && body.isInline !== false)
+  )
+    return 'A named, non-inline file attachment is required.';
+  if (
+    typeof body.contentBytes !== 'string' ||
+    body.contentBytes.length > 4 * 1024 * 1024 ||
+    !/^[A-Za-z0-9+/]*={0,2}$/.test(body.contentBytes)
+  )
+    return 'Complete base64 attachment bytes are required.';
   const bytes = Buffer.from(body.contentBytes, 'base64');
-  return bytes.length > 0 && bytes.length < 3 * 1024 * 1024 && bytes.toString('base64') === body.contentBytes ? null : 'A canonical base64 file smaller than 3 MB is required.';
+  return bytes.length > 0 && bytes.length < 3 * 1024 * 1024 && bytes.toString('base64') === body.contentBytes
+    ? null
+    : 'A canonical base64 file smaller than 3 MB is required.';
 }
 
 const NOTE = ' [Workbarn: the user must confirm this in a dialog before it runs.]';
-const clip = (value, size) => (String(value ?? '').length > size ? String(value).slice(0, size) + '…' : String(value ?? ''));
+const clip = (value, size) =>
+  String(value ?? '').length > size ? String(value).slice(0, size) + '…' : String(value ?? '');
 const addresses = (list) =>
   (Array.isArray(list) ? list : [])
     .map((item) => item?.emailAddress?.address ?? item?.address ?? '')
@@ -133,7 +163,9 @@ export async function describeCall(label, name, args, lookup) {
   }
   if (name === 'send-chat-message') {
     const chat = parseResult(await lookup('get-chat', { chatId: args?.chatId, expand: ['members'] })).json ?? {};
-    const members = (Array.isArray(chat.members) ? chat.members : []).map((member) => member?.displayName).filter(Boolean);
+    const members = (Array.isArray(chat.members) ? chat.members : [])
+      .map((member) => member?.displayName)
+      .filter(Boolean);
     const content = String(body.content ?? '').replace(/<[^>]+>/g, '');
     lines.push(
       `Chat: ${clip(chat.topic || members.join(', '), 200) || '(unknown chat)'}`,
@@ -154,9 +186,16 @@ export async function describeCall(label, name, args, lookup) {
     return { lines };
   }
   const event = args?.eventId
-    ? parseResult(await lookup('get-calendar-event', { eventId: args.eventId, select: 'subject,start,end,organizer,attendees' })).json
+    ? parseResult(
+        await lookup('get-calendar-event', { eventId: args.eventId, select: 'subject,start,end,organizer,attendees' })
+      ).json
     : null;
-  if (event) lines.push(`Event: ${clip(event.subject, 200)}`, `When: ${when(event.start)} → ${when(event.end)}`, `Organizer: ${event.organizer?.emailAddress?.address ?? ''}`);
+  if (event)
+    lines.push(
+      `Event: ${clip(event.subject, 200)}`,
+      `When: ${when(event.start)} → ${when(event.end)}`,
+      `Organizer: ${event.organizer?.emailAddress?.address ?? ''}`
+    );
   if (name.startsWith('update-')) lines.push('', `Changes: ${clip(JSON.stringify(body), 600)}`);
   if (body.Comment) lines.push(`Message to attendees: ${clip(body.Comment, 300)}`);
   return { lines };
@@ -166,7 +205,14 @@ export async function describeCall(label, name, args, lookup) {
  * Wire a client stream (agent side) to a child server stream with the policy applied.
  * `confirm(title, lines)` must resolve true only on the user's explicit approval.
  */
-export function createGuard({ label, toClient, toChild, confirm = confirmWithUser, policy = MS365_POLICY, draftEditingEnabled = false }) {
+export function createGuard({
+  label,
+  toClient,
+  toChild,
+  confirm = confirmWithUser,
+  policy = MS365_POLICY,
+  draftEditingEnabled = false,
+}) {
   const listIds = new Set();
   const internal = new Map();
   let internalId = 0;
@@ -177,7 +223,8 @@ export function createGuard({ label, toClient, toChild, confirm = confirmWithUse
       toChild({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
       setTimeout(() => internal.has(id) && (internal.delete(id), resolve(null)), 30000);
     });
-  const refuse = (id, text) => toClient({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text }] } });
+  const refuse = (id, text) =>
+    toClient({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text }] } });
 
   async function fromClient(message) {
     if (message.method === 'tools/list') listIds.add(message.id);
@@ -186,9 +233,13 @@ export function createGuard({ label, toClient, toChild, confirm = confirmWithUse
     if (DRAFT_ONLY_TOOLS.has(name) && draftEditingEnabled) {
       const error = draftEditError(name, message.params?.arguments);
       if (error) return refuse(message.id, error);
-      const found = await lookup('get-mail-message', { messageId: message.params.arguments.messageId, select: 'id,isDraft' });
+      const found = await lookup('get-mail-message', {
+        messageId: message.params.arguments.messageId,
+        select: 'id,isDraft',
+      });
       const parsed = found && !found.isError ? parseResult(found).json : null;
-      if (!parsed || parsed.isDraft !== true) return refuse(message.id, 'This message could not be verified as an unsent draft. Nothing was changed.');
+      if (!parsed || parsed.isDraft !== true)
+        return refuse(message.id, 'This message could not be verified as an unsent draft. Nothing was changed.');
       return toChild(message);
     }
     if (name === 'download-bytes') {
@@ -197,7 +248,10 @@ export function createGuard({ label, toClient, toChild, confirm = confirmWithUse
     }
     if (policy.allow.has(name)) return toChild(message);
     if (!policy.confirm.has(name))
-      return refuse(message.id, `Workbarn blocked "${name}": this connection only allows reading mail, drafts and confirmed sends/calendar changes.`);
+      return refuse(
+        message.id,
+        `Workbarn blocked "${name}": this connection only allows reading mail, drafts and confirmed sends/calendar changes.`
+      );
     const { lines, refuse: reason } = await describeCall(label, name, message.params?.arguments ?? {}, lookup);
     if (reason) return refuse(message.id, reason);
     const approved = await confirm(policy.confirm.get(name), lines);
@@ -214,8 +268,31 @@ export function createGuard({ label, toClient, toChild, confirm = confirmWithUse
     if (listIds.has(message.id) && Array.isArray(message.result?.tools)) {
       listIds.delete(message.id);
       message.result.tools = message.result.tools
-        .filter((tool) => policy.allow.has(tool.name) || policy.confirm.has(tool.name) || tool.name === 'download-bytes' || (draftEditingEnabled && DRAFT_ONLY_TOOLS.has(tool.name)))
-        .map((tool) => tool.name === 'download-bytes' ? { ...tool, description: 'Download an image pasted into a Teams chat, as base64. [Workbarn: only targets of the form /chats/{chat-id}/messages/{message-id}/hostedContents/{id}/$value are allowed.]' } : DRAFT_ONLY_TOOLS.has(tool.name) ? { ...tool, description: (tool.description ?? '') + ' [Workbarn: only unsent drafts; body edits and file attachment replacement only. Sent mail, recipients and sending are not changed.]' } : (policy.confirm.has(tool.name) ? { ...tool, description: (tool.description ?? '') + NOTE } : tool));
+        .filter(
+          (tool) =>
+            policy.allow.has(tool.name) ||
+            policy.confirm.has(tool.name) ||
+            tool.name === 'download-bytes' ||
+            (draftEditingEnabled && DRAFT_ONLY_TOOLS.has(tool.name))
+        )
+        .map((tool) =>
+          tool.name === 'download-bytes'
+            ? {
+                ...tool,
+                description:
+                  'Download an image pasted into a Teams chat, as base64. [Workbarn: only targets of the form /chats/{chat-id}/messages/{message-id}/hostedContents/{id}/$value are allowed.]',
+              }
+            : DRAFT_ONLY_TOOLS.has(tool.name)
+              ? {
+                  ...tool,
+                  description:
+                    (tool.description ?? '') +
+                    ' [Workbarn: only unsent drafts; body edits and file attachment replacement only. Sent mail, recipients and sending are not changed.]',
+                }
+              : policy.confirm.has(tool.name)
+                ? { ...tool, description: (tool.description ?? '') + NOTE }
+                : tool
+        );
     }
     toClient(message);
   }
@@ -234,7 +311,12 @@ function main() {
   const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
   const write = (stream) => (message) => stream.write(JSON.stringify(message) + '\n');
   const draftEditingEnabled = process.argv.slice(2, split).includes('--allow-draft-editing');
-  const guard = createGuard({ label, draftEditingEnabled, toClient: write(process.stdout), toChild: write(child.stdin) });
+  const guard = createGuard({
+    label,
+    draftEditingEnabled,
+    toClient: write(process.stdout),
+    toChild: write(child.stdin),
+  });
   const pump = (stream, handle) =>
     readline.createInterface({ input: stream }).on('line', (line) => {
       if (!line.trim()) return;

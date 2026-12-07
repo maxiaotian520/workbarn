@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import type { TMessage } from '@/common/chat/chatLib';
 import type { ChatFileRef } from '@/common/types/chatFile';
+import type { TChatConversation } from '@/common/config/storage';
 import type { TeamAssistant, TTeam } from '@/common/types/team/teamTypes';
 import { moveSendBoxDraft } from '@/renderer/hooks/chat/useSendBoxDraft';
 import { ipcBridge } from '@/common';
@@ -30,6 +31,9 @@ import {
   beginGroupRound,
   clearSavedGroupRound,
   firstBusyMember,
+  isQuotaNoticeSeen,
+  mutedNote,
+  muteForQuota,
   readSavedGroupRound,
   saveGroupRound,
   saveGroupRoundStep,
@@ -38,9 +42,16 @@ import {
   useGroupChatState,
 } from './groupChatStore';
 import { GroupRoundError, runGroupRound, type GroupMember, type GroupRoundDeps } from './groupRound';
-import { buildGroupTimeline, loadedWindowStart, withinLoadedWindow, type GroupItem } from './timelineItems';
+import {
+  buildGroupTimeline,
+  latestQuotaNotice,
+  loadedWindowStart,
+  withinLoadedWindow,
+  withoutQuotaNotices,
+  type GroupItem,
+} from './timelineItems';
 import { catchUpContext, directMemberInput, withCatchUp, withHandoff } from './teamHandoff';
-import { readTeamSource, type TeamSource } from './teamSource';
+import { formerMembersOf, readTeamSource, type TeamSource } from './teamSource';
 
 export type GroupSend = (payload: { input: string; files: ChatFileRef[] }) => Promise<void>;
 /** Renders the chosen member's chat (header with its model / effort, send box) around the group timeline. */
@@ -75,6 +86,25 @@ async function loadSourceParts(source: TeamSource): Promise<SourcePart[]> {
     return { id, name: row ? partOf(row).name : undefined };
   });
 }
+
+type FormerRow = { slotId: string; conversationId: string; name: string; backend: string };
+
+/**
+ * Members removed from the team: the backend keeps their conversations (marked with the team), so what they said
+ * stays in the group's record. Each is named after its own agent.
+ */
+async function loadFormerMembers(teamId: string, currentIds: ReadonlySet<string>): Promise<FormerRow[]> {
+  const result = await ipcBridge.database.getUserConversations.invoke({ limit: 10000 });
+  const rows: TChatConversation[] = Array.isArray(result?.items) ? result.items : [];
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return formerMembersOf(rows, teamId, currentIds).map((former) => {
+    const part = partOf(byId.get(former.conversationId)!);
+    return { slotId: former.slotId, conversationId: former.conversationId, name: part.name, backend: part.backend };
+  });
+}
+
+/** A failed automatic leader change is tried again after this long. */
+const LEADER_RETRY_MS = 30_000;
 
 /** A round older than this is not resumed after a restart; its question has been overtaken. */
 const RESUME_MAX_AGE_MS = 12 * 60 * 60_000;
@@ -140,8 +170,9 @@ export default function GroupChatPane({
   emptySlot?: React.ReactNode;
 }): React.ReactElement | null {
   const { t } = useTranslation();
-  const { assistants, activeSlotId, statusMap, colorOf, switchTab } = useTeamTabs();
-  const { enabled, records, round } = useGroupChatState(team.id);
+  const { assistants, activeSlotId, statusMap, colorOf, switchTab, setLeader } = useTeamTabs();
+  const { enabled, records, round, muted } = useGroupChatState(team.id);
+  const mutedSet = useMemo(() => new Set(muted), [muted]);
   const [feeds, setFeeds] = useState<Record<string, TMessage[]>>({});
   const feedsRef = useRef(feeds);
   feedsRef.current = feeds;
@@ -156,6 +187,31 @@ export default function GroupChatPane({
   }, []);
 
   const members = useMemo(() => assistants.filter((a) => a.conversation_id).map(toGroupMember), [assistants]);
+  // Members taking part: muted members (e.g. out of quota) are left out of rounds until they are unmuted.
+  const speaking = useMemo(() => members.filter((member) => !mutedSet.has(member.slotId)), [members, mutedSet]);
+  const mutedNames = useMemo(
+    () => members.filter((member) => mutedSet.has(member.slotId)).map((member) => member.name),
+    [members, mutedSet]
+  );
+  const memberIdsKey = members.map((member) => member.conversationId).join(',');
+  const { data: formerRows } = useSWR(['groupFormerMembers', team.id, memberIdsKey], () =>
+    loadFormerMembers(team.id, new Set(memberIdsKey.split(',').filter(Boolean)))
+  );
+  const formerAssistants = useMemo(
+    (): TeamAssistant[] =>
+      (formerRows ?? []).map((row) => ({
+        slot_id: row.slotId,
+        conversation_id: row.conversationId,
+        role: 'teammate',
+        assistant_backend: row.backend,
+        assistant_name: t('update.workbarn.groupFormerMember', { name: row.name }),
+        status: 'idle',
+        context_reset: { supported: false, availability: 'unsupported' },
+      })),
+    [formerRows, t]
+  );
+  const formerMembers = useMemo(() => formerAssistants.map(toGroupMember), [formerAssistants]);
+  const timelineAssistants = useMemo(() => [...assistants, ...formerAssistants], [assistants, formerAssistants]);
   const source = useMemo(() => readTeamSource(team.id), [team.id]);
   const { data: loadedParts } = useSWR(source ? ['groupSourceParts', team.id, source.conversationId] : null, () =>
     loadSourceParts(source!)
@@ -178,7 +234,11 @@ export default function GroupChatPane({
       );
   }, [assistants, loadedParts, members, source]);
   const sourceIds = useMemo(() => sourceMembers.map((member) => member.conversationId), [sourceMembers]);
-  const feedMembers = useMemo(() => [...sourceMembers, ...members], [members, sourceMembers]);
+  // Removed members' conversations stay part of the record (they were kept when the member was removed).
+  const feedMembers = useMemo(
+    () => [...sourceMembers, ...formerMembers, ...members],
+    [formerMembers, members, sourceMembers]
+  );
   // Bumped when an edit replaces turns, so the timeline drops them at once.
   const [editedVersion, setEditedVersion] = useState(0);
   useEffect(() => {
@@ -191,10 +251,13 @@ export default function GroupChatPane({
   }, [feedMembers]);
   const items = useMemo(() => {
     void editedVersion; // re-read the replaced turns after an edit
-    return withoutEditedTurns(
-      buildGroupTimeline(
-        feedMembers.map((member) => ({ member, messages: feeds[member.conversationId] ?? [] })),
-        records
+    // Out-of-usage notices are left out: the member is muted instead and its tab says why.
+    return withoutQuotaNotices(
+      withoutEditedTurns(
+        buildGroupTimeline(
+          feedMembers.map((member) => ({ member, messages: feeds[member.conversationId] ?? [] })),
+          records
+        )
       )
     );
   }, [feeds, feedMembers, records, editedVersion]);
@@ -206,8 +269,9 @@ export default function GroupChatPane({
       catchUpContext(itemsRef.current, member, { sourceConversationIds: sourceIds, before }),
     [sourceIds]
   );
+  // A muted member is not shown as working (an out-of-usage turn can stay "active" for a while).
   const workingSlotIds = assistants
-    .filter((assistant) => statusMap.get(assistant.slot_id)?.status === 'active')
+    .filter((assistant) => !mutedSet.has(assistant.slot_id) && statusMap.get(assistant.slot_id)?.status === 'active')
     .map((assistant) => assistant.slot_id);
   const active =
     assistants.find((assistant) => assistant.slot_id === activeSlotId) ??
@@ -217,6 +281,7 @@ export default function GroupChatPane({
   // Each member is its own conversation, so switching who you talk to swaps the send box. The unsent draft is
   // the group's, not the member's: carry it over to the newly picked member.
   const activeConversationId = active?.conversation_id || undefined;
+  const activeDraftType = 'acp' as const;
   const previousConversationId = useRef(activeConversationId);
   useEffect(() => {
     // A member that was just added can get its conversation a moment later: keep the last member that had one, so
@@ -224,14 +289,15 @@ export default function GroupChatPane({
     if (!activeConversationId) return;
     const previous = previousConversationId.current;
     previousConversationId.current = activeConversationId;
-    if (previous && previous !== activeConversationId) moveSendBoxDraft(previous, activeConversationId, 'acp');
-  }, [activeConversationId]);
+    if (previous && previous !== activeConversationId)
+      moveSendBoxDraft(previous, activeConversationId, activeDraftType);
+  }, [activeConversationId, activeDraftType]);
   // A conversation that just gained members ("add members"): what was typed there but not sent moves into this
   // send box. A part with no draft left is skipped, so this only acts once.
   useEffect(() => {
     if (!activeConversationId) return;
-    for (const part of sourceIds) moveSendBoxDraft(part, activeConversationId, 'acp');
-  }, [activeConversationId, sourceIds]);
+    for (const part of sourceIds) moveSendBoxDraft(part, activeConversationId, activeDraftType);
+  }, [activeConversationId, activeDraftType, sourceIds]);
 
   const memberPagers = feedMembers.map((member) => pagers[member.conversationId]).filter(Boolean);
   const canLoadEarlier = memberPagers.some((pager) => pager.hasMoreBefore);
@@ -268,6 +334,50 @@ export default function GroupChatPane({
     [t]
   );
 
+  /** A member ran out of usage: it is muted (once) and the user is told why it went quiet. */
+  const muteOutOfUsage = useCallback(
+    (member: { slotId: string; name: string }, noticeId?: string): void => {
+      if (muteForQuota(team.id, member.slotId, noticeId))
+        Message.info(t('update.workbarn.groupQuotaMuted', { name: member.name }));
+    },
+    [t, team.id]
+  );
+  // Any out-of-usage notice a member wrote (in a round, a direct message, or work the leader handed it) mutes it.
+  // Each notice counts once, so unmuting the member later is not undone by an old notice.
+  useEffect(() => {
+    for (const member of members) {
+      const notice = latestQuotaNotice(feeds[member.conversationId] ?? []);
+      if (notice && !isQuotaNoticeSeen(team.id, notice.id)) muteOutOfUsage(member, notice.id);
+    }
+  }, [feeds, members, muteOutOfUsage, team.id]);
+  // A muted leader hands the crown to the next member that can still speak, in tab order. Not during a round: a
+  // leader change restarts every member's session.
+  const leaderTried = useRef<{ key: string; at: number } | null>(null);
+  useEffect(() => {
+    const leader = assistants.find((assistant) => assistant.role === 'leader');
+    if (round || !setLeader || !leader || !mutedSet.has(leader.slot_id)) return;
+    const next = assistants.find(
+      (assistant) => assistant.role !== 'leader' && assistant.conversation_id && !mutedSet.has(assistant.slot_id)
+    );
+    if (!next) return;
+    const key = `${leader.slot_id}>${next.slot_id}`;
+    const tried = leaderTried.current;
+    if (tried && tried.key === key && Date.now() - tried.at < LEADER_RETRY_MS) return;
+    leaderTried.current = { key, at: Date.now() };
+    setLeader(next.slot_id);
+  }, [assistants, mutedSet, round, setLeader]);
+  // The member you talk to was just muted: talk to the next one that can speak instead (the leader first). Picking a
+  // muted member's tab yourself stays allowed, to read it.
+  const mutedBefore = useRef(mutedSet);
+  useEffect(() => {
+    const before = mutedBefore.current;
+    mutedBefore.current = mutedSet;
+    if (!activeSlotId || before.has(activeSlotId) || !mutedSet.has(activeSlotId)) return;
+    const next =
+      speaking.find((member) => member.isLeader) ?? speaking.find((member) => member.slotId !== activeSlotId);
+    if (next) switchTab(next.slotId);
+  }, [activeSlotId, mutedSet, speaking, switchTab]);
+
   /** What a round needs from the team, for a new round and for one resumed after a restart alike. */
   const roundDeps = useCallback(
     (host: GroupMember, others: GroupMember[], roundStart: number, note = ''): GroupRoundDeps => {
@@ -275,15 +385,17 @@ export default function GroupChatPane({
       const missed = new Map([host, ...others].map((member) => [member.slotId, missedBy(member, roundStart)]));
       return {
         ...teamRoundDeps(team.id),
-        context: (member) => [note, missed.get(member.slotId) ?? ''].filter(Boolean).join('\n\n'),
+        context: (member) =>
+          [note, mutedNote(mutedNames), missed.get(member.slotId) ?? ''].filter(Boolean).join('\n\n'),
         firstBusy: (list) => firstBusyMember(team.id, list),
         record: (entry) => addGroupRecord(team.id, entry),
         onStep: (key, step) => saveGroupRoundStep(team.id, key, step),
-        onPhase: (phase) => setGroupRound(team.id, { phase, hostSlotId: host.slotId }),
+        onPhase: (phase, first) => setGroupRound(team.id, { phase, hostSlotId: first.slotId }),
         onReviewFailed: (member) => Message.warning(t('update.workbarn.groupReviewSkipped', { name: member.name })),
+        onQuota: (member) => muteOutOfUsage(member),
       };
     },
-    [missedBy, t, team.id]
+    [missedBy, muteOutOfUsage, mutedNames, t, team.id]
   );
   const roundTexts = useMemo(
     () => ({
@@ -304,10 +416,12 @@ export default function GroupChatPane({
   /** A group round led by `host`; `note` is hidden context every member gets first (e.g. an edit notice). */
   const runRoundFor = useCallback(
     (host: GroupMember, input: string, files: ChatFileRef[], note?: string): Promise<void> => {
+      if (mutedSet.has(host.slotId))
+        return Promise.reject(new Error(t('update.workbarn.groupMemberMuted', { name: host.name })));
       const claim = beginGroupRound(team.id, host.slotId);
       // Normally the send box is already paused while a round runs; this covers a send that raced the round start.
       if (!claim) return Promise.reject(new Error(t('update.workbarn.groupBusy')));
-      const others = members.filter((member) => member.slotId !== host.slotId);
+      const others = speaking.filter((member) => member.slotId !== host.slotId);
       const roundStart = Date.now();
       // Saved step by step, so a restart of Workbarn in the middle does not leave the round hanging.
       saveGroupRound(team.id, {
@@ -347,7 +461,7 @@ export default function GroupChatPane({
           .finally(endRound(claim.release));
       });
     },
-    [members, roundDeps, roundTexts, endRound, roundErrorText, t, team.id]
+    [mutedSet, speaking, roundDeps, roundTexts, endRound, roundErrorText, t, team.id]
   );
   const startRound = useCallback<GroupSend>(
     ({ input, files }) => (active ? runRoundFor(toGroupMember(active), input, files) : Promise.resolve()),
@@ -365,6 +479,7 @@ export default function GroupChatPane({
       if (!sent || sent.kind !== 'user') throw new Error(t('messages.edit.groupNotFound'));
       if (round) throw new Error(t('update.workbarn.groupBusy'));
       const target = members.find((member) => member.slotId === sent.to.slotId) ?? sent.to;
+      if (mutedSet.has(target.slotId)) throw new Error(t('update.workbarn.groupMemberMuted', { name: target.name }));
       if (statusMap.get(target.slotId)?.status === 'active')
         throw new Error(t('messages.edit.memberBusy', { name: target.name }));
       const from = message.created_at ?? sent.at;
@@ -377,7 +492,7 @@ export default function GroupChatPane({
       );
       for (const member of feedMembers) addEditedTurn(member.conversationId, { from, until });
       if (activeSlotId !== target.slotId) switchTab(target.slotId);
-      if (enabled && members.length > 1) {
+      if (enabled && speaking.length > 1) {
         await runRoundFor(target, text, files, GROUP_EDIT_HINT);
         return;
       }
@@ -396,7 +511,12 @@ export default function GroupChatPane({
       }
       // Same decoration as a message sent straight to this member, plus the edit notice.
       const direct = source ? directMemberInput(team.id, target.slotId, text) : text;
-      const input = withHandoff(team.id, target.slotId, withCatchUp(buildEditedInput(direct, note), missedBy(target)));
+      const withMuted = mutedNames.length ? buildEditedInput(direct, mutedNote(mutedNames)) : direct;
+      const input = withHandoff(
+        team.id,
+        target.slotId,
+        withCatchUp(buildEditedInput(withMuted, note), missedBy(target))
+      );
       if (target.isLeader) await ipcBridge.team.sendMessage.invoke({ team_id: team.id, input, files });
       else await ipcBridge.team.sendMessageToAgent.invoke({ team_id: team.id, slot_id: target.slotId, input, files });
       emitter.emit('chat.history.refresh');
@@ -408,9 +528,12 @@ export default function GroupChatPane({
       feedMembers,
       members,
       missedBy,
+      mutedNames,
+      mutedSet,
       round,
       runRoundFor,
       source,
+      speaking.length,
       statusMap,
       switchTab,
       t,
@@ -434,7 +557,7 @@ export default function GroupChatPane({
     // Already running in this window (another view of the team opened first).
     const claim = beginGroupRound(team.id, host.slotId);
     if (!claim) return;
-    const others = members.filter((member) => saved.otherSlotIds.includes(member.slotId));
+    const others = speaking.filter((member) => saved.otherSlotIds.includes(member.slotId));
     Message.info(t('update.workbarn.groupResumed'));
     runGroupRound(
       { host, others, question: saved.question, signal: claim.signal, resume: saved.steps },
@@ -446,13 +569,13 @@ export default function GroupChatPane({
         else Message.error(roundErrorText(error));
       })
       .finally(endRound(claim.release));
-  }, [members, enabled, roundDeps, roundTexts, endRound, roundErrorText, t, team.id]);
+  }, [members, speaking, enabled, roundDeps, roundTexts, endRound, roundErrorText, t, team.id]);
 
   if (!active) return null;
   const timeline = (
     <GroupTimeline
       items={shownItems}
-      assistants={assistants}
+      assistants={timelineAssistants}
       workingSlotIds={workingSlotIds}
       roundPhase={round?.phase}
       workspace={workspace}
@@ -477,15 +600,23 @@ export default function GroupChatPane({
         ))}
         {renderMemberChat(active, {
           messageSlot: timeline,
-          sendOverride: enabled && members.length > 1 ? startRound : undefined,
-          sendBlockedHint: round ? t('update.workbarn.groupBusy') : undefined,
+          sendOverride: enabled && speaking.length > 1 ? startRound : undefined,
+          sendBlockedHint: round
+            ? t('update.workbarn.groupBusy')
+            : mutedSet.has(active.slot_id)
+              ? t('update.workbarn.groupMemberMuted', { name: active.assistant_name })
+              : undefined,
           // The member you pick also gets the group messages it has not seen (one shared record). In a conversation
           // that gained members, it answers you itself instead of coordinating.
-          inputDecorator: (input) =>
-            withCatchUp(
-              source ? directMemberInput(team.id, active.slot_id, input) : input,
-              missedBy(toGroupMember(active))
-            ),
+          inputDecorator: (input) => {
+            const direct = source ? directMemberInput(team.id, active.slot_id, input) : input;
+            // Slash commands go out bare; otherwise the member is told who is muted, so it does not hand them work.
+            const told =
+              mutedNames.length && !input.trimStart().startsWith('/')
+                ? buildEditedInput(direct, mutedNote(mutedNames))
+                : direct;
+            return withCatchUp(told, missedBy(toGroupMember(active)));
+          },
         })}
       </div>
     </GroupEditContext.Provider>

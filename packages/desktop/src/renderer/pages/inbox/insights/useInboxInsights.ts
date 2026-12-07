@@ -25,8 +25,7 @@ export function useInboxInsights() {
   const { mutate } = useSWRConfig();
   const swr = useSWR(
     INBOX_INSIGHTS_SWR_KEY,
-    async () =>
-      window.workbarnAPI ? toInsights(await window.workbarnAPI.request('inboxInsights', {})) : undefined,
+    async () => (window.workbarnAPI ? toInsights(await window.workbarnAPI.request('inboxInsights', {})) : undefined),
     { refreshInterval: REFRESH_MS, refreshWhenHidden: false }
   );
 

@@ -43,6 +43,7 @@
     "subAgentsPlaceholder": "チームメンバーのアシスタントを選択",
     "confirm": "Confirm Create",
     "noSupportedAgents": "利用可能なアシスタントが見つかりません",
+    "supportedAgentsHint": "現在 Claude と Workbarn CLI のアシスタントに対応しています。ほかのアシスタントも順次追加予定です。",
     "leaderDesc": "目標を理解し、アシスタントを調整してタスクを完了します",
     "searchPlaceholder": "Search",
     "noSearchResults": "結果が見つかりません",
@@ -193,5 +194,11 @@
       "idle_notification": "アイドル通知",
       "shutdown_request": "停止リクエスト"
     }
+  },
+  "mute": {
+    "mute": "ミュート",
+    "unmute": "ミュート解除",
+    "mutedHint": "ミュート中：解除するまで参加しません",
+    "quotaHint": "利用枠切れのため自動ミュート。枠が戻ったら解除してください"
   }
 }

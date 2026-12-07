@@ -67,7 +67,7 @@ export const switchableAgents = (assistants: Assistant[]): Assistant[] =>
     (row) =>
       row.source === 'generated' &&
       row.enabled &&
-      // CLI agents (ACP) only: gateways have no backend name of their own.
+      // CLI agents (ACP) only: Workbarn CLI and gateways have no backend name of their own.
       Boolean(row.agent?.acp_backend) &&
       row.agent_status !== 'missing'
   );
@@ -296,6 +296,10 @@ const PER_PART_KEYS = new Set([
   'workbarn_thread_parts',
   'workbarn_team_id',
   'workbarn_import',
+  // Auto is a setting of the conversation (its root); the reason belongs to the part Auto chose.
+  'workbarn_auto',
+  'workbarn_auto_reason',
+  'workbarn_auto_rule',
 ]);
 /** Workbarn's own memory server is attached by Workbarn to every new part; it is not carried. */
 const MEMORY_SERVER = 'workbarn_project_memory';

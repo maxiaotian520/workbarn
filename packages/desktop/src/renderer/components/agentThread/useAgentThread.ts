@@ -26,8 +26,10 @@ import {
   threadTranscript,
   type Part,
 } from './agentThread';
+import { AUTO_AGENT_ID, sendAutoSignal } from './autoAgent';
 import type { HandOffSettings } from './NextAgentSettings';
 import useHandOffSettings from './useHandOffSettings';
+import useThreadAuto from './useThreadAuto';
 
 export type AgentThread = {
   /** The conversation's parts, root first (one part until the agent is switched). Undefined while loading. */
@@ -40,7 +42,17 @@ export type AgentThread = {
   current: Assistant | undefined;
   /** The agent the user picked for the next message, when it is not the current one. */
   next: Assistant | undefined;
+  /** `AUTO_AGENT_ID` turns Auto on; any agent turns it off and answers from the next message on. */
   choose: (assistantId: string) => void;
+  /** Auto picks the agent, model and effort of every message (stored on the root). */
+  auto: boolean;
+  /**
+   * Auto conversations, before each message: switches the model and effort, or hands the message to the other brand.
+   * Resolves true when the message was handed off (the send box must not send it itself).
+   */
+  autoSend: (payload: { input: string; files: ChatFileRef[] }) => Promise<boolean | string>;
+  /** Auto conversations: the send box draft changed (prepares the decision in the background, sends nothing). */
+  prepareAuto: (draft: string) => void;
   /** The model and effort picked for `next` (undefined: its defaults). */
   nextSettings: HandOffSettings | undefined;
   setNextSettings: (settings: HandOffSettings) => void;
@@ -63,6 +75,8 @@ export type HandOffPayload = {
   context?: string;
   /** Model and effort to start with instead of the agent's defaults. */
   settings?: HandOffSettings;
+  /** Extra keys for the new part (e.g. why Auto chose it). */
+  extra?: Record<string, unknown>;
 };
 
 export type RerunRequest = {
@@ -123,20 +137,13 @@ export default function useAgentThread(root: TChatConversation | undefined): Age
   const next = chosen && chosen.id !== current?.id ? chosen : undefined;
   const nextSettings = next ? picked?.settings : undefined;
 
-  const choose = useCallback(
-    (assistantId: string) => {
-      // Another agent: its own model list, so start from its defaults.
-      if (root) setPicked({ root: root.id, agent: assistantId });
-    },
-    [root]
-  );
   const setNextSettings = useCallback(
     (settings: HandOffSettings) => setPicked((previous) => (previous ? { ...previous, settings } : previous)),
     []
   );
 
   const handOffTo = useCallback(
-    async (target: Assistant, { input, files, context, settings }: HandOffPayload) => {
+    async (target: Assistant, { input, files, context, settings, extra: partExtra }: HandOffPayload) => {
       if (!root || !parts?.length || !last) return;
       const pages = context === undefined ? await threadPages(parts) : [];
       const { model, thoughtLevel } = settings ?? (await handOffSettings(target));
@@ -160,7 +167,7 @@ export default function useAgentThread(root: TChatConversation | undefined): Age
             ...(permission ? { permission } : {}),
           },
         },
-        extra,
+        extra: partExtra ? { ...extra, ...partExtra } : extra,
       });
       const hidden =
         context ??
@@ -191,9 +198,44 @@ export default function useAgentThread(root: TChatConversation | undefined): Age
     [next, nextSettings, handOffTo]
   );
 
+  const onAutoNoted = useCallback(
+    (partId: string) => {
+      // The part shows its new reason: the root through the page caches, later parts through this thread.
+      if (root && partId === root.id) {
+        void refreshConversationCache(root.id);
+        void globalMutate((key) => Array.isArray(key) && key[0] === 'workbarn.embedded.chat' && key[1] === root.id);
+      } else void mutate();
+    },
+    [root, mutate]
+  );
+  const { auto, setAuto, autoSend, prepareAuto } = useThreadAuto({
+    root,
+    parts,
+    agents,
+    handOff: handOffTo,
+    onNoted: onAutoNoted,
+  });
+
+  const choose = useCallback(
+    (assistantId: string) => {
+      if (!root) return;
+      if (assistantId === AUTO_AGENT_ID) {
+        setPicked(null);
+        if (!auto) setAuto(true);
+        return;
+      }
+      // A concrete agent turns Auto off.
+      if (auto) setAuto(false);
+      // Another agent: its own model list, so start from its defaults.
+      setPicked({ root: root.id, agent: assistantId });
+    },
+    [root, auto, setAuto]
+  );
+
   const rerunFrom = useCallback(
     async ({ partId, cutoff, text, files }: RerunRequest) => {
       if (!parts?.length || !last) throw new Error('Conversation is not ready.');
+      if (auto && root) sendAutoSignal(root.id, 'edit');
       // An agent picked in the switcher answers the re-run (with the model and effort picked for it); else the same one.
       const agent = next ?? ownerOf(agents, last);
       if (!agent) throw new Error('The agent of this conversation is not available.');
@@ -212,8 +254,23 @@ export default function useAgentThread(root: TChatConversation | undefined): Age
           : { model: nonEmpty(extra.current_model_id), thoughtLevel: nonEmpty(extra.thought_level) },
       });
     },
-    [parts, last, agents, next, nextSettings, handOffTo]
+    [parts, last, agents, next, nextSettings, handOffTo, auto, root]
   );
 
-  return { parts, last, agents, current, next, choose, nextSettings, setNextSettings, handOff, handOffTo, rerunFrom };
+  return {
+    parts,
+    last,
+    agents,
+    current,
+    next,
+    choose,
+    auto,
+    autoSend,
+    prepareAuto,
+    nextSettings,
+    setNextSettings,
+    handOff,
+    handOffTo,
+    rerunFrom,
+  };
 }

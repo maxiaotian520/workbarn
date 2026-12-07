@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  formerMembersOf,
   readTeamSource,
   rememberTeamSource,
   teamSourceConversationId,
@@ -9,11 +10,11 @@ const sameFolder = (a: string, b: string): boolean => a.replace(/\\/g, '/') === 
 const team = {
   id: 'team-1',
   name: 'Design review',
-  workspace: 'D:\\Projects\\Platform',
+  workspace: 'D:\\Workbarn\\Platform',
   created_at: 5000,
   assistants: [{ conversation_id: 'leader-conv' }, { conversation_id: 'codex-conv' }],
 };
-const conversation = (id: string, name: string, created_at: number, workspace = 'D:/Projects/Platform') => ({
+const conversation = (id: string, name: string, created_at: number, workspace = 'D:/Workbarn/Platform') => ({
   id,
   name,
   created_at,
@@ -54,5 +55,29 @@ describe('which conversation a team continues', () => {
   it('finds nothing for a team that was not made from a conversation', () => {
     expect(teamSourceConversationId(team, [conversation('x', 'Other', 1)], sameFolder)).toBeUndefined();
     expect(readTeamSource('team-1')).toBeUndefined();
+  });
+});
+
+describe('members removed from a team', () => {
+  const row = (id: string, created_at: number, extra: Record<string, unknown>) => ({ id, name: id, created_at, extra });
+
+  it('are the kept conversations marked with the team, oldest first, without current members', () => {
+    const rows = [
+      row('c-late', 30, { workbarn_former_team_id: 'team-1', workbarn_former_slot_id: 's-late' }),
+      row('c-early', 10, { workbarn_former_team_id: 'team-1', workbarn_former_slot_id: 's-early' }),
+      row('c-back', 20, { workbarn_former_team_id: 'team-1', workbarn_former_slot_id: 's-back' }),
+      row('c-elsewhere', 5, { workbarn_former_team_id: 'team-2' }),
+      row('c-plain', 1, {}),
+    ];
+    expect(formerMembersOf(rows, 'team-1', new Set(['c-back']))).toEqual([
+      { slotId: 's-early', conversationId: 'c-early', createdAt: 10 },
+      { slotId: 's-late', conversationId: 'c-late', createdAt: 30 },
+    ]);
+  });
+
+  it('get a slot of their own when none was recorded', () => {
+    expect(formerMembersOf([row('c-1', 1, { workbarn_former_team_id: 'team-1' })], 'team-1', new Set())).toEqual([
+      { slotId: 'former:c-1', conversationId: 'c-1', createdAt: 1 },
+    ]);
   });
 });

@@ -18,15 +18,21 @@ const IN_NOVEMBER = new Date('2026-11-23T16:10:00Z');
 const PACIFIC = 'America/Los_Angeles';
 const RULES = [{ account: ME, subjectPrefix: '价格监控 ', expires: '2026-12-01T08:00:00Z', dailyLimit: 6 }];
 const headers = (to, subject, extra = []) => [{ name: 'To', value: to }, { name: 'Subject', value: subject }, ...extra];
-const decide = (list, options = {}) => autoSendDecision({ account: ME, headers: list, now: IN_NOVEMBER, sentToday: 0, rules: RULES, ...options });
+const decide = (list, options = {}) =>
+  autoSendDecision({ account: ME, headers: list, now: IN_NOVEMBER, sentToday: 0, rules: RULES, ...options });
 const decodePart = (raw, type) => {
-  const found = new RegExp(`Content-Type: ${type}; charset=UTF-8\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n([A-Za-z0-9+/=\\r\\n]*)`).exec(raw);
+  const found = new RegExp(
+    `Content-Type: ${type}; charset=UTF-8\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n([A-Za-z0-9+/=\\r\\n]*)`
+  ).exec(raw);
   return found ? Buffer.from(found[1].replace(/\r\n/g, ''), 'base64').toString('utf8') : null;
 };
 
 test('plain draft stays a single text/plain part', () => {
   const raw = buildMessage({ to: ME, subject: 'Hi', text: '你好\nworld' });
-  assert.match(raw, /^To: me@example\.com\r\nSubject: Hi\r\nMIME-Version: 1\.0\r\nContent-Type: text\/plain; charset=UTF-8\r\n/);
+  assert.match(
+    raw,
+    /^To: me@example\.com\r\nSubject: Hi\r\nMIME-Version: 1\.0\r\nContent-Type: text\/plain; charset=UTF-8\r\n/
+  );
   assert.ok(!raw.includes('multipart'));
   assert.equal(decodePart(raw, 'text/plain'), '你好\nworld');
 });
@@ -57,16 +63,24 @@ test('base64 lines are at most 76 characters', () => {
 
 test('recipients cannot smuggle extra header lines', () => {
   assert.throws(() => buildMessage({ to: `${ME}\r\nBcc: other@example.com`, subject: 's', text: 't' }), /single line/);
-  assert.throws(() => buildMessage({ to: ME, cc: 'a@example.com\nBcc: b@example.com', subject: 's', text: 't' }), /single line/);
+  assert.throws(
+    () => buildMessage({ to: ME, cc: 'a@example.com\nBcc: b@example.com', subject: 's', text: 't' }),
+    /single line/
+  );
   assert.ok(!buildMessage({ to: ME, subject: 'x\r\nBcc: other@example.com', text: 't' }).includes('\r\nBcc:'));
 });
 
 test('htmlToText drops scripts and styles and decodes entities', () => {
   assert.equal(
-    htmlToText('<html><head><style>p{color:red}</style></head><body><h1>A &amp; B</h1>\n<p>1&nbsp;&lt;&#32;2 &#x4e2d;</p><script>x()</script></body></html>'),
+    htmlToText(
+      '<html><head><style>p{color:red}</style></head><body><h1>A &amp; B</h1>\n<p>1&nbsp;&lt;&#32;2 &#x4e2d;</p><script>x()</script></body></html>'
+    ),
     'A & B\n1 < 2 中'
   );
-  assert.equal(htmlToText('<table>\n<tr>\n<th>整机</th>\n<th>到手</th>\n</tr>\n<tr>\n<td>A</td>\n<td>$1</td>\n</tr>\n</table>'), '整机\t到手\nA\t$1');
+  assert.equal(
+    htmlToText('<table>\n<tr>\n<th>整机</th>\n<th>到手</th>\n</tr>\n<tr>\n<td>A</td>\n<td>$1</td>\n</tr>\n</table>'),
+    '整机\t到手\nA\t$1'
+  );
 });
 
 test('body files: absolute text or HTML files only', () => {
@@ -92,7 +106,8 @@ test('decodeHeader reads encoded subjects', () => {
 
 test('the approved report to the own address is sent without the dialog', () => {
   for (const to of [ME, `<${ME}>`, `Me <${ME}>`, 'me@example.com'])
-    for (const subject of [SUBJECT, encodeHeader(SUBJECT)]) assert.equal(decide(headers(to, subject)).allowed, true, `${to} / ${subject}`);
+    for (const subject of [SUBJECT, encodeHeader(SUBJECT)])
+      assert.equal(decide(headers(to, subject)).allowed, true, `${to} / ${subject}`);
 });
 
 test('anything else still needs the dialog', () => {
@@ -153,7 +168,12 @@ test('the send log counts per account and calendar day', () => {
     const file = path.join(dir, 'log');
     assert.equal(autoSendsToday(ME, IN_NOVEMBER, file, PACIFIC), 0);
     // 2026-11-23 08:10 and 23:30 Pacific count; the day before, another account and a damaged line do not.
-    for (const [at, account] of [['2026-11-23T16:10:00Z', ME], ['2026-11-24T07:30:00Z', ME], ['2026-11-23T07:30:00Z', ME], ['2026-11-23T16:10:00Z', 'other@example.com']])
+    for (const [at, account] of [
+      ['2026-11-23T16:10:00Z', ME],
+      ['2026-11-24T07:30:00Z', ME],
+      ['2026-11-23T07:30:00Z', ME],
+      ['2026-11-23T16:10:00Z', 'other@example.com'],
+    ])
       assert.equal(recordAutoSend({ at, account }, file), true);
     fs.appendFileSync(file, 'not json\n');
     assert.equal(autoSendsToday(ME, IN_NOVEMBER, file, PACIFIC), 2);

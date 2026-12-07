@@ -138,7 +138,7 @@ describe('bringing an old conversation up to date', () => {
 
   it('gives a conversation the in-app browser, refreshes an old entry, and takes it out when it is switched off', () => {
     const browser = {
-      id: 'workbarn-browser-row',
+      id: 'workbarn-browser',
       name: 'workbarn-browser',
       transport: { type: 'stdio', command: 'node', args: ['current/builtin-mcp-browser.js'], env: {} },
     };
@@ -161,7 +161,7 @@ describe('bringing an old conversation up to date', () => {
     ]);
     expect(added?.extra.mcp_servers).toEqual(['gmail', 'whatsapp', 'workbarn_project_memory', 'workbarn-browser']);
     expect((added!.extra.mcp_statuses as Array<{ id: string }>).at(-1)).toEqual({
-      id: 'workbarn-browser-row',
+      id: 'workbarn-browser',
       name: 'workbarn-browser',
       status: 'loaded',
     });
@@ -348,7 +348,7 @@ describe('upgrading WorkbarnCore conversations', () => {
   it('adds the in-app browser to the rows, and not when its connection is switched off', () => {
     const browser = {
       server: (caller?: { group?: string }) => ({
-        id: 'workbarn-browser-row',
+        id: 'workbarn-browser',
         name: 'workbarn-browser',
         transport: { type: 'stdio', command: 'node', args: ['b.js'], env: { WORKBARN_BROWSER_GROUP: caller?.group } },
       }),
@@ -521,5 +521,35 @@ describe('a team of one becomes an ordinary conversation again', () => {
     } finally {
       fs.rmSync(folder, { recursive: true, force: true });
     }
+  });
+});
+
+describe('the memory server knows its conversation (Auto dispatcher tools)', () => {
+  it('passes the conversation id as the caller and refreshes a server without it', () => {
+    const callers: Array<string | undefined> = [];
+    const withCaller: UpgradeContext['memoryServer'] = (scope, engine, model, effort, caller) => {
+      callers.push(caller);
+      const server = memoryServer(scope, engine, model, effort);
+      const args = (server.transport as { args: string[] }).args;
+      return {
+        ...server,
+        transport: { ...server.transport, args: [...args, ...(caller ? ['--caller', caller] : [])] },
+      };
+    };
+    const extra = {
+      backend: 'codex',
+      agent_id: 'x1',
+      workspace: 'D:/Projects/App',
+      session_mode: 'full-access',
+      current_mode_id: 'full-access',
+      current_model_id: 'gpt-6.1-sol',
+      skills: ['cron', 'video-reader'],
+      mcp_server_ids: ['mail'],
+      session_mcp_servers: [memoryServer('project_app', 'codex', 'gpt-6.1-sol', undefined)],
+    };
+    const result = upgradeExtra(extra, { ...ctx, memoryServer: withCaller }, 'conv-1');
+    expect(callers).toEqual(['conv-1']);
+    expect(result?.changes).toEqual(['memory-refresh']);
+    expect(JSON.stringify(result?.extra.session_mcp_servers)).toContain('"--caller","conv-1"');
   });
 });

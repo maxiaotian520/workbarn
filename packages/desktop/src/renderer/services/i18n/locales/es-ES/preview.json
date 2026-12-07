@@ -186,6 +186,8 @@
     "back": "Atrás",
     "forward": "Adelante",
     "reload": "Recargar",
+    "mute": "Silenciar",
+    "unmute": "Activar sonido",
     "stop": "Detener carga",
     "addressPlaceholder": "Escribe una URL o busca",
     "loading": "Cargando",

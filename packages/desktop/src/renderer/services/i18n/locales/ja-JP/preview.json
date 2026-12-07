@@ -186,6 +186,8 @@
     "back": "戻る",
     "forward": "進む",
     "reload": "再読み込み",
+    "mute": "ミュート",
+    "unmute": "音声をオンにする",
     "stop": "読み込みを中止",
     "addressPlaceholder": "URL または検索語を入力",
     "loading": "読み込み中",

@@ -10,6 +10,8 @@ import { useActiveLease } from '@renderer/pages/conversation/hooks/useActiveLeas
 import { getConversationOrNull } from '@renderer/pages/conversation/utils/conversationCache';
 import { agentLabel } from '@renderer/pages/inbox/AssistantStart';
 import AgentSwitch from '@/renderer/components/agentThread/AgentSwitch';
+import AutoReasonTag from '@/renderer/components/agentThread/AutoReasonTag';
+import { AUTO_AGENT_ID } from '@/renderer/components/agentThread/autoAgent';
 import NextAgentSettings from '@/renderer/components/agentThread/NextAgentSettings';
 import ThreadTimeline from '@/renderer/components/agentThread/ThreadTimeline';
 import useAgentThread from '@/renderer/components/agentThread/useAgentThread';
@@ -70,13 +72,16 @@ function Loaded({
     <div className={styles.chat} data-testid={testId}>
       <div className={styles.chatHeader}>
         {thread.agents.length > 1 && thread.parts ? (
-          <AgentSwitch
-            agents={thread.agents}
-            value={(thread.next ?? thread.current)?.id}
-            onChange={thread.choose}
-            tooltip={t('conversation.agentSwitch.tooltip')}
-            testId={`${testId}-agent-switch`}
-          />
+          <>
+            <AgentSwitch
+              agents={thread.agents}
+              value={thread.auto ? AUTO_AGENT_ID : (thread.next ?? thread.current)?.id}
+              onChange={thread.choose}
+              tooltip={t('conversation.agentSwitch.tooltip')}
+              testId={`${testId}-agent-switch`}
+            />
+            <AutoReasonTag parts={parts} active={thread.auto} testId={`${testId}-auto-tag`} />
+          </>
         ) : (
           <span className={styles.agentName} data-testid={`${testId}-agent`}>
             {active.assistant?.name || agentLabel(backend)}
@@ -123,6 +128,8 @@ function Loaded({
             backend={backend}
             messageSlot={parts.length > 1 ? <ThreadTimeline parts={parts} /> : undefined}
             teamSendMessage={thread.next ? thread.handOff : undefined}
+            beforeSend={thread.auto ? thread.autoSend : undefined}
+            onDraftChange={thread.auto ? thread.prepareAuto : undefined}
           />
         </ThreadRerunContext.Provider>
       </div>

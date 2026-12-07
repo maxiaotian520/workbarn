@@ -61,6 +61,38 @@
   "cancel": "Abbrechen",
   "minimize": "Minimieren",
   "restoreUpdateNotification": "Update-Fortschritt wiederherstellen",
+  "migration": {
+    "capsule": "Ein Brief an unsere Nutzer",
+    "letter": {
+      "title": "Ein Brief vom Workbarn-Team",
+      "whyTitle": "Warum diese Änderung?",
+      "whyLead": "Das bisherige Modell — Paket ausliefern, lokal betreiben — konnte das Erlebnis, das wir bieten möchten, nicht tragen:",
+      "whyReason1": "Sobald ein Installationspaket ausgeliefert war, hatten wir keinen Zugriff mehr — Fehlerbehebungen kamen nicht rechtzeitig an, neue Skills und Assistenten ließen sich nicht synchronisieren;",
+      "whyReason2": "Zuverlässige Installationspakete für Mac und Windows erfordern fortlaufende Investitionen in Signierung, Zertifizierung und Sicherheit;",
+      "whyReason3": "Lang erwartete Funktionen — mehrere Konten, Datensynchronisation, eine sicherere mobile Anbindung — brauchen ein sichereres, professionelles Servicefundament.",
+      "promisesTitle": "Aktualisieren Sie unbesorgt:",
+      "promise2": "Ihre lokalen Daten bleiben erhalten: Nach der ersten Anmeldung übernimmt die neue Version Ihre bisherigen Gespräche, Einstellungen und API-Keys an Ort und Stelle — nichts muss neu eingerichtet werden. Dies ist eine einmalige Migration: Danach hält die neue Version diese Daten, und die aktuelle Version ist nicht mehr ihr Zugang;",
+      "promise3": "Kein Kaufzwang in der neuen Version: Sie nutzen Workbarn weiter wie heute, und was heute kostenlos ist, bleibt kostenlos;",
+      "choicesTitle": "Sie haben weiterhin die freie Wahl:",
+      "choice2": "Wenn Sie lieber lokal selbst bauen, beziehen Sie weiterhin den Open-Source-Code und paketieren ihn selbst.",
+      "closing": "Zum Schluss: Danke, dass Sie Workbarn bis hierher begleitet haben — wir freuen uns, Sie in der neuen Version wiederzusehen.",
+      "signature": "Das Workbarn-Team",
+      "downloadNew": "Neue Version herunterladen",
+      "greeting": "Liebe Workbarn-Nutzerin, lieber Workbarn-Nutzer,",
+      "whyOutroPrefix": "Daher ",
+      "whyOutroBold": "erfordert die neue Version zur Nutzung eine Anmeldung",
+      "whyOutroSuffix": " (Google-Anmeldung wird unterstützt, weitere Optionen folgen). Wir möchten Workbarn langfristig als echtes Produkt weiterentwickeln — mit Konten gibt es dafür endlich einen Ausgangspunkt, und wir können auf Ihre Rückmeldungen deutlich besser reagieren.",
+      "choice1Bold": "Wenn Sie Workbarn täglich nutzen, empfehlen wir das Upgrade auf die neue Version",
+      "choice1Rest": ": Neue Funktionen, Skills und Assistenten erreichen Sie zuerst, und kommende kontobasierte Dienste wie Datensynchronisation stehen Ihnen nahtlos offen;",
+      "promise1Bold": "Ihre Gespräche und Dateien bleiben lokal",
+      "promise1Rest": ": Agents laufen auf Ihrem eigenen Rechner, Gesprächsinhalte und Dateien werden nicht auf unsere Server hochgeladen;",
+      "introPrefix": "Vielen Dank für Ihre anhaltende Unterstützung von Workbarn. ",
+      "introBold": "Dies ist eine Einladung zum Download der neuen Workbarn-Version",
+      "introSuffix": ": Installationspakete und Updates werden künftig über unsere offizielle Website statt über GitHub Releases bereitgestellt. Wir laden Sie herzlich ein, die neue Version dort herunterzuladen.",
+      "promise4": "Das Open-Source-Repository wird weiter gepflegt, die Kernfunktionen bleiben synchron, der Open-Source-Gedanke bleibt bestehen.",
+      "noRush": "Wenn Sie noch warten möchten, funktioniert die aktuelle Version weiterhin wie gewohnt — sie erhält lediglich keine Updates mehr. Sobald Sie sich jedoch erstmals in der neuen Version angemeldet haben, sind Ihre lokalen Daten dorthin umgezogen; nutzen Sie dann bitte die neue Version als täglichen Zugang."
+    }
+  },
   "workbarn": {
     "title": "Update Center",
     "workspace": "Project Workspace",
@@ -302,7 +334,8 @@
       "source": {
         "brain": "Gehirn",
         "cache": "Wiederverwendet",
-        "fallback": "Nicht zugeteilt"
+        "fallback": "Nicht zugeteilt",
+        "rule": "Regel"
       },
       "kind": {
         "chat": "Chat",
@@ -310,7 +343,8 @@
         "team-member": "Teammitglied",
         "improvement": "Selbstverbesserung",
         "upgrade": "Upstream-Update",
-        "routine": "Hintergrundjob"
+        "routine": "Hintergrundjob",
+        "auto": "Auto-Agent"
       }
     },
     "projectMembers": "Mitglieder",
@@ -393,7 +427,11 @@
       "rulesOffDone": "Code-Regeln für „{{name}}“ sind aus.",
       "rulesTag": "Code-Regeln an",
       "rulesCheckbox": "Programmierprojekt: Unterhaltungen erhalten automatisch die Code-Regeln und den coding-Skill"
-    }
+    },
+    "groupFormerMember": "{{name}} (entfernt)",
+    "groupMemberMuted": "{{name}} ist stummgeschaltet. Wähle ein anderes Mitglied oder hebe die Stummschaltung auf seinem Tab auf.",
+    "groupError_quota": "{{name}} hat kein Kontingent mehr und wurde stummgeschaltet.",
+    "groupQuotaMuted": "{{name}} hat kein Kontingent mehr und wurde stummgeschaltet; es nimmt nicht mehr am Gruppenchat teil. Hebe die Stummschaltung auf seinem Tab auf, sobald das Kontingent zurückgesetzt ist."
   },
   "apps": {
     "title": "Apps",
@@ -632,6 +670,7 @@
     "steps": "Schritte",
     "stepModels": "Modelle: CLIs aktualisieren und Modelllisten neu laden",
     "stepRules": "Prüfung von Regeln und Skills",
+    "stepRouting": "Modellzuteilung prüfen: Tagesberichte der Woche zusammenfassen",
     "stepBugs": "Fehlersuche: Typprüfung, Tests, Protokolle",
     "statusPending": "Wartet",
     "statusRunning": "Läuft",
@@ -643,6 +682,7 @@
     "kindModels": "Modelle",
     "kindRules": "Regeln",
     "kindSkills": "Skills",
+    "kindRouting": "Modellzuteilung",
     "kindBug": "Fehler",
     "severityHigh": "Hoch",
     "severityMedium": "Mittel",

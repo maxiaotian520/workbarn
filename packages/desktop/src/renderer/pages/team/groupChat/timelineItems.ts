@@ -1,4 +1,5 @@
 import type { TMessage } from '@/common/chat/chatLib';
+import { isQuotaReply } from '@/common/platformTypes';
 import { messageText } from '@renderer/hooks/editResend/useEditResend';
 import type { GroupMember, GroupRoundRecord } from './groupRound';
 
@@ -115,3 +116,104 @@ export function loadedWindowStart(feeds: Array<{ messages: TMessage[]; hasMoreBe
 /** The rows of `items` inside the loaded window (see loadedWindowStart). */
 export const withinLoadedWindow = (items: GroupItem[], start: number): GroupItem[] =>
   start > 0 ? items.filter((item) => item.at >= start) : items;
+
+/**
+ * Out-of-usage notices of team members ("You've hit your weekly limit · resets …"). A member that ran out is muted
+ * automatically, and its notices (the reply line and the error card) are left out of the group timeline: the muted
+ * tab says why instead.
+ */
+
+type TipContent = { type?: string; content?: unknown; error?: { message?: unknown; detail?: unknown } };
+
+/** Whether a member's row is an out-of-usage notice: a short reply saying so, or an error card about it. */
+export function isQuotaNotice(message: TMessage): boolean {
+  if (message.position === 'right' || message.hidden) return false;
+  if (message.type === 'text') {
+    if ((message.content as { teammateMessage?: boolean }).teammateMessage === true) return false;
+    return isQuotaReply(messageText(message) ?? '');
+  }
+  if (message.type !== 'tips') return false;
+  const tip = message.content as TipContent;
+  if (tip.type !== 'error') return false;
+  return [tip.error?.message, tip.error?.detail, tip.content].some(
+    (value) => typeof value === 'string' && isQuotaReply(value)
+  );
+}
+
+/** A row that ends a member's turn: its reply text or an error card. */
+const endsTurn = (message: TMessage): boolean =>
+  message.position !== 'right' &&
+  !message.hidden &&
+  ((message.type === 'text' &&
+    (message.content as { teammateMessage?: boolean }).teammateMessage !== true &&
+    Boolean(messageText(message))) ||
+    (message.type === 'tips' && (message.content as TipContent).type === 'error'));
+
+/** The member's latest out-of-usage notice when it is still the last thing the member wrote (no answer since). */
+export function latestQuotaNotice(messages: TMessage[]): TMessage | undefined {
+  let latest: TMessage | undefined;
+  for (const message of messages) {
+    if (!endsTurn(message)) continue;
+    if (!latest || (message.created_at ?? 0) >= (latest.created_at ?? 0)) latest = message;
+  }
+  return latest && isQuotaNotice(latest) ? latest : undefined;
+}
+
+/** A message the user sent again to another member within this time counts as passed on (see below). */
+const RESENT_WITHIN_MS = 10 * 60_000;
+
+const conversationOf = (item: GroupItem): string => (item.kind === 'reply' ? item.from : item.to).conversationId;
+const sentText = (item: GroupItem): string =>
+  item.kind === 'user' ? (messageText(item.message) ?? '') : item.kind === 'routed' ? item.text : '';
+
+/**
+ * The timeline without out-of-usage notices. A request Workbarn routed to a member that only got such a notice
+ * back is left out too, and so is a question of the user that went to it and was then passed on to another member
+ * (the group round asks the next member when the first one is out of usage).
+ */
+export function withoutQuotaNotices(items: GroupItem[]): GroupItem[] {
+  const hidden = new Set<string>();
+  const byConversation = new Map<string, GroupItem[]>();
+  for (const item of items) {
+    if (item.kind === 'teammate') continue;
+    const id = conversationOf(item);
+    const list = byConversation.get(id);
+    if (list) list.push(item);
+    else byConversation.set(id, [item]);
+  }
+  const passedOn = (request: GroupItem): boolean => {
+    const text = sentText(request).trim();
+    return items.some(
+      (other) =>
+        other.kind === 'user' &&
+        other.at > request.at &&
+        other.at - request.at <= RESENT_WITHIN_MS &&
+        conversationOf(other) !== conversationOf(request) &&
+        sentText(other).trim() === text
+    );
+  };
+  for (const list of byConversation.values()) {
+    let request: GroupItem | undefined;
+    let notices = 0;
+    let answers = 0;
+    const closeRequest = (): void => {
+      if (request && notices > 0 && answers === 0 && (request.kind === 'routed' || passedOn(request)))
+        hidden.add(request.id);
+    };
+    for (const item of list) {
+      if (item.kind === 'reply') {
+        if (isQuotaNotice(item.message)) {
+          hidden.add(item.id);
+          notices += 1;
+        } else answers += 1;
+        continue;
+      }
+      closeRequest();
+      request = item;
+      notices = 0;
+      answers = 0;
+    }
+    closeRequest();
+  }
+  return hidden.size ? items.filter((item) => !hidden.has(item.id)) : items;
+}

@@ -186,6 +186,8 @@
     "back": "Zurück",
     "forward": "Vorwärts",
     "reload": "Neu laden",
+    "mute": "Stummschalten",
+    "unmute": "Ton einschalten",
     "stop": "Laden abbrechen",
     "addressPlaceholder": "URL eingeben oder suchen",
     "loading": "Wird geladen",

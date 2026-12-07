@@ -1,11 +1,6 @@
 import { HostKeyStore } from '@process/services/workbarn/fleet/keystore';
 import { DeviceRegistry } from '@process/services/workbarn/fleet/registry';
-import {
-  FleetService,
-  RATE_LIMIT,
-  WINDOW_RATE_LIMIT,
-  type AuditEvent,
-} from '@process/services/workbarn/fleet/service';
+import { FleetService, RATE_LIMIT, WINDOW_RATE_LIMIT, type AuditEvent } from '@process/services/workbarn/fleet/service';
 import type { Envelope, JsonValue } from '@/common/fleet/types';
 import { describe, expect, it } from 'vitest';
 

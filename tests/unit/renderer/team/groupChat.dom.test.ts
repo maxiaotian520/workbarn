@@ -49,7 +49,11 @@ import {
   type GroupRoundDeps,
   type GroupRoundRecord,
 } from '@/renderer/pages/team/groupChat/groupRound';
-import { buildGroupTimeline } from '@/renderer/pages/team/groupChat/timelineItems';
+import {
+  buildGroupTimeline,
+  latestQuotaNotice,
+  withoutQuotaNotices,
+} from '@/renderer/pages/team/groupChat/timelineItems';
 import {
   beginGroupRound,
   clearSavedGroupRound,
@@ -101,6 +105,7 @@ function fakeDeps(replies: Record<string, string[]>, { manual = false }: { manua
     replyAfter: async (member) => replies[member.name]?.shift() ?? '',
     onPhase: (phase) => log.push(`phase:${phase}`),
     onReviewFailed: (member) => log.push(`reviewFailed:${member.name}`),
+    onQuota: (member) => log.push(`quota:${member.name}`),
   };
   return { deps, log, records, sent, steps };
 }
@@ -1098,5 +1103,139 @@ describe('group chat draft follows the picked member', () => {
     act(() => moveSendBoxDraft('conv-empty-source', 'conv-empty-target', 'acp'));
 
     expect(target.result.current.data?.content).toBe('mine');
+  });
+});
+
+const LIMIT = "You've hit your weekly limit · resets 4am (America/Los_Angeles) · out of usage credits";
+const limitTip = (id: string, created_at: number): TMessage =>
+  ({
+    id,
+    type: 'tips',
+    position: 'center',
+    created_at,
+    content: { content: 'Upstream error', type: 'error', error: { message: 'Upstream error', detail: LIMIT } },
+  }) as never;
+
+describe('a member that ran out of usage', () => {
+  it('in a round, hands the first answer to the next member and is left out', async () => {
+    const { deps, log, records } = fakeDeps({ 'Claude Code': [LIMIT], Codex: ['Codex answers.'] });
+    const onHandedOff = vi.fn();
+    await runGroupRound(
+      { host: claude, others: [codex], question: 'Q', signal: new AbortController().signal, onHandedOff },
+      deps,
+      texts
+    );
+    // Only one member can still speak, so it answers alone: no review, no final step.
+    expect(log).toEqual(['phase:draft', 'deliver:Claude Code', 'quota:Claude Code', 'phase:draft', 'deliver:Codex']);
+    expect(records.map((record) => [record.conversationId, record.kind])).toEqual([
+      ['c-claude', 'question'],
+      ['c-codex', 'question'],
+    ]);
+    expect(onHandedOff).toHaveBeenCalled();
+  });
+
+  it('fails the round only when nobody is left to answer', async () => {
+    const { deps, log } = fakeDeps({ 'Claude Code': [LIMIT], Codex: ['Weekly limit reached'] });
+    await expect(
+      runGroupRound({ host: claude, others: [codex], question: 'Q', signal: new AbortController().signal }, deps, texts)
+    ).rejects.toMatchObject({ code: 'quota', memberName: 'Codex' });
+    expect(log.filter((entry) => entry.startsWith('quota:'))).toEqual(['quota:Claude Code', 'quota:Codex']);
+  });
+
+  it('as a reviewer, is left out quietly and the others go on', async () => {
+    const { deps, log, sent } = fakeDeps({
+      'Claude Code': ['Draft.', 'Final.'],
+      Codex: [LIMIT],
+      'Claude Code 2': ['Looks good.'],
+    });
+    await runGroupRound(
+      { host: claude, others: [codex, kimi], question: 'Q', signal: new AbortController().signal },
+      deps,
+      texts
+    );
+    expect(log).toContain('quota:Codex');
+    expect(log).not.toContain('reviewFailed:Codex');
+    expect(sent[3].input.startsWith('combine Claude Code 2\n')).toBe(true);
+    expect(sent[3].input).not.toContain('could not review');
+  });
+
+  it('as the only reviewer, leaves the first answer standing', async () => {
+    const { deps, log } = fakeDeps({ 'Claude Code': ['Draft.'], Codex: [LIMIT] });
+    await runGroupRound(
+      { host: claude, others: [codex], question: 'Q', signal: new AbortController().signal },
+      deps,
+      texts
+    );
+    expect(log).toContain('quota:Codex');
+    expect(log).not.toContain('phase:integrate');
+  });
+
+  it('when the first member runs out before the final answer, a reviewer writes it in its place', async () => {
+    const { deps, log, sent } = fakeDeps({ 'Claude Code': ['Draft.', LIMIT], Codex: ['Add a retry.', 'Final.'] });
+    await runGroupRound(
+      { host: claude, others: [codex], question: 'Q', signal: new AbortController().signal },
+      deps,
+      texts
+    );
+    expect(log.slice(-3)).toEqual(['deliver:Claude Code', 'quota:Claude Code', 'deliver:Codex']);
+    expect(sent[3].member).toBe('Codex');
+    expect(sent[3].input).toContain('Claude Code answered first but has run out of usage');
+  });
+
+  it('is told apart from a failed step when reading its reply', async () => {
+    const deps = teamRoundDeps('team-q');
+    bus.messages.mockResolvedValue({
+      items: [text('q', 'right', 'q', 5_000), text('a', 'left', LIMIT, 5_100), limitTip('e', 5_200)],
+      has_more_before: false,
+      oldest_cursor: null,
+    });
+    await expect(
+      deps.replyAfter(codex, 5_000, { visible: 'q', signal: new AbortController().signal })
+    ).rejects.toMatchObject({ code: 'quota', memberName: 'Codex' });
+  });
+
+  it('is not shown in the timeline: its notices and the request that only got one are left out', () => {
+    const records: GroupRoundRecord[] = [
+      { conversationId: 'c-claude', kind: 'question', text: 'Fix it', at: 100 },
+      { conversationId: 'c-codex', kind: 'review', text: 'review Claude Code', at: 300 },
+    ];
+    const items = buildGroupTimeline(
+      [
+        { member: claude, messages: [text('u', 'right', 'Fix it', 101), text('a', 'left', 'Done.', 200)] },
+        {
+          member: codex,
+          messages: [text('r', 'right', 'review Claude Code', 301), text('n', 'left', LIMIT, 310), limitTip('t', 320)],
+        },
+      ],
+      records
+    );
+    expect(label(withoutQuotaNotices(items))).toEqual(['user:Claude Code', 'reply:Claude Code:draft']);
+  });
+
+  it('keeps your question when nobody else got it, and drops it when it was passed on', () => {
+    const own = buildGroupTimeline(
+      [{ member: codex, messages: [text('u', 'right', 'Hi', 100), text('n', 'left', LIMIT, 110)] }],
+      []
+    );
+    expect(label(withoutQuotaNotices(own))).toEqual(['user:Codex']);
+    const passed = buildGroupTimeline(
+      [
+        { member: codex, messages: [text('u', 'right', 'Hi', 100), text('n', 'left', LIMIT, 110)] },
+        { member: claude, messages: [text('u2', 'right', 'Hi', 200), text('a', 'left', 'Hello!', 210)] },
+      ],
+      []
+    );
+    expect(label(withoutQuotaNotices(passed))).toEqual(['user:Claude Code', 'reply:Claude Code:undefined']);
+  });
+
+  it('counts as out of usage only while the notice is the last thing it wrote', () => {
+    expect(latestQuotaNotice([text('a', 'left', 'Answer', 100), limitTip('t', 200)])?.id).toBe('t');
+    expect(latestQuotaNotice([limitTip('t', 100), text('a', 'left', 'Answer', 200)])).toBeUndefined();
+    // A real answer that talks about rate limits is not a notice.
+    expect(
+      latestQuotaNotice([
+        text('a', 'left', `The API returns 429 when you exceed the rate limit. ${'x'.repeat(300)}`, 1),
+      ])
+    ).toBeUndefined();
   });
 });

@@ -110,6 +110,7 @@
     "presetAssistants": "プリセットアシスタント"
   },
   "noAgentsAvailable": "利用可能なエージェントはありません",
+  "noModelConfigured": "モデルが設定されていません。設定ページで設定してください。",
   "createFailed": "会話の作成に失敗しました",
   "createError": {
     "pathVariants": {
@@ -447,6 +448,7 @@
     "count_other": "{{count}} 件"
   },
   "chat": {
+    "noModelSelected": "現在のセッションでモデルが選択されていないため、メッセージを送信できません",
     "sendMessageTo": "{{model}}にメッセージを送信",
     "processing": "処理中……",
     "quotaExceededTitle": "モデルの上限に達しました",
@@ -834,5 +836,67 @@
     "forSeconds": "{{n}} 秒経過",
     "forMinutes": "{{n}} 分経過",
     "forHours": "{{n}} 時間経過"
+  },
+  "auto": {
+    "option": "Auto",
+    "label": "Auto",
+    "tooltip": "Auto：メッセージごとに Workbarn がエージェント・モデル・推論強度を選びます",
+    "handingOff": "Auto：このメッセージを {{name}} に渡します…",
+    "reasonTitle": "Auto が選んだ理由",
+    "partReason": "{{name}}：{{reason}}",
+    "partLabel": "{{name}} · Auto",
+    "noReason": "まだ選んでいません：次のメッセージ送信時に Auto が決めます",
+    "rule": {
+      "image": "画像・お絵描きの依頼 → Codex（画像モデルあり）",
+      "quota": "現在のエージェントは利用上限に近い → もう一方へ",
+      "progress": "進捗の確認 → 標準モデル・低い推論強度",
+      "brain": "Auto が選択"
+    }
+  },
+  "autoTasks": {
+    "inProgress": "進行中のタスク: {{count}}",
+    "finished": "{{count}} 件のタスクがすべて終了",
+    "doneCount": "{{done}}/{{total}} 終了",
+    "expand": "タスクを表示",
+    "collapse": "タスクを隠す",
+    "state": {
+      "queued": "待機中",
+      "running": "実行中",
+      "done": "完了",
+      "failed": "失敗",
+      "cancelled": "キャンセル済み",
+      "waitingUser": "確認待ち",
+      "merged": "マージ済み",
+      "declined": "マージしない"
+    },
+    "wait": {
+      "dependency": "他のタスクを待機中",
+      "memory": "空きメモリを待機中",
+      "quota": "利用枠を待機中",
+      "capacity": "空きワーカーを待機中"
+    },
+    "noAnswer": "まだ回答がありません。",
+    "error": "エラー: {{message}}",
+    "waitingDecision": "あなたの判断待ち: {{count}}",
+    "mergeFailed": "マージされませんでした: {{message}}",
+    "decision": {
+      "needsUser": "「{{title}}」は、あなたの許可がないとマージされない内容を変更しています。",
+      "reviewChanges": "別の AI によるクロスレビューが「{{title}}」の修正を求めています。",
+      "reasons": "理由: {{reasons}}",
+      "allow": "マージを許可",
+      "decline": "マージしない",
+      "failed": "判断を反映できませんでした: {{message}}"
+    },
+    "reason": {
+      "businessData": "業務データ",
+      "erp": "ERP",
+      "databaseMigration": "データベース移行",
+      "folderDeleted": "フォルダーの削除",
+      "security": "セキュリティ",
+      "permissions": "権限",
+      "concurrency": "並行処理",
+      "largeChange": "大きな変更",
+      "untested": "テストやチェックなし"
+    }
   }
 }

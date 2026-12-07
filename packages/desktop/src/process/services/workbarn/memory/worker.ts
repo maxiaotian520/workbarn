@@ -14,6 +14,7 @@ import { SelfImprovement } from '../improvement/SelfImprovement';
 import { queueHandoff } from '../improvement/handoffs';
 import fleetRules from '../fleet/tierRules.json';
 import { fleetOpContent } from '../fleet/files/mcpImage';
+import { AUTO_FINAL_STATES, autoTools, autoWaitMax, waitMet } from '../auto/tools';
 
 const argument = (name: string): string => process.argv[process.argv.indexOf(name) + 1] || '';
 const root = argument('--root'),
@@ -183,6 +184,11 @@ function fleetApiFile(): string | null {
 }
 
 async function fleetCall(endpoint: 'devices' | 'request' | 'op', body: unknown): Promise<unknown> {
+  return localApiCall('/' + endpoint, body, 'Fleet');
+}
+
+/** POSTs to the running app's local AI API (port + bearer token from ai-api.json). */
+async function localApiCall(pathname: string, body: unknown, label: string): Promise<unknown> {
   const file = fleetApiFile();
   if (!file)
     throw new Error(
@@ -202,7 +208,7 @@ async function fleetCall(endpoint: 'devices' | 'request' | 'op', body: unknown):
       {
         host: '127.0.0.1',
         port: info.port as number,
-        path: '/' + endpoint,
+        path: pathname,
         method: 'POST',
         headers: {
           authorization: `Bearer ${info.token as string}`,
@@ -236,7 +242,7 @@ async function fleetCall(endpoint: 'devices' | 'request' | 'op', body: unknown):
   }
   if (status < 200 || status >= 300) {
     const message = object(parsed).error;
-    throw new Error(`Fleet (${status}): ${typeof message === 'string' ? message : 'request failed'}`);
+    throw new Error(`${label} (${status}): ${typeof message === 'string' ? message : 'request failed'}`);
   }
   return parsed;
 }
@@ -255,6 +261,39 @@ async function fleetOp(opId: string, waitSeconds: number): Promise<unknown> {
       return value;
     }
     await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+}
+
+/* ---------- Auto agent dispatcher tools (design §4.2): thin clients of the same local API (`/auto/*`) ---------- */
+
+/** A flag's value, or '' when the flag is absent. */
+const option = (name: string): string => {
+  const index = process.argv.indexOf(name);
+  return index >= 0 ? process.argv[index + 1] || '' : '';
+};
+const AUTO_WAIT_MAX = autoWaitMax(option('--engine'));
+const AUTO_TOOLS = autoTools(AUTO_WAIT_MAX);
+
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.map(String).filter(Boolean) : []);
+
+/** Calls one `/auto/*` endpoint as this conversation (`--caller`) in this memory scope. */
+const autoCall = (endpoint: string, body: Record<string, unknown>): Promise<unknown> =>
+  localApiCall('/auto/' + endpoint, { ...body, caller: option('--caller'), scope: option('--scope') }, 'Auto');
+
+/** auto_wait: polls auto_status every 3 s until any / all of the tasks are finished or the time is up. */
+async function autoWait(args: Record<string, unknown>): Promise<unknown> {
+  const seconds = Math.max(1, Math.min(AUTO_WAIT_MAX, Number(args.waitSeconds) || AUTO_WAIT_MAX));
+  const deadline = Date.now() + seconds * 1000;
+  const mode = args.mode === 'any' ? 'any' : 'all';
+  let ids = strings(args.ids);
+  for (;;) {
+    const status = object(await autoCall('status', {}));
+    const tasks = (Array.isArray(status.tasks) ? status.tasks : []).map(object);
+    if (!ids.length)
+      ids = tasks.filter((task) => !AUTO_FINAL_STATES.has(String(task.state))).map((task) => String(task.id));
+    const met = waitMet(tasks, ids, mode);
+    if (met || Date.now() + 3000 > deadline) return { ...status, waitedFor: ids, mode, timedOut: !met };
+    await new Promise((resolve) => setTimeout(resolve, 3000));
   }
 }
 
@@ -392,6 +431,8 @@ async function mcp(): Promise<void> {
       },
     },
     ...FLEET_TOOLS,
+    // Only a server that knows its conversation can dispatch (older servers get `--caller` at the next start-up).
+    ...(option('--caller') ? AUTO_TOOLS : []),
     ...(scope && scope !== 'platform'
       ? [
           {
@@ -547,6 +588,24 @@ async function mcp(): Promise<void> {
           });
         else if (params.name === 'fleet_op')
           value = await fleetOp(String(args.opId || ''), Number(args.waitSeconds) || 0);
+        else if (params.name === 'auto_dispatch')
+          value = await autoCall('dispatch', {
+            title: String(args.title || ''),
+            brand: String(args.brand || ''),
+            model: String(args.model || ''),
+            effort: args.effort ? String(args.effort) : undefined,
+            prompt: String(args.prompt || ''),
+            kind: String(args.kind || ''),
+            dependsOn: strings(args.dependsOn),
+            fallbackBrand: args.fallbackBrand ? String(args.fallbackBrand) : undefined,
+          });
+        else if (params.name === 'auto_status') value = await autoCall('status', { ids: strings(args.ids) });
+        else if (params.name === 'auto_wait') value = await autoWait(args);
+        else if (params.name === 'auto_result') value = await autoCall('result', { id: String(args.id || '') });
+        else if (params.name === 'auto_merge')
+          // Only the id: reviews are dispatched by Workbarn and only the user's click allows a waiting change.
+          value = await autoCall('merge', { id: String(args.id || '') });
+        else if (params.name === 'auto_cancel') value = await autoCall('cancel', { id: String(args.id || '') });
         else if (params.name === 'platform_open_improvement' && scope && scope !== 'platform') {
           queueHandoff(argument('--state') || path.join(root, 'data/platform'), {
             request: String(args.request || ''),

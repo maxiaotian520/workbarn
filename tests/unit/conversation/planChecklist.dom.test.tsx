@@ -1,7 +1,21 @@
 import React from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TMessage } from '@/common/chat/chatLib';
+import type { AutoTasksView } from '@/common/platformTypes';
+const autoListeners = vi.hoisted(() => new Set<(view: AutoTasksView) => void>());
+vi.mock('@/common', () => ({
+  ipcBridge: {
+    autoTasks: {
+      changed: {
+        on: (listener: (view: AutoTasksView) => void) => {
+          autoListeners.add(listener);
+          return () => autoListeners.delete(listener);
+        },
+      },
+    },
+  },
+}));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, options?: { completed?: number; total?: number }) =>
@@ -10,6 +24,8 @@ vi.mock('react-i18next', () => ({
 }));
 import PlanChecklist from '@/renderer/pages/conversation/PlanBar/PlanChecklist';
 import { isPlanToolCall, planItemsFromMessage } from '@/renderer/pages/conversation/PlanBar/planEntries';
+import AutoTaskCard from '@/renderer/pages/conversation/PlanBar/AutoTaskCard';
+import { formatElapsed } from '@/renderer/pages/conversation/PlanBar/useAutoTasks';
 
 const base = { id: 'm', msg_id: 'm', conversation_id: 'c', position: 'left' as const, created_at: 1 };
 const toolCall = (name: string, args: unknown) =>
@@ -85,5 +101,103 @@ describe('PlanChecklist', () => {
     const rows = screen.getAllByRole('listitem');
     expect(rows[1].getAttribute('data-status')).toBe('pending');
     expect(rows[1].querySelector('.arco-spin')).toBeNull();
+  });
+});
+
+describe('Auto task progress card', () => {
+  const task = (id: string, state: AutoTasksView['tasks'][number]['state'], extra = {}) => ({
+    id,
+    title: `Task ${id}`,
+    brand: 'codex' as const,
+    model: 'gpt-6.2-sol',
+    kind: 'other' as const,
+    state,
+    createdAt: 1,
+    startedAt: Date.now() - 65_000,
+    ...extra,
+  });
+  afterEach(() => {
+    autoListeners.clear();
+    delete window.workbarnAPI;
+  });
+
+  it('shows the running tasks, expands to an answer and folds when all are finished', async () => {
+    const request = vi.fn(async () => ({
+      rootId: 'root',
+      tasks: [task('a', 'running'), task('b', 'done', { result: 'The answer of b', endedAt: Date.now() })],
+    }));
+    window.workbarnAPI = { request };
+    render(<AutoTaskCard rootId='root' />);
+    expect(await screen.findByText('conversation.autoTasks.inProgress')).toBeTruthy();
+    expect(request).toHaveBeenCalledWith('autoTasks', { rootId: 'root' });
+    const rows = screen.getAllByTestId('auto-task-row');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain('codex · gpt-6.2-sol');
+    expect(rows[0].textContent).toContain('conversation.autoTasks.state.running');
+    expect(rows[0].textContent).toMatch(/1:0\d/);
+    fireEvent.click(screen.getByText('Task b'));
+    expect(await screen.findByText('The answer of b')).toBeTruthy();
+    // Another conversation's tasks are not shown; this one's last task ends and the card folds.
+    act(() => {
+      for (const listener of autoListeners) listener({ rootId: 'other', tasks: [] });
+      for (const listener of autoListeners)
+        listener({ rootId: 'root', tasks: [task('a', 'done', { endedAt: Date.now() }), task('b', 'done')] });
+    });
+    expect(screen.getByText('conversation.autoTasks.finished')).toBeTruthy();
+    expect(screen.queryAllByTestId('auto-task-row')).toHaveLength(0);
+  });
+
+  it('asks the user on the card: "Allow merge" / "Don’t merge" go to the main process', async () => {
+    const waiting = task('w', 'waiting_user', {
+      kind: 'code',
+      endedAt: Date.now(),
+      pending: { kind: 'review_changes', reasons: ['security', 'untested'], findings: 'The token never expires' },
+    });
+    const request = vi.fn(async (action: string) =>
+      action === 'autoTasks' ? { rootId: 'root', tasks: [task('d', 'done', { endedAt: Date.now() }), waiting] } : {}
+    );
+    window.workbarnAPI = { request };
+    render(<AutoTaskCard rootId='root' />);
+    // Nothing runs, but a decision is open: the card stays open and says so.
+    expect(await screen.findByText('conversation.autoTasks.waitingDecision')).toBeTruthy();
+    const decision = screen.getByTestId('auto-task-decision');
+    expect(decision.textContent).toContain('conversation.autoTasks.decision.reviewChanges');
+    expect(decision.textContent).toContain('The token never expires');
+    fireEvent.click(screen.getByText('conversation.autoTasks.decision.allow'));
+    expect(request).toHaveBeenCalledWith('autoTaskDecision', { id: 'w', decision: 'allow' });
+    await act(async () => {});
+    fireEvent.click(screen.getByText('conversation.autoTasks.decision.decline'));
+    expect(request).toHaveBeenCalledWith('autoTaskDecision', { id: 'w', decision: 'decline' });
+    await act(async () => {});
+    // Once the task is merged the decision disappears.
+    act(() => {
+      for (const listener of autoListeners)
+        listener({ rootId: 'root', tasks: [{ ...waiting, state: 'merged', pending: undefined }] });
+    });
+    expect(screen.queryByTestId('auto-task-decision')).toBeNull();
+  });
+
+  it('shows why a decision could not be applied', async () => {
+    const waiting = task('w', 'waiting_user', { pending: { kind: 'needs_user', reasons: ['erp'] } });
+    const request = vi.fn(async (action: string) => {
+      if (action === 'autoTasks') return { rootId: 'root', tasks: [waiting] };
+      throw new Error('Task w does not wait for a decision.');
+    });
+    window.workbarnAPI = { request };
+    render(<AutoTaskCard rootId='root' />);
+    fireEvent.click(await screen.findByText('conversation.autoTasks.decision.allow'));
+    expect(await screen.findByText('conversation.autoTasks.decision.failed')).toBeTruthy();
+    expect(screen.getByTestId('auto-task-decision').textContent).toContain('conversation.autoTasks.decision.needsUser');
+  });
+
+  it('renders nothing without tasks or outside the desktop', () => {
+    const { container } = render(<AutoTaskCard rootId='root' />);
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('formats elapsed time', () => {
+    expect(formatElapsed(65_000)).toBe('1:05');
+    expect(formatElapsed(3_725_000)).toBe('1:02:05');
+    expect(formatElapsed(-1)).toBe('0:00');
   });
 });

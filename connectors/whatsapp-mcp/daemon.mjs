@@ -109,7 +109,7 @@ const save = () => {
 };
 
 const isGroup = (jid) => jid.endsWith('@g.us');
-const phoneOf = (jid) => (/@s\.whatsapp\.net$/.test(jid) ? '+' + jid.split('@')[0].split(':')[0] : '');
+const phoneOf = (jid) => (jid.endsWith('@s.whatsapp.net') ? '+' + jid.split('@')[0].split(':')[0] : '');
 /** The chat a message belongs to; a person seen under both a phone and a private (@lid) id is kept as one chat. */
 const chatId = (jid) => {
   const id = jidNormalizedUser(jid);
@@ -168,7 +168,7 @@ function addMessage(message, { live = false } = {}) {
   row.messages.push({
     id: key.id,
     fromMe: Boolean(key.fromMe),
-    sender: key.fromMe ? 'Me' : (store.contacts[author] || message.pushName || nameOf(author)),
+    sender: key.fromMe ? 'Me' : store.contacts[author] || message.pushName || nameOf(author),
     at,
     text: text.slice(0, 4000),
   });
@@ -209,8 +209,7 @@ function upsertChat(item, absolute) {
     else if (item.unreadCount === 0) row.unread = 0;
     else row.unread = Math.max(1, row.unread ?? 0);
   }
-  if (Array.isArray(item.messages))
-    for (const entry of item.messages) if (entry?.message) addMessage(entry.message);
+  if (Array.isArray(item.messages)) for (const entry of item.messages) if (entry?.message) addMessage(entry.message);
 }
 
 function upsertContact(item) {
@@ -353,20 +352,25 @@ function phoneJidFor(jid) {
   const alias = Object.entries(store.aliases).find(([from, to]) => to === jid && from.endsWith('@s.whatsapp.net'));
   if (alias) return alias[0];
   const name = store.contacts[jid];
-  const twins = name ? Object.keys(store.contacts).filter((id) => id.endsWith('@s.whatsapp.net') && store.contacts[id] === name) : [];
+  const twins = name
+    ? Object.keys(store.contacts).filter((id) => id.endsWith('@s.whatsapp.net') && store.contacts[id] === name)
+    : [];
   return twins.length === 1 ? twins[0] : jid;
 }
 
 /** People whose saved name or phone number contains the query (people seen in chats and groups count too). */
 function findPeople(query) {
-  const needle = String(query ?? '').trim().toLowerCase();
+  const needle = String(query ?? '')
+    .trim()
+    .toLowerCase();
   const digits = needle.replace(/\D/g, '');
   if (!needle) return [];
   const found = new Map();
   for (const [id, name] of Object.entries(store.contacts)) {
     if (isGroup(id)) continue;
     const phone = phoneOf(id);
-    const hit = name.toLowerCase().includes(needle) || (digits.length >= 4 && phone.replace(/\D/g, '').includes(digits));
+    const hit =
+      name.toLowerCase().includes(needle) || (digits.length >= 4 && phone.replace(/\D/g, '').includes(digits));
     if (!hit) continue;
     const jid = phoneJidFor(id);
     found.set(jid, { id: jid, name, phone: phoneOf(jid) });
@@ -391,7 +395,14 @@ async function resolvePeople(inputs) {
       const hits = await sock.onWhatsApp(jid).catch(() => null);
       if (hits && !hits.some((hit) => hit.exists)) [ok, problem] = [false, 'this number does not use WhatsApp'];
     }
-    people.push({ input, id: jid, name: store.contacts[jid] || store.contacts[id] || '', phone: phoneOf(jid), ok, problem });
+    people.push({
+      input,
+      id: jid,
+      name: store.contacts[jid] || store.contacts[id] || '',
+      phone: phoneOf(jid),
+      ok,
+      problem,
+    });
   }
   return people;
 }
@@ -407,7 +418,10 @@ async function createGroup(subject, inputs) {
   const people = await resolvePeople(inputs);
   const bad = people.filter((person) => !person.ok);
   if (bad.length) throw new Error(bad.map((person) => `${person.input}: ${person.problem}`).join('; '));
-  const meta = await sock.groupCreate(subject, people.map((person) => person.id));
+  const meta = await sock.groupCreate(
+    subject,
+    people.map((person) => person.id)
+  );
   let members = meta.participants ?? [];
   try {
     members = (await sock.groupMetadata(meta.id)).participants ?? members;
@@ -443,7 +457,9 @@ async function groupInfo(id) {
     subject: meta.subject,
     whoCanAdd: meta.memberAddMode ? 'all members' : 'admins only',
     members: (meta.participants ?? []).map((member) => {
-      const phone = member.phoneNumber ? jidNormalizedUser(member.phoneNumber) : phoneJidFor(jidNormalizedUser(member.id));
+      const phone = member.phoneNumber
+        ? jidNormalizedUser(member.phoneNumber)
+        : phoneJidFor(jidNormalizedUser(member.id));
       return {
         id: jidNormalizedUser(member.id),
         name: store.contacts[phone] || store.contacts[jidNormalizedUser(member.id)] || '',
@@ -480,7 +496,8 @@ async function changeGroup(id, action, inputs, subject = '') {
   if (!targets.length) throw new Error('No people were given.');
   const results = await sock.groupParticipantsUpdate(id, targets, action === 'make_admin' ? 'promote' : 'demote');
   const failed = results.filter((result) => result.status !== '200');
-  if (failed.length) throw new Error(`WhatsApp refused the change (${failed.map((result) => result.status).join(', ')}).`);
+  if (failed.length)
+    throw new Error(`WhatsApp refused the change (${failed.map((result) => result.status).join(', ')}).`);
   return groupInfo(id);
 }
 
@@ -523,7 +540,8 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     if ((url.searchParams.get('t') ?? req.headers['x-token']) !== TOKEN) return send(res, 403, { error: 'forbidden' });
-    if (req.method === 'GET' && url.pathname === '/login') return send(res, 200, loginPage(), 'text/html; charset=utf-8');
+    if (req.method === 'GET' && url.pathname === '/login')
+      return send(res, 200, loginPage(), 'text/html; charset=utf-8');
     if (req.method === 'GET' && url.pathname === '/qr.png') {
       if (!qr) return send(res, 404, { error: 'no code' });
       return send(res, 200, await QRCode.toBuffer(qr, { width: 300, margin: 1 }), 'image/png');
@@ -588,7 +606,8 @@ const server = http.createServer(async (req, res) => {
       log(`changed group ${id}: ${body.action}`);
       return send(res, 200, group);
     }
-    if (req.method === 'GET' && url.pathname === '/people') return send(res, 200, { people: findPeople(url.searchParams.get('q')) });
+    if (req.method === 'GET' && url.pathname === '/people')
+      return send(res, 200, { people: findPeople(url.searchParams.get('q')) });
     if (req.method === 'POST' && (url.pathname === '/people' || url.pathname === '/group')) {
       const body = await readBody(req);
       const inputs = Array.isArray(body.participants) ? body.participants.map(String).slice(0, 50) : [];
@@ -596,7 +615,8 @@ const server = http.createServer(async (req, res) => {
       if (!sock || status !== 'open') return send(res, 409, { error: 'WhatsApp is not connected right now.' });
       if (url.pathname === '/people') return send(res, 200, { people: await resolvePeople(inputs) });
       const subject = String(body.subject ?? '').trim();
-      if (!subject || subject.length > 100) return send(res, 400, { error: 'The group name must be 1-100 characters.' });
+      if (!subject || subject.length > 100)
+        return send(res, 400, { error: 'The group name must be 1-100 characters.' });
       const group = await createGroup(subject, inputs);
       log(`created group ${group.id} with ${group.added.length} of ${inputs.length} people`);
       return send(res, 200, group);

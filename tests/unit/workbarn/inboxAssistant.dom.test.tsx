@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import type { IMcpServer } from '@/common/config/storage';
@@ -22,6 +22,13 @@ const hooks = vi.hoisted(() => ({
   messages: vi.fn(async () => ({ items: [] as unknown[] })),
   message: vi.fn(async (): Promise<unknown> => null),
   inbox: vi.fn((): unknown => undefined),
+  /** What the fake send box sends through `beforeSend` (Auto), and what Auto answered. */
+  sendText: vi.fn(() => 'Please go on'),
+  sendFiles: vi.fn((): unknown[] => []),
+  sent: vi.fn(),
+  toast: vi.fn(),
+  ensure: vi.fn(async (): Promise<unknown> => ({ config_options: [] })),
+  setOption: vi.fn(async (): Promise<unknown> => ({ confirmation: 'observed', config_options: [] })),
   modelInfo: vi.fn((): unknown => ({
     current_model_id: 'opus-5',
     current_model_label: 'Opus 5',
@@ -29,13 +36,23 @@ const hooks = vi.hoisted(() => ({
   })),
 }));
 
+vi.mock('@arco-design/web-react', async () => {
+  const actual = await vi.importActual<Record<string, unknown>>('@arco-design/web-react');
+  // Toasts render through ReactDOM.render, which the test React does not offer.
+  return { ...actual, Message: { info: hooks.toast, error: hooks.toast, success: hooks.toast, warning: hooks.toast } };
+});
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }),
 }));
 vi.mock('@/common', () => ({
   ipcBridge: {
     assistants: { list: { invoke: hooks.listAssistants } },
-    conversation: { create: { invoke: hooks.create }, update: { invoke: hooks.update } },
+    conversation: {
+      create: { invoke: hooks.create },
+      update: { invoke: hooks.update },
+      ensureRuntime: { invoke: hooks.ensure },
+    },
+    acpConversation: { setConfigOption: { invoke: hooks.setOption } },
     database: {
       getUserConversations: { invoke: hooks.conversations },
       getConversationMessages: { invoke: hooks.messages },
@@ -56,10 +73,14 @@ vi.mock('@renderer/pages/conversation/platforms/acp/AcpChat', () => ({
     conversation_id,
     messageSlot,
     teamSendMessage,
+    beforeSend,
+    onDraftChange,
   }: {
     conversation_id: string;
     messageSlot?: React.ReactNode;
     teamSendMessage?: (payload: { input: string; files: unknown[] }) => Promise<void>;
+    beforeSend?: (payload: { input: string; files: unknown[] }) => Promise<boolean>;
+    onDraftChange?: (draft: string) => void;
   }) => (
     <div>
       <div data-testid='fake-chat' data-merged={messageSlot ? 'yes' : 'no'}>
@@ -69,10 +90,19 @@ vi.mock('@renderer/pages/conversation/platforms/acp/AcpChat', () => ({
       <button
         type='button'
         data-testid='fake-send'
-        onClick={() => void teamSendMessage?.({ input: 'Please go on', files: [] })}
+        onClick={() =>
+          void (teamSendMessage
+            ? teamSendMessage({ input: 'Please go on', files: [] })
+            : beforeSend?.({ input: hooks.sendText(), files: hooks.sendFiles() }).then(hooks.sent))
+        }
       >
-        {teamSendMessage ? 'handoff' : 'plain'}
+        {teamSendMessage ? 'handoff' : beforeSend ? 'auto' : 'plain'}
       </button>
+      {onDraftChange && (
+        <button type='button' data-testid='fake-type' onClick={() => onDraftChange(hooks.sendText())}>
+          type
+        </button>
+      )}
     </div>
   ),
 }));
@@ -146,6 +176,15 @@ import {
   threadPartIds,
 } from '@/renderer/components/agentThread/agentThread';
 import { buildEditedInput } from '@/renderer/hooks/editResend/editedTurns';
+import {
+  AUTO_DISPATCH_NOTE,
+  noteAsked,
+  noteAutoStop,
+  requestAutoDecision,
+  runAutoTurn,
+  trackAutoParts,
+} from '@/renderer/components/agentThread/autoAgent';
+import { partOf } from '@/renderer/components/agentThread/agentThread';
 
 const account = (id: string, provider: InboxAccount['provider'], email: string): InboxAccount => ({
   id,
@@ -575,7 +614,7 @@ describe('switching the main agent of any conversation', () => {
     assistant: { id: 'a-claude', name: 'Claude Code', backend: 'claude' },
     extra: {
       backend: 'claude',
-      workspace: 'D:\\Projects\\WorkbarnPlatform',
+      workspace: 'D:\\Workbarn\\WorkbarnPlatform',
       workbarn_improvement: 'fix',
       session_mode: 'bypassPermissions',
       agent_id: 'agent-claude',
@@ -628,7 +667,7 @@ describe('switching the main agent of any conversation', () => {
     // Full auto stays full auto, in the new agent's own words; the same connections go along.
     expect(payload.assistant.conversation_overrides).toMatchObject({ permission: 'full-access', mcp_ids: ['s1'] });
     expect(payload.extra).toMatchObject({
-      workspace: 'D:\\Projects\\WorkbarnPlatform',
+      workspace: 'D:\\Workbarn\\WorkbarnPlatform',
       workbarn_improvement: 'fix',
       workbarn_thread: 'root-1',
       workbarn_engine: 'codex',
@@ -883,5 +922,289 @@ describe('the same agent gets back a request whose reply was stopped or failed',
     expect(await requestsWithoutReply('conv-1')).toBeUndefined();
     hooks.messages.mockResolvedValue({ items: [] });
     expect(await requestsWithoutReply('conv-1')).toBeUndefined();
+  });
+});
+
+describe('Auto picks the agent of each message', () => {
+  const platform = vi.fn();
+  beforeEach(() => {
+    (window as unknown as { workbarnAPI: unknown }).workbarnAPI = { request: platform };
+    platform.mockReset();
+    hooks.sendText.mockReturnValue('Please go on');
+    hooks.sendFiles.mockReturnValue([]);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    delete (window as unknown as { workbarnAPI?: unknown }).workbarnAPI;
+  });
+  const claudeAgent = { ...claude, agent_id: 'agent-claude' };
+  const codexAgent = { ...codex, agent_id: 'agent-codex' };
+  const autoRoot = (extra: Record<string, unknown> = {}) => ({
+    id: 'root-1',
+    name: 'Plan the trip',
+    created_at: 1,
+    modified_at: 1,
+    assistant: { id: 'a-claude', name: 'Claude Code', backend: 'claude' },
+    extra: { backend: 'claude', current_model_id: 'opus', ...extra },
+  });
+  const decide = (decision: Record<string, unknown>) =>
+    platform.mockImplementation(async (action: string) =>
+      action === 'autoRoute' ? { reason: '', ruleHit: null, latencyMs: 5, ...decision } : undefined
+    );
+  const renderEmbedded = (root: ReturnType<typeof autoRoot>) => {
+    hooks.listAssistants.mockResolvedValue([claudeAgent, codexAgent]);
+    hooks.managed.mockReturnValue([{ id: 'agent-claude' }, { id: 'agent-codex' }]);
+    hooks.messages.mockResolvedValue({ items: [] });
+    hooks.getConversation.mockImplementation(async (id: string) =>
+      id === 'root-1' ? root : conversation(id, 'codex', { workbarn_thread: 'root-1' }, 2)
+    );
+    return render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <EmbeddedConversation id='root-1' testId='wb' newLabel='new' missingLabel='missing' onNew={() => undefined} />
+      </SWRConfig>
+    );
+  };
+  const pick = async (label: string) => {
+    fireEvent.click(screen.getByTestId('wb-agent-switch').querySelector('.arco-select-view') as Element);
+    fireEvent.click(await screen.findByText(label, { selector: '.arco-select-option *, .arco-select-option' }));
+  };
+
+  it('is the first entry of the switcher and is stored on the conversation when picked', async () => {
+    renderEmbedded(autoRoot());
+    await waitFor(() => expect(screen.getByTestId('fake-send').textContent).toBe('plain'));
+    await pick('conversation.auto.option');
+    await waitFor(() => expect(screen.getByTestId('fake-send').textContent).toBe('auto'));
+    expect(hooks.update).toHaveBeenCalledWith({
+      id: 'root-1',
+      updates: { extra: { workbarn_auto: true } },
+      merge_extra: true,
+    });
+  });
+
+  it('picking a concrete agent turns Auto off again', async () => {
+    renderEmbedded(autoRoot({ workbarn_auto: true }));
+    await waitFor(() => expect(screen.getByTestId('fake-send').textContent).toBe('auto'));
+    await pick('Codex CLI');
+    await waitFor(() => expect(screen.getByTestId('fake-send').textContent).toBe('handoff'));
+    expect(hooks.update).toHaveBeenCalledWith({
+      id: 'root-1',
+      updates: { extra: { workbarn_auto: false } },
+      merge_extra: true,
+    });
+  });
+
+  it('same brand: switches the running session’s model and effort, then the message is sent here', async () => {
+    decide({ backend: 'claude', model: 'sonnet', effort: 'low', reason: '简单问答' });
+    hooks.ensure.mockResolvedValue({
+      config_options: [
+        {
+          id: 'model',
+          category: 'model',
+          type: 'select',
+          current_value: 'opus',
+          options: [{ value: 'opus' }, { value: 'sonnet' }],
+        },
+        {
+          id: 'effort',
+          category: 'thought_level',
+          type: 'select',
+          current_value: 'high',
+          options: [{ value: 'low' }, { value: 'high' }],
+        },
+      ],
+    });
+    renderEmbedded(autoRoot({ workbarn_auto: true }));
+    await waitFor(() => expect(screen.getByTestId('fake-send').textContent).toBe('auto'));
+    fireEvent.click(screen.getByTestId('fake-send'));
+    await waitFor(() => expect(hooks.sent).toHaveBeenCalledWith(false));
+    expect(hooks.setOption.mock.calls.map(([call]) => call)).toEqual([
+      { conversation_id: 'root-1', option_id: 'model', value: 'sonnet' },
+      { conversation_id: 'root-1', option_id: 'effort', value: 'low' },
+    ]);
+    expect(hooks.create).not.toHaveBeenCalled();
+  });
+
+  it('same brand: the reason is stored on the part, so the Auto tag can show it', async () => {
+    decide({ backend: 'claude', model: 'sonnet', reason: '简单问答' });
+    renderEmbedded(autoRoot({ workbarn_auto: true }));
+    await waitFor(() => expect(screen.getByTestId('fake-send').textContent).toBe('auto'));
+    fireEvent.click(screen.getByTestId('fake-send'));
+    await waitFor(() =>
+      expect(hooks.update).toHaveBeenCalledWith({
+        id: 'root-1',
+        updates: { extra: { workbarn_auto_reason: '简单问答', workbarn_auto_rule: null } },
+        merge_extra: true,
+      })
+    );
+    expect(screen.getByTestId('wb-auto-tag').textContent).toBe('conversation.auto.label');
+  });
+
+  it('another brand: hands the message and its picture to that agent in a new part with the reason', async () => {
+    decide({ backend: 'codex', reason: 'Image attached', ruleHit: 'image' });
+    hooks.sendFiles.mockReturnValue([{ kind: 'upload', path: 'C:/tmp/cat.PNG' }]);
+    hooks.create.mockResolvedValue(conversation('part-2', 'codex', { workbarn_thread: 'root-1' }, 2));
+    renderEmbedded(autoRoot({ workbarn_auto: true }));
+    await waitFor(() => expect(screen.getByTestId('fake-send').textContent).toBe('auto'));
+    fireEvent.click(screen.getByTestId('fake-send'));
+    await waitFor(() => expect(hooks.sent).toHaveBeenCalledWith(true));
+    expect(platform).toHaveBeenCalledWith('autoRoute', expect.objectContaining({ rootId: 'root-1', hasImage: true }));
+    const payload = hooks.create.mock.calls[0][0];
+    expect(payload.assistant.id).toBe('a-codex');
+    expect(payload.extra).toMatchObject({ workbarn_auto_rule: 'image', workbarn_thread: 'root-1' });
+    expect(JSON.parse(sessionStorage.getItem('acp_initial_message_part-2') ?? '{}').files).toEqual([
+      { kind: 'upload', path: 'C:/tmp/cat.PNG' },
+    ]);
+  });
+
+  it('prepares the decision of a stable draft in the background without sending or noting anything', async () => {
+    platform.mockResolvedValue(true);
+    hooks.sendText.mockReturnValue('Plan a two-week trip through Japan with trains only');
+    renderEmbedded(autoRoot({ workbarn_auto: true, thought_level: 'high' }));
+    fireEvent.click(await screen.findByTestId('fake-type'));
+    fireEvent.click(screen.getByTestId('fake-type'));
+    await waitFor(
+      () =>
+        expect(platform).toHaveBeenCalledWith('autoRoute', {
+          rootId: 'root-1',
+          backend: 'claude',
+          model: 'opus',
+          effort: 'high',
+          text: 'Plan a two-week trip through Japan with trains only',
+          hasImage: false,
+          prepare: true,
+        }),
+      { timeout: 3000 }
+    );
+    expect(platform).toHaveBeenCalledTimes(1);
+    expect(hooks.sent).not.toHaveBeenCalled();
+    expect(hooks.create).not.toHaveBeenCalled();
+    expect(hooks.setOption).not.toHaveBeenCalled();
+    expect(hooks.update).not.toHaveBeenCalled();
+  });
+
+  it('offers no draft preparation when Auto is off', async () => {
+    renderEmbedded(autoRoot());
+    await waitFor(() => expect(screen.getByTestId('fake-send').textContent).toBe('plain'));
+    expect(screen.queryByTestId('fake-type')).toBeNull();
+  });
+
+  it('labels the answers of parts Auto chose in the timeline', async () => {
+    hooks.listAssistants.mockResolvedValue([claudeAgent, codexAgent]);
+    hooks.getConversation.mockImplementation(async (id: string) =>
+      id === 'root-1'
+        ? autoRoot({ workbarn_auto: true, workbarn_thread_parts: ['part-2'] })
+        : conversation('part-2', 'codex', { workbarn_thread: 'root-1', workbarn_auto_reason: '画图' }, 2)
+    );
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <EmbeddedConversation id='root-1' testId='wb' newLabel='new' missingLabel='missing' onNew={() => undefined} />
+      </SWRConfig>
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('fake-timeline').textContent).toBe('Claude Code > conversation.auto.partLabel')
+    );
+  });
+
+  it('sends the message here unchanged when the decision fails', async () => {
+    platform.mockRejectedValue(new Error('main process gone'));
+    const handOff = vi.fn();
+    const part = partOf(autoRoot() as never);
+    const handed = await runAutoTurn({
+      rootId: 'root-1',
+      part,
+      agents: [],
+      input: 'x'.repeat(300),
+      files: [],
+      handOff,
+    });
+    expect(handed).toBe(false);
+    expect(handOff).not.toHaveBeenCalled();
+    expect(hooks.setOption).not.toHaveBeenCalled();
+  });
+
+  it('gives up waiting for a main process that never answers', async () => {
+    platform.mockReturnValue(new Promise(() => undefined));
+    expect(await requestAutoDecision({ rootId: 'r', backend: 'claude', text: 'hi', hasImage: false }, 10)).toBeNull();
+  });
+
+  it('sends a big job with the hidden dispatcher note, here or to the other brand', async () => {
+    decide({ backend: 'claude', model: 'opus', effort: 'high', parallel: true, reason: '大任务' });
+    const handOff = vi.fn();
+    const here = await runAutoTurn({
+      rootId: 'root-1',
+      part: partOf(autoRoot() as never),
+      agents: [claudeAgent as never, codexAgent as never],
+      input: 'Build the three modules',
+      files: [],
+      handOff,
+    });
+    expect(here).toBe(buildEditedInput('Build the three modules', AUTO_DISPATCH_NOTE));
+    expect(handOff).not.toHaveBeenCalled();
+
+    decide({ backend: 'codex', parallel: true, reason: '大任务' });
+    const handed = await runAutoTurn({
+      rootId: 'root-1',
+      part: partOf(autoRoot() as never),
+      agents: [claudeAgent as never, codexAgent as never],
+      input: 'Draw five posters',
+      files: [],
+      handOff,
+    });
+    expect(handed).toBe(true);
+    expect(handOff.mock.calls[0][3]).toBe(buildEditedInput('Draw five posters', AUTO_DISPATCH_NOTE));
+  });
+
+  it('keeps the current agent when the chosen brand has no agent here', async () => {
+    decide({ backend: 'codex', ruleHit: 'quota', reason: 'usage' });
+    const handOff = vi.fn();
+    const handed = await runAutoTurn({
+      rootId: 'root-1',
+      part: partOf(autoRoot() as never),
+      agents: [claudeAgent as never],
+      input: 'Plan it',
+      files: [],
+      handOff,
+    });
+    expect(handed).toBe(false);
+    expect(handOff).not.toHaveBeenCalled();
+  });
+
+  it('reports a stop in any part of an Auto conversation, and nothing for other conversations', () => {
+    platform.mockResolvedValue(null);
+    trackAutoParts('root-s', ['root-s', 'part-s'], true);
+    noteAutoStop('part-s');
+    noteAutoStop('elsewhere');
+    expect(platform.mock.calls).toEqual([['autoSignal', { rootId: 'root-s', signal: 'stop' }]]);
+    trackAutoParts('root-s', ['root-s', 'part-s'], false);
+    noteAutoStop('part-s');
+    expect(platform).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts the same question asked again within 10 minutes as a re-ask', () => {
+    expect(noteAsked('root-r', 'How do I export the report?', 1000)).toBe(false);
+    expect(noteAsked('root-r', 'How do I export the report??', 2000)).toBe(true);
+    expect(noteAsked('root-r', 'How do I export the report?', 2000 + 11 * 60 * 1000)).toBe(false);
+    expect(noteAsked('root-r', 'Something entirely different now', 2000 + 12 * 60 * 1000)).toBe(false);
+  });
+
+  it('Messages page: Auto can be picked in its switcher and is stored on the conversation', async () => {
+    localStorage.setItem('workbarn.inbox.assistant', JSON.stringify({ thread: ['chat-1'], agent: 'a-claude' }));
+    hooks.listAssistants.mockResolvedValue([claude, codex]);
+    hooks.getConversation.mockImplementation(async () => conversation('chat-1', 'claude'));
+    renderAssistant();
+    await waitFor(() => expect(screen.getByTestId('fake-chat').textContent).toBe('chat-1'));
+    fireEvent.click(screen.getByTestId('inbox-ai-switch').querySelector('.arco-select-view') as Element);
+    fireEvent.click(
+      await screen.findByText('conversation.auto.option', { selector: '.arco-select-option *, .arco-select-option' })
+    );
+    await waitFor(() => expect(screen.getByTestId('fake-send').textContent).toBe('auto'));
+    expect(hooks.update).toHaveBeenCalledWith({
+      id: 'chat-1',
+      updates: { extra: { workbarn_auto: true } },
+      merge_extra: true,
+    });
+    expect(stored().agent).toBeNull();
   });
 });

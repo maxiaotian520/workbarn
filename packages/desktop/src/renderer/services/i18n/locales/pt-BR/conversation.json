@@ -110,6 +110,7 @@
     "presetAssistants": "Assistentes Predefinidos"
   },
   "noAgentsAvailable": "Nenhum agente disponível",
+  "noModelConfigured": "Nenhum modelo configurado. Por favor, configure nas configurações.",
   "createFailed": "Falha ao criar a conversa",
   "createError": {
     "pathVariants": {
@@ -453,6 +454,7 @@
     "count_other": "{{count}} turnos"
   },
   "chat": {
+    "noModelSelected": "Nenhum modelo selecionado para a sessão atual, impossível enviar mensagem",
     "sendMessageTo": "Enviar mensagem para {{model}}",
     "processing": "Processando...",
     "quotaExceededTitle": "Cota do modelo alcançada",
@@ -840,5 +842,67 @@
     "forSeconds": "há {{n}} s",
     "forMinutes": "há {{n}} min",
     "forHours": "há {{n}} h"
+  },
+  "auto": {
+    "option": "Auto",
+    "label": "Auto",
+    "tooltip": "Auto: o Workbarn escolhe o agente, o modelo e o esforço de cada mensagem",
+    "handingOff": "Auto: passando esta mensagem para {{name}}…",
+    "reasonTitle": "Por que o Auto escolheu isto",
+    "partReason": "{{name}}: {{reason}}",
+    "partLabel": "{{name}} · Auto",
+    "noReason": "Nada escolhido ainda: o Auto decide quando você enviar a próxima mensagem",
+    "rule": {
+      "image": "Imagem ou pedido de desenho → Codex (tem modelo de imagem)",
+      "quota": "O agente atual está perto do limite de uso → o outro agente",
+      "progress": "Pergunta sobre o andamento → modelo padrão, esforço baixo",
+      "brain": "Escolhido pelo Auto"
+    }
+  },
+  "autoTasks": {
+    "inProgress": "Tarefas em andamento: {{count}}",
+    "finished": "Todas as {{count}} tarefas terminaram",
+    "doneCount": "{{done}}/{{total}} concluídas",
+    "expand": "Mostrar tarefas",
+    "collapse": "Ocultar tarefas",
+    "state": {
+      "queued": "Na fila",
+      "running": "Em execução",
+      "done": "Concluída",
+      "failed": "Falhou",
+      "cancelled": "Cancelada",
+      "waitingUser": "Aguardando sua confirmação",
+      "merged": "Mesclada",
+      "declined": "Não mesclado"
+    },
+    "wait": {
+      "dependency": "aguardando outra tarefa",
+      "memory": "aguardando memória livre",
+      "quota": "aguardando cota de uso",
+      "capacity": "aguardando um trabalhador livre"
+    },
+    "noAnswer": "Ainda sem resposta.",
+    "error": "Erro: {{message}}",
+    "waitingDecision": "Aguardando sua decisão: {{count}}",
+    "mergeFailed": "Não mesclado: {{message}}",
+    "decision": {
+      "needsUser": "“{{title}}” altera algo que só é mesclado com a sua autorização.",
+      "reviewChanges": "A revisão cruzada da outra IA pediu mudanças em “{{title}}”.",
+      "reasons": "Motivo: {{reasons}}",
+      "allow": "Permitir mesclagem",
+      "decline": "Não mesclar",
+      "failed": "Não foi possível aplicar sua decisão: {{message}}"
+    },
+    "reason": {
+      "businessData": "dados de negócio",
+      "erp": "ERP",
+      "databaseMigration": "migração de banco de dados",
+      "folderDeleted": "pasta excluída",
+      "security": "segurança",
+      "permissions": "permissões",
+      "concurrency": "concorrência",
+      "largeChange": "mudança grande",
+      "untested": "sem testes ou verificações"
+    }
   }
 }

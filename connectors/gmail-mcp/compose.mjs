@@ -7,8 +7,13 @@ const MAX_BODY_FILE = 2 * 1024 * 1024;
 const BODY_FILE_TYPES = new Set(['.txt', '.md', '.html', '.htm']);
 const ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
-export const encodeHeader = (value) => (/^[\x20-\x7e]*$/.test(value) ? value : `=?UTF-8?B?${Buffer.from(value).toString('base64')}?=`);
-const base64Lines = (value) => Buffer.from(value).toString('base64').match(/.{1,76}/g)?.join('\r\n') ?? '';
+export const encodeHeader = (value) =>
+  /^[\x20-\x7e]*$/.test(value) ? value : `=?UTF-8?B?${Buffer.from(value).toString('base64')}?=`;
+const base64Lines = (value) =>
+  Buffer.from(value)
+    .toString('base64')
+    .match(/.{1,76}/g)
+    ?.join('\r\n') ?? '';
 
 /** Readable plain text for an HTML body: one line per block or table row, cells separated by tabs. */
 export function htmlToText(html) {
@@ -45,10 +50,24 @@ export function readBodyFile(file) {
  * one derived from the HTML) so every mail program can show it.
  */
 export function buildMessage({ to, cc, subject = '', text = '', html = '', replyHeaders = [] }) {
-  for (const [name, value] of [['to', to], ['cc', cc ?? '']])
+  for (const [name, value] of [
+    ['to', to],
+    ['cc', cc ?? ''],
+  ])
     if (/[\r\n]/.test(value)) throw new Error(`"${name}" must be a single line of addresses.`);
-  const lines = [`To: ${to}`, ...(cc ? [`Cc: ${cc}`] : []), `Subject: ${encodeHeader(subject)}`, ...replyHeaders, 'MIME-Version: 1.0'];
-  const part = (type, content) => [`Content-Type: ${type}; charset=UTF-8`, 'Content-Transfer-Encoding: base64', '', base64Lines(content)];
+  const lines = [
+    `To: ${to}`,
+    ...(cc ? [`Cc: ${cc}`] : []),
+    `Subject: ${encodeHeader(subject)}`,
+    ...replyHeaders,
+    'MIME-Version: 1.0',
+  ];
+  const part = (type, content) => [
+    `Content-Type: ${type}; charset=UTF-8`,
+    'Content-Transfer-Encoding: base64',
+    '',
+    base64Lines(content),
+  ];
   if (!html) return [...lines, ...part('text/plain', text)].join('\r\n');
   const boundary = `workbarn-${crypto.randomBytes(12).toString('hex')}`;
   return [

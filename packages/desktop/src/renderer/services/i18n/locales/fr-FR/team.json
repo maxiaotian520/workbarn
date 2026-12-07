@@ -43,6 +43,7 @@
     "subAgentsPlaceholder": "Sélectionner les sous-agents",
     "confirm": "Créer l'équipe",
     "noSupportedAgents": "Aucun agent compatible installé",
+    "supportedAgentsHint": "Supporte actuellement Claude et Codex. D'autres agents bientôt disponibles.",
     "leaderDesc": "Comprend vos objectifs et coordonne les agents pour accomplir les tâches",
     "searchPlaceholder": "Assistants de recherche...",
     "noSearchResults": "Aucun résultat trouvé",
@@ -193,5 +194,11 @@
       "idle_notification": "Notif. d’inactivité",
       "shutdown_request": "Demande d’arrêt"
     }
+  },
+  "mute": {
+    "mute": "Couper le son",
+    "unmute": "Réactiver",
+    "mutedHint": "En sourdine : ne participe pas jusqu’à sa réactivation",
+    "quotaHint": "Quota épuisé, mis en sourdine automatiquement. Réactivez-le quand le quota est renouvelé"
   }
 }

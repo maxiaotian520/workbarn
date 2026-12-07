@@ -1,11 +1,119 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const require = createRequire(path.join(root, 'package.json'));
+// Usage: node validate-memory-tools.mjs [release] [--tools-only] [--source]
+//   --tools-only  only the tool-list check below (no Workbarn window);
+//   --source      check the memory worker built from this checkout instead of the release's copy.
+const flags = new Set(process.argv.slice(2).filter((arg) => arg.startsWith('--')));
+const positional = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
+const release = path.resolve(positional[0] || path.join(root, 'releases/memory-0.3.0'));
+
+/** Sends initialize + tools/list to a memory MCP worker and returns the tool list. */
+function listTools(node, worker, scratch, caller) {
+  return new Promise((resolve, reject) => {
+    const args = [worker, '--mcp', '--root', scratch, '--data', scratch, '--scope', 'mail', '--engine', 'codex'];
+    const child = spawn(node, [...args, ...(caller ? ['--caller', caller] : []), '--state', scratch], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', WORKBARN_E2E_TEST: '1' },
+      windowsHide: true,
+    });
+    let buffer = '';
+    let errors = '';
+    let tools = null;
+    const timer = setTimeout(() => child.kill(), 60000);
+    child.stderr.on('data', (chunk) => (errors += chunk));
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk;
+      const NL = String.fromCharCode(10);
+      for (const line of buffer.split(NL).slice(0, -1)) {
+        const message = JSON.parse(line);
+        if (message.id !== 2) continue;
+        tools = message.result.tools;
+        // End of input: the worker closes its memory database and exits by itself.
+        child.stdin.end();
+      }
+      buffer = buffer.slice(buffer.lastIndexOf(NL) + 1);
+    });
+    child.on('error', reject);
+    child.on('close', () => {
+      clearTimeout(timer);
+      if (tools) resolve(tools);
+      else reject(new Error('The memory worker did not answer tools/list: ' + errors.slice(-1000)));
+    });
+    const send = (message) => child.stdin.write(JSON.stringify(message) + String.fromCharCode(10));
+    send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+    send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+  });
+}
+
+/** Auto agent phase 2: the dispatcher tools are listed (with their schema) only for a server that knows its caller. */
+async function checkAutoTools() {
+  const scratch = fs.mkdtempSync(path.join(root, 'reports', 'memory-tools-list-'));
+  const result = { passed: false, worker: '', errors: [] };
+  try {
+    let worker = path.join(release, 'resources', 'workbarn', 'knowledge-worker.cjs');
+    if (flags.has('--source')) {
+      worker = path.join(scratch, 'knowledge-worker.cjs');
+      const build = spawnSync(
+        'bun',
+        [
+          'x',
+          'esbuild',
+          'packages/desktop/src/process/services/workbarn/memory/worker.ts',
+          '--bundle',
+          '--platform=node',
+          '--format=cjs',
+          '--target=node22',
+          '--external:better-sqlite3',
+          '--outfile=' + worker,
+          '--tsconfig=tsconfig.json',
+          '--log-level=warning',
+        ],
+        { cwd: root, encoding: 'utf8', shell: process.platform === 'win32' }
+      );
+      if (build.status !== 0) throw Error('Building the memory worker failed: ' + build.stderr);
+    }
+    result.worker = worker;
+    const node = fs.existsSync(path.join(root, 'runtime', 'node.exe'))
+      ? path.join(root, 'runtime', 'node.exe')
+      : process.execPath;
+    const withCaller = await listTools(node, worker, scratch, 'conv-validate');
+    const names = withCaller.map((tool) => tool.name);
+    const expected = ['auto_dispatch', 'auto_status', 'auto_wait', 'auto_result', 'auto_merge', 'auto_cancel'];
+    const missing = expected.filter((name) => !names.includes(name));
+    if (missing.length) throw Error('Missing dispatcher tools: ' + missing.join(', '));
+    const dispatch = withCaller.find((tool) => tool.name === 'auto_dispatch').inputSchema;
+    for (const field of ['title', 'brand', 'model', 'prompt', 'kind'])
+      if (!dispatch.required.includes(field)) throw Error('auto_dispatch does not require ' + field);
+    if (String(dispatch.properties.brand.enum) !== 'claude,codex') throw Error('auto_dispatch brand enum is wrong');
+    if (!names.includes('memory_search') || !names.includes('plan_update')) throw Error('Memory tools are missing');
+    const withoutCaller = (await listTools(node, worker, scratch, '')).map((tool) => tool.name);
+    if (withoutCaller.some((name) => name.startsWith('auto_')))
+      throw Error('A server without --caller must not list the dispatcher tools');
+    result.tools = names.length;
+    result.passed = true;
+  } catch (error) {
+    result.errors.push(error.stack || error.message);
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+  return result;
+}
+
+const toolList = await checkAutoTools();
+console.log(JSON.stringify({ toolList }));
+if (flags.has('--tools-only')) process.exit(toolList.passed ? 0 : 1);
+if (!toolList.passed) {
+  fs.writeFileSync(
+    path.join(root, 'reports/memory-tools-validation.json'),
+    JSON.stringify({ passed: false, toolList }, null, 2)
+  );
+  process.exit(1);
+}
 const { _electron } = require('playwright');
-const release = path.resolve(process.argv[2] || path.join(root, 'releases/memory-0.3.0'));
 const profile = path.join(root, 'reports/memory-tools-profile-' + Date.now());
 fs.mkdirSync(profile, { recursive: true });
 const env = {

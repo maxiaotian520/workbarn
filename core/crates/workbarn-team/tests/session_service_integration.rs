@@ -813,6 +813,18 @@ impl TeamConversationProvisioningPort for FakeConversationPorts {
         self.repo.delete(_user_id, conversation_id).await?;
         Ok(())
     }
+
+    async fn release_team_conversation(
+        &self,
+        _user_id: &str,
+        conversation_id: &str,
+        team_id: &str,
+        slot_id: &str,
+    ) -> Result<(), workbarn_team::TeamError> {
+        self.repo
+            .patch_extra(conversation_id, workbarn_team::released_member_extra(team_id, slot_id))?;
+        Ok(())
+    }
 }
 
 #[async_trait::async_trait]
@@ -5349,10 +5361,12 @@ async fn remove_during_attach_cancels_work_and_rejects_late_ready() {
     removal.await.unwrap().unwrap();
 
     assert!(task_manager.get_task(&added.conversation_id).is_none());
+    // Workbarn keeps a removed member's conversation (unbound from the team) for the team's record.
     assert!(
-        conv_repo.get("user1", &added.conversation_id).await.unwrap().is_none(),
-        "removed attaching member conversation must be deleted"
+        conv_repo.get("user1", &added.conversation_id).await.unwrap().is_some(),
+        "removed attaching member conversation must be kept"
     );
+    assert_eq!(conv_repo.get_extra(&added.conversation_id).unwrap()["teamId"], "");
     assert!(
         svc.get_team("user1", &created.id)
             .await
@@ -5815,6 +5829,44 @@ async fn ar1_remove_agent_from_team() {
 }
 
 #[tokio::test]
+async fn removed_member_conversation_is_kept_and_unbound_from_the_team() {
+    let (svc, _team_repo, _task_manager, conv_repo) = setup_with_factory_metadata_team_repo_and_conversation_repo(
+        success_factory(),
+        Arc::new(StubAgentMetadataRepo::empty()),
+    );
+    let created = svc
+        .create_team(
+            "user1",
+            CreateTeamRequest {
+                name: "Keep removed history".into(),
+                agents: two_agent_input(),
+                workspace: None,
+            },
+        )
+        .await
+        .unwrap();
+    let worker = created.assistants[1].clone();
+
+    svc.remove_agent("user1", &created.id, &worker.slot_id).await.unwrap();
+
+    assert!(
+        conv_repo.get("user1", &worker.conversation_id).await.unwrap().is_some(),
+        "a removed member's conversation must be kept"
+    );
+    let extra = conv_repo.get_extra(&worker.conversation_id).unwrap();
+    assert_eq!(extra["teamId"], "");
+    assert_eq!(extra["slot_id"], "");
+    assert_eq!(extra["workbarn_former_team_id"], created.id.as_str());
+    assert_eq!(extra["workbarn_former_slot_id"], worker.slot_id.as_str());
+    assert!(
+        workbarn_api_types::TeamSessionBinding::from_extra_value(&extra)
+            .unwrap()
+            .is_none(),
+        "the kept conversation is no longer bound to the team"
+    );
+}
+
+#[tokio::test]
 async fn membership_persist_failure_does_not_delete_the_conversation() {
     let (svc, team_repo, task_manager, conv_repo) = setup_with_factory_metadata_team_repo_and_conversation_repo(
         success_factory(),
@@ -5889,7 +5941,9 @@ async fn remove_tolerates_current_session_already_missing_the_slot() {
         .await
         .expect("post-persistence runtime cleanup must be idempotent");
 
-    assert!(conv_repo.get("user1", &worker.conversation_id).await.unwrap().is_none());
+    // Kept, but no longer bound to the team (Workbarn keeps removed members' history).
+    assert!(conv_repo.get("user1", &worker.conversation_id).await.unwrap().is_some());
+    assert_eq!(conv_repo.get_extra(&worker.conversation_id).unwrap()["teamId"], "");
     assert!(
         svc.get_team("user1", &created.id)
             .await

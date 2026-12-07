@@ -110,6 +110,7 @@
     "presetAssistants": "Voreingestellte Assistenten"
   },
   "noAgentsAvailable": "Keine Agenten verfügbar",
+  "noModelConfigured": "Kein Modell konfiguriert. Bitte in den Einstellungen konfigurieren.",
   "createFailed": "Gespräch konnte nicht erstellt werden",
   "createError": {
     "pathVariants": {
@@ -447,6 +448,7 @@
     "count_other": "{{count}} Runden"
   },
   "chat": {
+    "noModelSelected": "Kein Modell für die aktuelle Sitzung ausgewählt, Nachricht kann nicht gesendet werden",
     "sendMessageTo": "Nachricht an {{model}} senden",
     "processing": "Wird verarbeitet...",
     "quotaExceededTitle": "Modellkontingent erreicht",
@@ -835,5 +837,67 @@
     "forSeconds": "seit {{n}} s",
     "forMinutes": "seit {{n}} Min.",
     "forHours": "seit {{n}} Std."
+  },
+  "auto": {
+    "option": "Auto",
+    "label": "Auto",
+    "tooltip": "Auto: Workbarn wählt für jede Nachricht Agent, Modell und Denkaufwand",
+    "handingOff": "Auto: Diese Nachricht geht an {{name}}…",
+    "reasonTitle": "Warum Auto das gewählt hat",
+    "partReason": "{{name}}: {{reason}}",
+    "partLabel": "{{name}} · Auto",
+    "noReason": "Noch nichts gewählt: Auto entscheidet, wenn du die nächste Nachricht sendest",
+    "rule": {
+      "image": "Bild oder Zeichenwunsch → Codex (hat ein Bildmodell)",
+      "quota": "Der aktuelle Agent ist nahe an seinem Nutzungslimit → der andere Agent",
+      "progress": "Frage nach dem Stand → Standardmodell, geringer Aufwand",
+      "brain": "Von Auto gewählt"
+    }
+  },
+  "autoTasks": {
+    "inProgress": "Aufgaben in Arbeit: {{count}}",
+    "finished": "Alle {{count}} Aufgaben beendet",
+    "doneCount": "{{done}}/{{total}} beendet",
+    "expand": "Aufgaben anzeigen",
+    "collapse": "Aufgaben ausblenden",
+    "state": {
+      "queued": "Wartet",
+      "running": "Läuft",
+      "done": "Fertig",
+      "failed": "Fehlgeschlagen",
+      "cancelled": "Abgebrochen",
+      "waitingUser": "Braucht deine Bestätigung",
+      "merged": "Zusammengeführt",
+      "declined": "Nicht zusammengeführt"
+    },
+    "wait": {
+      "dependency": "wartet auf eine andere Aufgabe",
+      "memory": "wartet auf freien Arbeitsspeicher",
+      "quota": "wartet auf Nutzungskontingent",
+      "capacity": "wartet auf einen freien Worker"
+    },
+    "noAnswer": "Noch keine Antwort.",
+    "error": "Fehler: {{message}}",
+    "waitingDecision": "Warten auf deine Entscheidung: {{count}}",
+    "mergeFailed": "Nicht zusammengeführt: {{message}}",
+    "decision": {
+      "needsUser": "„{{title}}“ ändert etwas, das nur mit deiner Zustimmung zusammengeführt wird.",
+      "reviewChanges": "Die Gegenprüfung durch die andere KI hat Änderungen an „{{title}}“ verlangt.",
+      "reasons": "Grund: {{reasons}}",
+      "allow": "Zusammenführen erlauben",
+      "decline": "Nicht zusammenführen",
+      "failed": "Deine Entscheidung konnte nicht umgesetzt werden: {{message}}"
+    },
+    "reason": {
+      "businessData": "Geschäftsdaten",
+      "erp": "ERP",
+      "databaseMigration": "Datenbankmigration",
+      "folderDeleted": "gelöschter Ordner",
+      "security": "Sicherheit",
+      "permissions": "Berechtigungen",
+      "concurrency": "Nebenläufigkeit",
+      "largeChange": "große Änderung",
+      "untested": "keine Tests oder Prüfungen"
+    }
   }
 }

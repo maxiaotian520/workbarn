@@ -11,6 +11,9 @@ import type { InboxAccount, InboxMessage } from '@/common/platformTypes';
 import { assistantRuntimeKey, type Assistant } from '@/common/types/agent/assistantTypes';
 import AcpModelSelector from '@/renderer/components/agent/AcpModelSelector';
 import SharedAgentSwitch from '@/renderer/components/agentThread/AgentSwitch';
+import AutoReasonTag from '@/renderer/components/agentThread/AutoReasonTag';
+import { AUTO_AGENT_ID } from '@/renderer/components/agentThread/autoAgent';
+import useThreadAuto from '@/renderer/components/agentThread/useThreadAuto';
 import NextAgentSettings, { type HandOffSettings } from '@/renderer/components/agentThread/NextAgentSettings';
 import ThreadTimeline from '@/renderer/components/agentThread/ThreadTimeline';
 import useHandOffSettings from '@/renderer/components/agentThread/useHandOffSettings';
@@ -276,6 +279,9 @@ function ThreadSurface({
   history,
   nextSettings,
   onNextSettings,
+  auto,
+  autoSend,
+  prepareAuto,
 }: {
   parts: Part[];
   agents: Assistant[];
@@ -289,18 +295,26 @@ function ThreadSurface({
   /** Model and effort picked for the next agent (undefined: its defaults). */
   nextSettings: HandOffSettings | undefined;
   onNextSettings: (settings: HandOffSettings) => void;
+  /** Auto picks the agent of every message (see `useThreadAuto`). */
+  auto: boolean;
+  autoSend: (payload: { input: string; files: ChatFileRef[] }) => Promise<boolean | string>;
+  /** The send box draft changed: Auto prepares its decision in the background. */
+  prepareAuto?: (draft: string) => void;
 }): React.ReactElement {
   const { t } = useTranslation();
   const last = parts[parts.length - 1];
   useActiveLease({ type: 'conversation', id: last.id });
   const extra = last.conversation.extra as { current_model_id?: string; workspace?: string };
   const lastOwner = ownerOf(agents, last);
-  const next = chosen && chosen.id !== lastOwner?.id ? chosen : undefined;
+  const next = !auto && chosen && chosen.id !== lastOwner?.id ? chosen : undefined;
   return (
     <div className={styles.aiChat} data-testid='inbox-ai-chat'>
       <div className={styles.aiChatHeader}>
         {agents.length > 0 ? (
-          <AgentSwitch agents={agents} value={(chosen ?? lastOwner)?.id} onChange={onChoose} />
+          <>
+            <AgentSwitch agents={agents} value={auto ? AUTO_AGENT_ID : (chosen ?? lastOwner)?.id} onChange={onChoose} />
+            <AutoReasonTag parts={parts} active={auto} testId='inbox-ai-auto-tag' />
+          </>
         ) : (
           <span className={styles.agentName} data-testid='inbox-ai-name'>
             {last.name}
@@ -336,6 +350,8 @@ function ThreadSurface({
           backend={last.backend}
           messageSlot={parts.length > 1 ? <ThreadTimeline parts={parts} /> : undefined}
           teamSendMessage={next ? ({ input }) => onHandOff(next, input) : undefined}
+          beforeSend={auto ? autoSend : undefined}
+          onDraftChange={auto ? prepareAuto : undefined}
         />
       </div>
     </div>
@@ -375,6 +391,13 @@ export default function InboxAssistant({
     });
   const choose = (assistantId: string): void => {
     setNextSettings(undefined);
+    if (assistantId === AUTO_AGENT_ID) {
+      if (!thread.auto) thread.setAuto(true);
+      update((previous) => ({ ...previous, agent: null }));
+      return;
+    }
+    // A concrete agent turns Auto off.
+    if (thread.auto) thread.setAuto(false);
     update((previous) => ({ ...previous, agent: assistantId }));
   };
   /** Starts over; the conversation stays in the history. */
@@ -396,18 +419,19 @@ export default function InboxAssistant({
     };
   }, [show?.root, show?.at]);
 
-  const { data: parts, isLoading } = useSWR(
-    state.thread.length ? ['inbox.thread', ...state.thread] : null,
-    async () => {
-      const found = await Promise.all(state.thread.map((id) => getConversationOrNull(id)));
-      // Deleted elsewhere: what is left still reads in order; without its first part it starts over.
-      if (!found[0]) {
-        startOver();
-        return [];
-      }
-      return found.filter((row): row is TChatConversation => Boolean(row)).map(partOf);
+  const {
+    data: parts,
+    isLoading,
+    mutate: reloadParts,
+  } = useSWR(state.thread.length ? ['inbox.thread', ...state.thread] : null, async () => {
+    const found = await Promise.all(state.thread.map((id) => getConversationOrNull(id)));
+    // Deleted elsewhere: what is left still reads in order; without its first part it starts over.
+    if (!found[0]) {
+      startOver();
+      return [];
     }
-  );
+    return found.filter((row): row is TChatConversation => Boolean(row)).map(partOf);
+  });
   const chosen = agents.find((row) => row.id === state.agent);
 
   /** A new backend conversation for `assistant` with the mailbox connections, opened with `input`. */
@@ -421,6 +445,8 @@ export default function InboxAssistant({
       root?: string;
       mode?: string;
       files?: ChatFileRef[];
+      /** Extra keys for the new part (e.g. why Auto chose it). */
+      extra?: Record<string, unknown>;
     }
   ): Promise<string> => {
     const { userServers, builtinServers = [] } = await ensureBackendMcpCatalog();
@@ -448,6 +474,7 @@ export default function InboxAssistant({
         workbarn_engine: assistantRuntimeKey(assistant),
         selected_mcp_server_ids: ids,
         selected_session_mcp_servers: [...servers, ...browser].map(toSessionMcpServer),
+        ...options.extra,
       },
     });
     saveFirstMessage(created.id, input, options.files);
@@ -473,10 +500,14 @@ export default function InboxAssistant({
   };
 
   /** The chosen agent takes over: it gets the conversation so far (hidden in the chat) with the user's message. */
-  const handOff = async (assistant: Assistant, input: string): Promise<void> => {
+  const handOff = async (
+    assistant: Assistant,
+    input: string,
+    auto?: { files: ChatFileRef[]; settings: HandOffSettings; extra: Record<string, unknown> }
+  ): Promise<void> => {
     if (!parts?.length) return;
     const pages = await threadPages(parts);
-    const { model, thoughtLevel } = nextSettings ?? (await handOffSettings(assistant));
+    const { model, thoughtLevel } = auto?.settings ?? nextSettings ?? (await handOffSettings(assistant));
     const id = await createPart(
       assistant,
       buildEditedInput(input, `${inboxContext(accounts, messages)}\n\n${threadTranscript(pages)}`),
@@ -485,11 +516,21 @@ export default function InboxAssistant({
         model,
         thoughtLevel,
         root: parts[0].id,
+        files: auto?.files,
+        extra: auto?.extra,
       }
     );
     setNextSettings(undefined);
     update((previous) => ({ thread: [...previous.thread, id], agent: assistant.id }));
   };
+  // Auto (picked in the switcher): before each message, the agent, model and effort that suit it.
+  const thread = useThreadAuto({
+    root: parts?.[0]?.conversation,
+    parts: parts?.length ? parts : undefined,
+    agents,
+    handOff: (target, { input, files, settings, extra }) => handOff(target, input, { files, settings, extra }),
+    onNoted: () => void reloadParts(),
+  });
 
   const history = <ChatHistory currentId={state.thread[0] ?? null} onOpen={reopen} />;
 
@@ -508,6 +549,9 @@ export default function InboxAssistant({
           history={history}
           nextSettings={nextSettings}
           onNextSettings={setNextSettings}
+          auto={thread.auto}
+          autoSend={thread.autoSend}
+          prepareAuto={thread.prepareAuto}
         />
       </ConversationOpenContext.Provider>
     );

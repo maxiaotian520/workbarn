@@ -41,6 +41,9 @@ import NextAgentSettings from '@/renderer/components/agentThread/NextAgentSettin
 import ThreadTimeline from '@/renderer/components/agentThread/ThreadTimeline';
 import { ThreadRerunContext } from '@/renderer/components/agentThread/ThreadRerunContext';
 import type { AgentThread } from '@/renderer/components/agentThread/useAgentThread';
+import AutoTaskCard from '../PlanBar/AutoTaskCard';
+import AutoReasonTag from '@/renderer/components/agentThread/AutoReasonTag';
+import { AUTO_AGENT_ID } from '@/renderer/components/agentThread/autoAgent';
 // import SkillRuleGenerator from './components/SkillRuleGenerator'; // Temporarily hidden
 
 const _AssociatedConversation: React.FC<{ conversation_id: string }> = ({ conversation_id }) => {
@@ -322,12 +325,13 @@ const ChatConversation: React.FC<{
         <div className='shrink-0'>
           <AgentSwitch
             agents={thread.agents}
-            value={(thread.next ?? thread.current)?.id}
+            value={thread.auto ? AUTO_AGENT_ID : (thread.next ?? thread.current)?.id}
             onChange={thread.choose}
             tooltip={t('conversation.agentSwitch.tooltip')}
           />
         </div>
       )}
+      {canSwitchAgent && thread && <AutoReasonTag parts={parts} active={thread.auto} />}
       {modelSelector && <div className='shrink-0'>{modelSelector}</div>}
       {/* Desktop: add members to this conversation (two or more continue it as a team). */}
       {conversation &&
@@ -372,6 +376,8 @@ const ChatConversation: React.FC<{
       }
       conversation_id={conversation?.id}
     >
+      {/* Auto agent phase 2: the background worker tasks this conversation dispatched. */}
+      <AutoTaskCard rootId={root?.id ?? conversation?.id} />
       <ThreadRerunContext.Provider value={thread?.parts ? thread.rerunFrom : undefined}>
         {conversationNode}
       </ThreadRerunContext.Provider>

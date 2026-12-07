@@ -110,6 +110,7 @@
     "presetAssistants": "Asistentes preconfigurados"
   },
   "noAgentsAvailable": "Sin agentes disponibles",
+  "noModelConfigured": "Sin modelo configurado. Por favor configura uno en ajustes.",
   "createFailed": "Error al crear la conversación",
   "createError": {
     "pathVariants": {
@@ -447,6 +448,7 @@
     "count_other": "{{count}} turnos"
   },
   "chat": {
+    "noModelSelected": "No hay modelo seleccionado para la sesión actual, no se puede enviar el mensaje",
     "sendMessageTo": "Enviar mensaje a {{model}}",
     "processing": "Procesando...",
     "quotaExceededTitle": "Cuota del modelo alcanzada",
@@ -835,5 +837,67 @@
     "forSeconds": "desde hace {{n}} s",
     "forMinutes": "desde hace {{n}} min",
     "forHours": "desde hace {{n}} h"
+  },
+  "auto": {
+    "option": "Auto",
+    "label": "Auto",
+    "tooltip": "Auto: Workbarn elige el agente, el modelo y el esfuerzo de cada mensaje",
+    "handingOff": "Auto: pasando este mensaje a {{name}}…",
+    "reasonTitle": "Por qué Auto eligió esto",
+    "partReason": "{{name}}: {{reason}}",
+    "partLabel": "{{name}} · Auto",
+    "noReason": "Aún no hay elección: Auto decide cuando envíes el siguiente mensaje",
+    "rule": {
+      "image": "Imagen o petición de dibujo → Codex (tiene modelo de imagen)",
+      "quota": "El agente actual está cerca de su límite de uso → el otro agente",
+      "progress": "Pregunta de progreso → modelo estándar, esfuerzo bajo",
+      "brain": "Elegido por Auto"
+    }
+  },
+  "autoTasks": {
+    "inProgress": "Tareas en curso: {{count}}",
+    "finished": "Las {{count}} tareas han terminado",
+    "doneCount": "{{done}}/{{total}} terminadas",
+    "expand": "Mostrar tareas",
+    "collapse": "Ocultar tareas",
+    "state": {
+      "queued": "En cola",
+      "running": "En curso",
+      "done": "Hecha",
+      "failed": "Fallida",
+      "cancelled": "Cancelada",
+      "waitingUser": "Necesita tu confirmación",
+      "merged": "Fusionada",
+      "declined": "No fusionado"
+    },
+    "wait": {
+      "dependency": "esperando otra tarea",
+      "memory": "esperando memoria libre",
+      "quota": "esperando cuota de uso",
+      "capacity": "esperando un trabajador libre"
+    },
+    "noAnswer": "Aún no hay respuesta.",
+    "error": "Error: {{message}}",
+    "waitingDecision": "Esperando tu decisión: {{count}}",
+    "mergeFailed": "No fusionado: {{message}}",
+    "decision": {
+      "needsUser": "«{{title}}» cambia algo que solo se fusiona con tu aprobación.",
+      "reviewChanges": "La revisión cruzada de la otra IA pidió cambios en «{{title}}».",
+      "reasons": "Motivo: {{reasons}}",
+      "allow": "Permitir fusión",
+      "decline": "No fusionar",
+      "failed": "No se pudo aplicar tu decisión: {{message}}"
+    },
+    "reason": {
+      "businessData": "datos de negocio",
+      "erp": "ERP",
+      "databaseMigration": "migración de base de datos",
+      "folderDeleted": "carpeta eliminada",
+      "security": "seguridad",
+      "permissions": "permisos",
+      "concurrency": "concurrencia",
+      "largeChange": "cambio grande",
+      "untested": "sin pruebas ni comprobaciones"
+    }
   }
 }

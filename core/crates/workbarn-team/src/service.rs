@@ -1126,9 +1126,10 @@ impl TeamSessionService {
             None
         };
 
+        // The member's conversation is kept (unbound from the team), so the team's record keeps what it said.
         if let Err(error) = self
             .conversation_port
-            .delete_team_conversation(user_id, &removed.conversation_id)
+            .release_team_conversation(user_id, &removed.conversation_id, team_id, slot_id)
             .await
         {
             warn!(
@@ -1136,7 +1137,7 @@ impl TeamSessionService {
                 slot_id,
                 conversation_id = %removed.conversation_id,
                 error = %error,
-                "removed team member conversation cleanup failed"
+                "removed team member conversation release failed"
             );
         }
 

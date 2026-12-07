@@ -160,10 +160,10 @@ const CATEGORIES: ImprovementCategory[] = [
   { id: 'other', name: '其他', builtin: true, createdAt: '' },
 ];
 const INFO = {
-  root: 'D:\\Projects\\WorkbarnPlatform',
-  directory: 'D:\\Projects\\WorkbarnPlatform\\data\\improvement',
-  source: 'D:\\Projects\\WorkbarnPlatform\\.updates\\workspaces\\active',
-  notes: 'D:\\Projects\\WorkbarnPlatform\\data\\knowledge\\projects\\platform\\notes.md',
+  root: 'D:\\Workbarn\\WorkbarnPlatform',
+  directory: 'D:\\Workbarn\\WorkbarnPlatform\\data\\improvement',
+  source: 'D:\\Workbarn\\WorkbarnPlatform\\.updates\\workspaces\\active',
+  notes: 'D:\\Workbarn\\WorkbarnPlatform\\data\\knowledge\\projects\\platform\\notes.md',
 };
 const MAINTENANCE: MaintenanceStatus = {
   running: false,
@@ -483,6 +483,10 @@ describe('sidebar history filter', () => {
   });
   it('keeps ordinary conversations', () => {
     expect(isSidebarConversation({ extra: { workspace: 'D:\\x' } })).toBe(true);
+  });
+  it('hides Auto workers and former team members', () => {
+    expect(isSidebarConversation({ extra: { workspace: 'D:\\x', workbarn_auto_worker: 'root-1' } })).toBe(false);
+    expect(isSidebarConversation({ extra: { workspace: 'D:\\x', workbarn_former_team_id: 'team-1' } })).toBe(false);
   });
 });
 

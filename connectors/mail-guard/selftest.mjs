@@ -16,9 +16,14 @@ function harness(answer, message = { isDraft: true }) {
           jsonrpc: '2.0',
           id: msg.id,
           result: {
-            tools: ['get-mail-message', 'send-draft-message', 'delete-mail-message', 'send-mail', 'create-mail-rule', 'create-calendar-event'].map(
-              (name) => ({ name, description: name })
-            ),
+            tools: [
+              'get-mail-message',
+              'send-draft-message',
+              'delete-mail-message',
+              'send-mail',
+              'create-mail-rule',
+              'create-calendar-event',
+            ].map((name) => ({ name, description: name })),
           },
         });
       else if (msg.params?.name === 'get-chat')
@@ -29,7 +34,10 @@ function harness(answer, message = { isDraft: true }) {
             content: [
               {
                 type: 'text',
-                text: JSON.stringify({ topic: '', members: [{ displayName: 'Alex Example' }, { displayName: 'Sam Example' }] }),
+                text: JSON.stringify({
+                  topic: '',
+                  members: [{ displayName: 'Alex Example' }, { displayName: 'Sam Example' }],
+                }),
               },
             ],
           },
@@ -86,7 +94,8 @@ await check('tool list hides dangerous tools and marks confirmed ones', async ()
 
 await check('a hidden tool is refused and never reaches the mail server', async () => {
   const h = harness(true);
-  for (const name of ['delete-mail-message', 'send-mail', 'create-mail-rule', 'remove-account']) await h.guard.fromClient(call(2, name));
+  for (const name of ['delete-mail-message', 'send-mail', 'create-mail-rule', 'remove-account'])
+    await h.guard.fromClient(call(2, name));
   await settle();
   assert.equal(h.childCalls.length, 0);
   assert.equal(h.toAgent.length, 4);
@@ -126,7 +135,11 @@ await check('calendar changes ask with title and time', async () => {
   const h = harness(false);
   await h.guard.fromClient(
     call(6, 'create-calendar-event', {
-      body: { subject: 'Board meeting', start: { dateTime: '2026-11-01T10:00', timeZone: 'PST' }, end: { dateTime: '2026-11-01T11:00', timeZone: 'PST' } },
+      body: {
+        subject: 'Board meeting',
+        start: { dateTime: '2026-11-01T10:00', timeZone: 'PST' },
+        end: { dateTime: '2026-11-01T11:00', timeZone: 'PST' },
+      },
     })
   );
   await settle();
@@ -141,12 +154,17 @@ await check('read and draft tools pass straight through', async () => {
   await h.guard.fromClient(call(8, 'create-reply-draft', { messageId: 'm1' }));
   await settle();
   assert.equal(h.dialogs.length, 0);
-  assert.deepEqual(h.childCalls.map((msg) => msg.params.name), ['get-mail-message', 'create-reply-draft']);
+  assert.deepEqual(
+    h.childCalls.map((msg) => msg.params.name),
+    ['get-mail-message', 'create-reply-draft']
+  );
 });
 
 await check('a Teams message asks with the chat members and text, and "No" sends nothing', async () => {
   const h = harness(false);
-  await h.guard.fromClient(call(9, 'send-chat-message', { chatId: 'c1', body: { contentType: 'text', content: 'See you at 3' } }));
+  await h.guard.fromClient(
+    call(9, 'send-chat-message', { chatId: 'c1', body: { contentType: 'text', content: 'See you at 3' } })
+  );
   await settle();
   assert.equal(h.dialogs.length, 1);
   assert.ok(h.dialogs[0].lines.some((line) => line.includes('Alex Example')));
@@ -168,7 +186,8 @@ await check('"Yes" sends the Teams message; reading chats needs no dialog', asyn
 
 await check('Teams channel and chat-changing tools stay blocked', async () => {
   const h = harness(true);
-  for (const name of ['send-channel-message', 'list-channel-messages', 'create-chat', 'update-chat-message']) await h.guard.fromClient(call(13, name));
+  for (const name of ['send-channel-message', 'list-channel-messages', 'create-chat', 'update-chat-message'])
+    await h.guard.fromClient(call(13, name));
   await settle();
   assert.equal(h.childCalls.length, 0);
   assert.equal(h.dialogs.length, 0);

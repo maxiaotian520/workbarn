@@ -186,6 +186,8 @@
     "back": "上一頁",
     "forward": "下一頁",
     "reload": "重新載入",
+    "mute": "靜音",
+    "unmute": "開啟聲音",
     "stop": "停止載入",
     "addressPlaceholder": "輸入網址或搜尋內容",
     "loading": "載入中",

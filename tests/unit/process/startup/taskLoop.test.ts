@@ -141,6 +141,11 @@ describe('task follow-up rules', () => {
     expect(isFollowed({ source: 'workbarn', extra: { workspace: 'D:/p' } })).toBe(true);
   });
 
+  it('leaves Auto workers to their dispatcher (no automatic "continue")', () => {
+    expect(isFollowed({ extra: { workspace: 'D:/p', workbarn_auto_worker: 'root-1' } })).toBe(false);
+    expect(isFollowed({ extra: { workspace: 'D:/p', workbarn_auto_worker: '' } })).toBe(true);
+  });
+
   it('reads the last reply and the newest checklist progress', () => {
     const messages = [
       { type: 'text', position: 'right', content: { content: 'old ask' } },

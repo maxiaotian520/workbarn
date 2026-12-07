@@ -186,6 +186,8 @@
     "back": "后退",
     "forward": "前进",
     "reload": "重新加载",
+    "mute": "静音",
+    "unmute": "打开声音",
     "stop": "停止加载",
     "addressPlaceholder": "输入网址或搜索内容",
     "loading": "加载中",

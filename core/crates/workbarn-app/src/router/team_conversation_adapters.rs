@@ -685,6 +685,19 @@ impl TeamConversationProvisioningPort for TeamConversationAdapters {
             .map_err(map_conversation_update_error)
     }
 
+    async fn release_team_conversation(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+        team_id: &str,
+        slot_id: &str,
+    ) -> Result<(), TeamError> {
+        self.conversation_service
+            .update_extra(user_id, conversation_id, workbarn_team::released_member_extra(team_id, slot_id))
+            .await
+            .map_err(map_conversation_update_error)
+    }
+
     async fn lookup_team_binding_by_conversation(
         &self,
         conversation_id: &str,

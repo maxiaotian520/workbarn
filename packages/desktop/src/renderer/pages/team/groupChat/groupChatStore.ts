@@ -13,7 +13,7 @@ import {
   type GroupRoundStep,
 } from './groupRound';
 import { withHandoff } from './teamHandoff';
-import { matchesVisibleText } from './timelineItems';
+import { isQuotaNotice, matchesVisibleText } from './timelineItems';
 
 const MAX_RECORDS = 400;
 /** A member turn longer than this is treated as stuck, so the round reports instead of waiting forever. */
@@ -47,6 +47,67 @@ export const setGroupChatEnabled = (teamId: string, enabled: boolean): void => {
   if (!enabled) cancelGroupRound(teamId);
   write(modeKey(teamId), { enabled });
 };
+
+const mutedKey = (teamId: string): string => `workbarn.groupChat.${teamId}.muted`;
+
+/**
+ * Members the user muted (e.g. out of quota until it resets): they get no group round steps, cannot be talked to and
+ * are named to the member who answers, so it does not hand them work. Unmuting brings them back.
+ */
+export const readMutedSlots = (teamId: string): string[] => {
+  const rows = read<unknown>(mutedKey(teamId), []);
+  return Array.isArray(rows) ? rows.filter((row): row is string => typeof row === 'string') : [];
+};
+export const setMemberMuted = (teamId: string, slotId: string, muted: boolean): void => {
+  const current = readMutedSlots(teamId).filter((row) => row !== slotId);
+  // Unmuting also ends an automatic quota mute; the same notice does not mute the member again (it stays seen).
+  if (!muted) {
+    const quota = readQuota(teamId);
+    writeQuota(teamId, { ...quota, slots: quota.slots.filter((row) => row !== slotId) });
+  }
+  write(mutedKey(teamId), muted ? [...current, slotId] : current);
+};
+
+const quotaKey = (teamId: string): string => `workbarn.groupChat.${teamId}.quota`;
+/** Out-of-usage notices already acted on, kept at most this many. */
+const MAX_SEEN_NOTICES = 200;
+/** `slots`: members muted automatically because they ran out of usage; `seen`: notice ids already acted on. */
+type QuotaState = { slots: string[]; seen: string[] };
+const strings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((row): row is string => typeof row === 'string') : [];
+const readQuota = (teamId: string): QuotaState => {
+  const raw = read<{ slots?: unknown; seen?: unknown }>(quotaKey(teamId), {});
+  return { slots: strings(raw.slots), seen: strings(raw.seen) };
+};
+const writeQuota = (teamId: string, state: QuotaState): void =>
+  write(quotaKey(teamId), { slots: state.slots, seen: state.seen.slice(-MAX_SEEN_NOTICES) });
+
+/** Members muted automatically because they ran out of usage (shown with their own hint). */
+export const readQuotaMutedSlots = (teamId: string): string[] => readQuota(teamId).slots;
+/** Whether the out-of-usage notice with this id was already acted on. */
+export const isQuotaNoticeSeen = (teamId: string, noticeId: string): boolean =>
+  readQuota(teamId).seen.includes(noticeId);
+
+/**
+ * Mutes a member that ran out of usage (an out-of-usage notice, or a group round step that got one). Returns false
+ * when it was already muted. `noticeId` marks the notice as handled, so unmuting later is not undone by it.
+ */
+export function muteForQuota(teamId: string, slotId: string, noticeId?: string): boolean {
+  const state = readQuota(teamId);
+  const seen = noticeId && !state.seen.includes(noticeId) ? [...state.seen, noticeId] : state.seen;
+  const already = readMutedSlots(teamId).includes(slotId);
+  writeQuota(teamId, { slots: already || state.slots.includes(slotId) ? state.slots : [...state.slots, slotId], seen });
+  if (already) return false;
+  write(mutedKey(teamId), [...readMutedSlots(teamId), slotId]);
+  return true;
+}
+
+/** Hidden note for the member who answers: which teammates are muted and must not be given work or waited for. */
+export const mutedNote = (names: string[]): string =>
+  names.length
+    ? `These teammates are muted by the user for now: ${names.join(', ')}. Do not send them messages or tasks, and ` +
+      'do not wait for them; do their part yourself or with the other teammates.'
+    : '';
 
 export const readGroupRecords = (teamId: string): GroupRoundRecord[] => {
   const rows = read<unknown>(recordsKey(teamId), []);
@@ -127,14 +188,23 @@ export function cancelGroupRound(teamId: string): void {
   controllers.get(teamId)?.abort();
 }
 
-type GroupChatState = { enabled: boolean; records: GroupRoundRecord[]; round: RoundState };
+type GroupChatState = {
+  enabled: boolean;
+  records: GroupRoundRecord[];
+  round: RoundState;
+  muted: string[];
+  /** The muted members that were muted automatically because they ran out of usage. */
+  quotaMuted: string[];
+};
 const snapshotOf = (teamId: string): GroupChatState => ({
   enabled: readGroupChatEnabled(teamId),
   records: readGroupRecords(teamId),
   round: readGroupRound(teamId),
+  muted: readMutedSlots(teamId),
+  quotaMuted: readQuotaMutedSlots(teamId),
 });
 
-/** Re-renders whenever the group chat switch, records or round progress change. */
+/** Re-renders whenever the group chat switch, records, round progress or muted members change. */
 export function useGroupChatState(teamId: string): GroupChatState {
   const [state, setState] = useState(() => snapshotOf(teamId));
   useEffect(() => {
@@ -203,6 +273,19 @@ export function stepEndedInError(items: TMessage[], since: number, visible?: str
 }
 const isErrorTip = (row: TMessage): boolean =>
   row.type === 'tips' && (row.content as { type?: string }).type === 'error';
+
+/** Whether the member wrote an out-of-usage notice since `since` (its latest rows are enough). */
+async function wroteQuotaNotice(member: GroupMember, since: number): Promise<boolean> {
+  try {
+    const result = await ipcBridge.database.getConversationMessages.invoke({
+      conversation_id: member.conversationId,
+      limit: 20,
+    });
+    return result.items.some((row) => (row.created_at ?? 0) >= since - CLOCK_SLACK_MS && isQuotaNotice(row));
+  } catch {
+    return false;
+  }
+}
 
 /** Work states in which a member is busy with something, so a group step sent now would mix into it. */
 const BUSY_STATES = new Set(['queued', 'starting', 'running']);
@@ -355,6 +438,7 @@ export function teamRoundDeps(teamId: string): Omit<GroupRoundDeps, 'record' | '
     deliver: (member, text, files, options) => {
       // A member that joined a conversation gets that conversation so far with its first message.
       const input = withHandoff(teamId, member.slotId, text);
+      const sentAt = Date.now();
       return deliverAndWait(
         teamId,
         member,
@@ -363,7 +447,12 @@ export function teamRoundDeps(teamId: string): Omit<GroupRoundDeps, 'record' | '
             ? ipcBridge.team.sendMessage.invoke({ team_id: teamId, input, files })
             : ipcBridge.team.sendMessageToAgent.invoke({ team_id: teamId, slot_id: member.slotId, input, files }),
         options
-      );
+      ).catch(async (error: unknown) => {
+        // A turn that failed because the member ran out of usage says so in its last rows.
+        if (error instanceof GroupRoundError && error.code === 'failed' && (await wroteQuotaNotice(member, sentAt)))
+          throw new GroupRoundError('quota', member.name);
+        throw error;
+      });
     },
     replyAfter: (member, since, { visible, signal }) => {
       const readReply = async (): Promise<string> => {
@@ -383,7 +472,12 @@ export function teamRoundDeps(teamId: string): Omit<GroupRoundDeps, 'record' | '
           before = result.oldest_cursor;
         }
         // Text written before an error is a fragment: the step failed, whatever it says.
-        if (stepEndedInError(items, since, visible)) throw new GroupRoundError('failed', member.name);
+        // An out-of-usage notice is its own failure: the member is muted and the round goes on without it.
+        if (stepEndedInError(items, since, visible))
+          throw new GroupRoundError(
+            stepRows(items, since, visible).some(isQuotaNotice) ? 'quota' : 'failed',
+            member.name
+          );
         return replyTextAfter(items, since, visible);
       };
       const readWithRetry = async (): Promise<string> => {

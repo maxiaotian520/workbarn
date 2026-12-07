@@ -110,6 +110,7 @@
     "presetAssistants": "預設助手"
   },
   "noAgentsAvailable": "沒有可用的 Agent",
+  "noModelConfigured": "未設定模型，請前往設定頁面設定。",
   "createFailed": "建立對話失敗",
   "createError": {
     "pathVariants": {
@@ -447,6 +448,7 @@
     "count_other": "{{count}} 條"
   },
   "chat": {
+    "noModelSelected": "當前會話未選擇模型，無法發送訊息",
     "sendMessageTo": "發送訊息到 {{model}}",
     "processing": "正在處理中……",
     "quotaExceededTitle": "模型額度已用盡",
@@ -834,5 +836,67 @@
     "forSeconds": "已 {{n}} 秒",
     "forMinutes": "已 {{n}} 分鐘",
     "forHours": "已 {{n}} 小時"
+  },
+  "auto": {
+    "option": "Auto",
+    "label": "Auto",
+    "tooltip": "Auto：每則訊息由 Workbarn 自動選擇 agent、模型和強度",
+    "handingOff": "Auto：這則訊息交給 {{name}}…",
+    "reasonTitle": "Auto 的選擇理由",
+    "partReason": "{{name}}：{{reason}}",
+    "partLabel": "{{name}} · Auto",
+    "noReason": "還沒有選擇：傳送下一則訊息時 Auto 再決定",
+    "rule": {
+      "image": "圖片或畫圖 → Codex（有圖像模型）",
+      "quota": "目前 agent 額度快用完 → 換另一個",
+      "progress": "問進度 → 標準模型、低強度",
+      "brain": "由 Auto 選擇"
+    }
+  },
+  "autoTasks": {
+    "inProgress": "{{count}} 個任務進行中",
+    "finished": "全部 {{count}} 個任務已結束",
+    "doneCount": "{{done}}/{{total}} 已結束",
+    "expand": "展開任務",
+    "collapse": "收合任務",
+    "state": {
+      "queued": "排隊中",
+      "running": "進行中",
+      "done": "完成",
+      "failed": "失敗",
+      "cancelled": "已取消",
+      "waitingUser": "等你確認",
+      "merged": "已合併",
+      "declined": "未合併"
+    },
+    "wait": {
+      "dependency": "等前置任務",
+      "memory": "等可用記憶體",
+      "quota": "等額度",
+      "capacity": "等空閒工作者"
+    },
+    "noAnswer": "還沒有回答。",
+    "error": "出錯：{{message}}",
+    "waitingDecision": "等你決定：{{count}}",
+    "mergeFailed": "未合併：{{message}}",
+    "decision": {
+      "needsUser": "「{{title}}」改動了需要你同意才能合併的內容。",
+      "reviewChanges": "另一個 AI 的交叉審查要求修改「{{title}}」。",
+      "reasons": "原因：{{reasons}}",
+      "allow": "允許合併",
+      "decline": "不合併",
+      "failed": "無法執行你的決定：{{message}}"
+    },
+    "reason": {
+      "businessData": "業務資料",
+      "erp": "ERP",
+      "databaseMigration": "資料庫遷移",
+      "folderDeleted": "刪除了資料夾",
+      "security": "安全",
+      "permissions": "權限",
+      "concurrency": "並行",
+      "largeChange": "改動較大",
+      "untested": "沒有測試或檢查"
+    }
   }
 }

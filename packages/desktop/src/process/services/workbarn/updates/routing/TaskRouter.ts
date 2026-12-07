@@ -1,9 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  AUTO_SIGNALS,
   CLI_EFFORTS,
   DEFAULT_ROUTING_SETTINGS,
+  type AutoDecision,
+  type AutoRouteRequest,
+  type AutoRuleHit,
+  type AutoSignal,
   type CliEngine,
+  type CliUsageState,
   type ExecutionSelection,
   type RoutingDecision,
   type RoutingKind,
@@ -14,19 +20,48 @@ import { atomicWrite, hash, readJson } from '../../memory/io';
 import { cliEnvironment, runCommand } from '../../processTools';
 import { CliUpdateService, cliPath } from '../CliUpdateService';
 import {
+  AUTO_BRAIN_SCHEMA,
+  AUTO_BRAIN_SYSTEM_PROMPT,
   brainArgs,
   brainInput,
   brainOutput,
+  validateAutoBrainResult,
   validateBrainResult,
+  type BrainCandidate,
   type BrainChoice,
   type BrainRequest,
   type BrainResult,
 } from './brain';
+import { loadAutoProfiles } from './autoProfiles';
+import {
+  AUTO_BRAIN_MIN_CHARS,
+  AUTO_BRAIN_SETTINGS,
+  AUTO_BRAIN_TIMEOUT_MS,
+  AUTO_QUOTA_PERCENT,
+  asBrand,
+  isFollowUp,
+  isProgressCheck,
+  otherBrand,
+  progressSettings,
+  usedPercent,
+  wantsImage,
+  dispatcherSettings,
+} from './autoRules';
 
 type Deps = { run: typeof runCommand; now: () => Date };
 type CachedRoutine = { at: string; selection: ExecutionSelection };
+/** `returnTo` stays in the decision log (the `progress` rule's way back); the renderer never sees it. */
+type AutoOutcome = Omit<AutoDecision, 'latencyMs'> & { returnTo?: { model?: string; effort?: string } };
 const MAX_DECISIONS = 200;
 const ROUTINE_TTL_MS = 24 * 60 * 60 * 1000;
+/** Usage is read from the cache; a cold read (CLIs not asked yet) never holds the message longer than this. */
+const AUTO_USAGE_WAIT_MS = 300;
+/** Outcome signals are attached to the latest decision of a conversation only while it is this recent. */
+const AUTO_SIGNAL_WINDOW_MS = 60 * 60 * 1000;
+/** A brain call prepared while the user typed is reused by a send of the same draft within this time. */
+const AUTO_PREPARE_TTL_MS = 2 * 60 * 1000;
+/** Prepared brain calls kept at most (the oldest go first). */
+const AUTO_PREPARE_MAX = 32;
 
 /**
  * Central allocator. Every task asks the brain (a small tool-less Claude Code call, Opus 5.5 at
@@ -37,6 +72,12 @@ const ROUTINE_TTL_MS = 24 * 60 * 60 * 1000;
 export class TaskRouter {
   readonly directory: string;
   private readonly deps: Deps;
+  /** Auto brain calls prepared while typing, by conversation + exact draft + everything the brain sees. */
+  private readonly autoBrains = new Map<string, { at: number; promise: Promise<AutoOutcome> }>();
+  /** Conversations with a speculative brain call running (at most one each). */
+  private readonly autoSpeculating = new Set<string>();
+  /** The newest draft per conversation waiting for the running speculation to finish. */
+  private readonly autoQueued = new Map<string, () => void>();
   constructor(
     readonly stateRoot: string,
     deps: Partial<Deps> = {}
@@ -162,6 +203,253 @@ export class TaskRouter {
       efforts: [...CLI_EFFORTS[request.engine]],
     });
     return result ? { model: result.model, effort: result.effort } : explicit;
+  }
+  /**
+   * The Auto agent's choice for one message of an Auto conversation. Rules decide at once (image → Codex, short
+   * follow-up → keep, current brand ≥ 90% of its usage → the other brand); only long messages (≥ 200 characters) or
+   * the first message of the conversation ask the brain (sonnet low, 3 s). Anything else, or a brain timeout or error,
+   * keeps the current agent and model. Every decision is logged with its root, rule and latency. When the same draft
+   * was already prepared (`autoPrepare`), its brain call is reused instead of asking again.
+   */
+  async autoRoute(input: AutoRouteRequest, usage?: () => Promise<CliUsageState | null>): Promise<AutoDecision> {
+    const started = this.deps.now().getTime();
+    const text = String(input.text || '');
+    const current = String(input.backend || 'claude');
+    // The draft is being sent: a speculation still waiting for its turn is no longer wanted.
+    this.autoQueued.delete(input.rootId);
+    const plan = await this.autoPlan(input, usage);
+    let decision: AutoOutcome;
+    if ('decision' in plan) decision = plan.decision;
+    else {
+      const prepared = this.autoPrepared(plan.key);
+      // A prepared call is used once: the next send of the same text decides afresh.
+      if (prepared) this.autoBrains.delete(plan.key);
+      decision = await (prepared ?? this.askAutoBrain(plan.request));
+    }
+    const latencyMs = this.deps.now().getTime() - started;
+    this.record({
+      at: new Date(started).toISOString(),
+      kind: 'auto',
+      engine: current,
+      task: text.trim().replace(/\s+/g, ' ').slice(0, 80),
+      model: decision.model,
+      effort: decision.effort,
+      previousModel: input.model,
+      previousEffort: input.effort,
+      reason: decision.reason,
+      source: decision.ruleHit === null ? 'brain' : decision.ruleHit === 'fallback' ? 'fallback' : 'rule',
+      durationMs: latencyMs,
+      rootId: input.rootId,
+      backend: decision.backend,
+      ruleHit: decision.ruleHit,
+      latencyMs,
+      ...(decision.returnTo ? { returnTo: decision.returnTo } : {}),
+    });
+    const { returnTo: _returnTo, ...shown } = decision;
+    return { ...shown, latencyMs };
+  }
+  /**
+   * Speculative triage while the user is still typing: when the rules would ask the brain about this exact draft,
+   * starts that brain call in the background and keeps its result for `AUTO_PREPARE_TTL_MS`, so the real send of the
+   * same text (same conversation, agent, model and effort) does not wait for it. At most one speculative call runs per
+   * conversation; a newer draft waits for it and replaces any older draft still waiting. Never records a decision and
+   * never changes the conversation. Resolves true when the draft is (or will be) prepared.
+   */
+  async autoPrepare(input: AutoRouteRequest, usage?: () => Promise<CliUsageState | null>): Promise<boolean> {
+    const rootId = input.rootId;
+    if (!rootId || !String(input.text || '').trim()) return false;
+    const plan = await this.autoPlan(input, usage);
+    if ('decision' in plan) return false;
+    if (this.autoPrepared(plan.key)) return true;
+    const start = (): void => {
+      if (this.autoPrepared(plan.key)) return;
+      this.autoSpeculating.add(rootId);
+      const promise = this.askAutoBrain(plan.request);
+      this.autoBrains.set(plan.key, { at: this.deps.now().getTime(), promise });
+      while (this.autoBrains.size > AUTO_PREPARE_MAX)
+        this.autoBrains.delete(this.autoBrains.keys().next().value as string);
+      void promise.then((decision) => {
+        this.autoSpeculating.delete(rootId);
+        // A failed or timed-out speculation is not kept: the real send asks the brain itself.
+        if (decision.ruleHit === 'fallback' && this.autoBrains.get(plan.key)?.promise === promise)
+          this.autoBrains.delete(plan.key);
+        const next = this.autoQueued.get(rootId);
+        this.autoQueued.delete(rootId);
+        next?.();
+      });
+    };
+    if (this.autoSpeculating.has(rootId)) this.autoQueued.set(rootId, start);
+    else start();
+    return true;
+  }
+  /** The rules of `autoRoute`: a decision made at once, or the brain request (and its cache key) to ask. */
+  private async autoPlan(
+    input: AutoRouteRequest,
+    usage?: () => Promise<CliUsageState | null>
+  ): Promise<{ decision: AutoOutcome } | { request: BrainRequest; key: string }> {
+    const text = String(input.text || '');
+    const current = String(input.backend || 'claude');
+    const brand = asBrand(current);
+    const profiles = loadAutoProfiles(this.directory);
+    const last = this.decisions().find((row) => row.kind === 'auto' && row.rootId === input.rootId);
+    const first = !last;
+    // After a progress question the next ordinary message goes back to the settings the conversation had before it.
+    const back = last?.ruleHit === 'progress' && last.backend === current ? last.returnTo : undefined;
+    const keep = (ruleHit: AutoRuleHit, reason: string): { decision: AutoOutcome } => ({
+      decision: back
+        ? {
+            backend: current,
+            model: back.model,
+            effort: back.effort,
+            reason: reason + ' (back from a progress check)',
+            ruleHit,
+          }
+        : { backend: current, reason, ruleHit },
+    });
+    if (input.hasImage || wantsImage(text)) {
+      const imageModel = profiles.brands.codex.imageModel;
+      const offered = imageModel && this.safeCatalog('codex').some((model) => model.value === imageModel);
+      return {
+        decision: {
+          backend: 'codex',
+          model: offered ? imageModel : brand === 'codex' ? input.model : undefined,
+          effort: brand === 'codex' ? input.effort : undefined,
+          reason: input.hasImage ? 'Image attached → Codex (image model)' : 'Image request → Codex (image model)',
+          ruleHit: 'image',
+        },
+      };
+    }
+    if (brand && isProgressCheck(text)) {
+      // "Is it done?" only reads records and reports: standard model, low effort (weekly maintenance 2026-12-06).
+      const light = progressSettings(brand, this.safeCatalog(brand));
+      return {
+        decision: {
+          backend: current,
+          model: light.model,
+          effort: light.effort,
+          reason: 'Progress question → standard model, low effort',
+          ruleHit: 'progress',
+          returnTo: back ?? { model: input.model, effort: input.effort },
+        },
+      };
+    }
+    if (isFollowUp(text)) return keep('followUp', 'Short follow-up → keep the current agent');
+    if (brand && usage) {
+      const state = await Promise.race([
+        usage().catch((): null => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), AUTO_USAGE_WAIT_MS)),
+      ]);
+      const mine = usedPercent(state, brand);
+      const other = usedPercent(state, otherBrand(brand));
+      if (mine !== undefined && mine >= AUTO_QUOTA_PERCENT && (other === undefined || other < AUTO_QUOTA_PERCENT))
+        return {
+          decision: {
+            backend: otherBrand(brand),
+            reason: `${brand} usage at ${Math.round(mine)}% → ${otherBrand(brand)}`,
+            ruleHit: 'quota',
+          },
+        };
+    }
+    if (text.length < AUTO_BRAIN_MIN_CHARS && !first) return keep('short', 'Short message → keep the current agent');
+    const candidates: BrainCandidate[] = (['claude', 'codex'] as const).map((engine) => ({
+      brand: engine,
+      models: this.safeCatalog(engine),
+      efforts: [...CLI_EFFORTS[engine]],
+    }));
+    const request: BrainRequest = {
+      kind: 'auto',
+      engine: current,
+      task: text,
+      models: [],
+      efforts: [],
+      current: { model: input.model, effort: input.effort },
+      candidates,
+      profiles: profiles.brands,
+    };
+    // Everything the brain sees (agent, model, effort, catalogs, strengths table) plus the exact text.
+    return { request, key: hash(JSON.stringify([input.rootId, text, brainInput(request)])) };
+  }
+  /** A prepared (in-flight or finished) brain call of the last `AUTO_PREPARE_TTL_MS`. */
+  private autoPrepared(key: string): Promise<AutoOutcome> | undefined {
+    const at = this.deps.now().getTime();
+    for (const [cached, entry] of this.autoBrains)
+      if (at - entry.at > AUTO_PREPARE_TTL_MS) this.autoBrains.delete(cached);
+    return this.autoBrains.get(key)?.promise;
+  }
+  /** One brain call for an Auto message; a timeout or error keeps the current agent (never rejects). */
+  private async askAutoBrain(request: BrainRequest): Promise<AutoOutcome> {
+    try {
+      fs.mkdirSync(this.file('cache/temp'), { recursive: true });
+      const raw = await this.deps.run(
+        cliPath('claude'),
+        brainArgs(AUTO_BRAIN_SETTINGS, AUTO_BRAIN_SYSTEM_PROMPT, AUTO_BRAIN_SCHEMA),
+        this.file('cache'),
+        {
+          input: brainInput(request),
+          timeout: AUTO_BRAIN_TIMEOUT_MS,
+          env: {
+            ...cliEnvironment(this.file('cache')),
+            CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+            CLAUDE_CODE_TMPDIR: this.file('cache/temp'),
+          },
+        }
+      );
+      const result = validateAutoBrainResult(brainOutput(raw), request);
+      if (result.parallel) {
+        // The dispatcher splits, checks and summarizes a big job: the brand's strongest model at high effort.
+        const strongest = dispatcherSettings(result.brand, this.safeCatalog(result.brand));
+        return {
+          backend: result.brand,
+          model: strongest.model ?? result.model,
+          effort: strongest.effort ?? result.effort,
+          reason: result.reason || 'Auto',
+          ruleHit: null,
+          parallel: true,
+        };
+      }
+      return {
+        backend: result.brand,
+        model: result.model,
+        effort: result.effort,
+        reason: result.reason || 'Auto',
+        ruleHit: null,
+      };
+    } catch (error) {
+      return {
+        backend: request.engine,
+        reason: ((error as Error).message || String(error)).slice(0, 300),
+        ruleHit: 'fallback',
+      };
+    }
+  }
+  /**
+   * Annotates the latest Auto decision of a conversation with what the user did after its answer (re-asked within
+   * 10 minutes, edited and re-ran, stopped). Returns whether a recent decision was found.
+   */
+  autoSignal(rootId: string, signal: AutoSignal): boolean {
+    if (!rootId || !AUTO_SIGNALS.includes(signal)) return false;
+    const rows = this.decisions();
+    const index = rows.findIndex((row) => row.kind === 'auto' && row.rootId === rootId);
+    if (index < 0) return false;
+    const row = rows[index];
+    if (this.deps.now().getTime() - new Date(row.at).getTime() > AUTO_SIGNAL_WINDOW_MS) return false;
+    const signals = row.signals ?? [];
+    if (!signals.includes(signal)) rows[index] = { ...row, signals: [...signals, signal] };
+    try {
+      atomicWrite(this.file('decisions.json'), rows);
+    } catch {
+      return false;
+    }
+    return true;
+  }
+  /** Catalog of one CLI, empty when the CLI state cannot be read. */
+  private safeCatalog(engine: CliEngine): BrainChoice[] {
+    try {
+      return this.catalog(engine);
+    } catch {
+      return [];
+    }
   }
   /** Log a task the brain could not allocate (for example a session without options yet). */
   skipped(target: { kind: RoutingKind; engine: string; role?: string }, task: string, reason: string): void {

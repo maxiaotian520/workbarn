@@ -1,0 +1,222 @@
+import WebSocket from 'ws';
+import { WORKBARN_CONTEXT_END, WORKBARN_CONTEXT_START, isQuotaReply, stripTaskMarker } from '@/common/platformTypes';
+import { readTurn } from '@process/startup/taskLoop/rules';
+import { chooseAgent } from '../improvement/handoffs';
+import type { AutoTask } from './types';
+
+/**
+ * Worker conversations on Workbarn's conversation backend (WorkbarnCore), made like a 「改进 Workbarn」 hand-over
+ * (`improvement/handoffs.ts openImprovement`): the brand's generated assistant with its full auto permission, the
+ * dispatcher's model and effort, and `extra` passed through `knowledge.prepare()` so the worker gets the memory and
+ * browser MCP servers. A worker's turn end is read like the task follow-up does (WebSocket `turn.completed`, then
+ * `readTurn()` on its newest messages).
+ */
+
+type Row = Record<string, unknown>;
+const record = (value: unknown): Row =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Row) : {};
+
+export type BackendCall = (method: 'GET' | 'POST' | 'DELETE', relative: string, body?: unknown) => Promise<unknown>;
+
+export type SessionDeps = {
+  backend: BackendCall;
+  /** `knowledge.prepare` (memory, browser) of a backend request. */
+  prepare: (method: string, endpoint: string, body: unknown) => Promise<unknown>;
+  /** Called with the creation request and its answer (links the new conversation's caller keys). */
+  created: (body: unknown, response: unknown) => void;
+  locale: string;
+};
+
+/** Most subagents a worker may start itself (design §4.3). */
+export const WORKER_SUBAGENTS = 3;
+
+const hidden = (visible: string, note: string): string =>
+  `${visible}\n\n${WORKBARN_CONTEXT_START}\n${note}\n${WORKBARN_CONTEXT_END}`;
+
+/** The worker's first message: the dispatcher's prompt plus Workbarn's worker rules (hidden in the chat). */
+export function workerMessage(task: AutoTask): string {
+  const place = task.worktree
+    ? `You work in a separate git worktree of the project: ${task.worktree.path} (branch ${task.worktree.branch}). Change files only there; Workbarn commits what you leave and merges it after the dispatcher checks it and the tests pass.`
+    : task.outputDir
+      ? `Write every file you produce into ${task.outputDir} and name them in your summary.`
+      : '';
+  return hidden(
+    task.prompt,
+    [
+      `[Workbarn Auto worker] You are a background worker. A dispatcher split a larger task and gave you exactly this part: "${task.title}".`,
+      'Do only this task; do not start on other parts of the larger task and do not dispatch tasks yourself (no auto_* tools).',
+      `Use at most ${WORKER_SUBAGENTS} subagents of your own.`,
+      place,
+      'Nobody reads this conversation while you work: do not ask questions; decide sensibly and note open points.',
+      task.reviewOf
+        ? 'End with the VERDICT line and your findings exactly as the task asks.'
+        : 'End with a short result summary: what you did, the files you changed or produced, test results, and anything left open.',
+    ]
+      .filter(Boolean)
+      .join('\n')
+  );
+}
+
+/** A continued chain's next task in the same worker conversation. */
+export function chainMessage(task: AutoTask): string {
+  return hidden(
+    task.prompt,
+    `[Workbarn Auto worker] Next task in this conversation: "${task.title}". Same rules as before: do only this task, at most ${WORKER_SUBAGENTS} subagents, end with a short result summary.`
+  );
+}
+
+/** Creates the worker conversation and sends its first message; returns the conversation id. */
+export async function openWorker(deps: SessionDeps, task: AutoTask, workspace: string): Promise<string> {
+  const { assistant, permission } = await chooseAgent(
+    (method, relative, body) => deps.backend(method, relative, body),
+    task.brand,
+    true
+  );
+  const model = task.switchedFrom ? undefined : task.model || undefined;
+  const body = {
+    name: `Auto · ${task.title}`,
+    assistant: {
+      id: assistant.id,
+      locale: deps.locale,
+      conversation_overrides: {
+        permission,
+        ...(model ? { model } : {}),
+        ...(task.effort ? { thought_level: task.effort } : {}),
+      },
+    },
+    extra: {
+      workspace,
+      workbarn_engine: task.brand,
+      workbarn_auto_worker: task.rootId,
+      workbarn_auto_task: task.id,
+      workbarn_auto_scope: task.scope,
+      ...(model ? { current_model_id: model } : {}),
+    },
+  };
+  const prepared = await deps.prepare('POST', '/api/conversations', body);
+  const created = record(await deps.backend('POST', '/api/conversations', prepared));
+  deps.created(prepared, created);
+  const id = String(record(created.data).id ?? created.id ?? '');
+  if (!id) throw new Error('The backend did not return the worker conversation.');
+  await send(deps, id, workerMessage(task));
+  return id;
+}
+
+/** Sends a message into a worker conversation (its runtime is started first). */
+export async function send(deps: SessionDeps, conversationId: string, content: string): Promise<void> {
+  const base = `/api/conversations/${encodeURIComponent(conversationId)}`;
+  await deps.backend('POST', `${base}/runtime/ensure`, {}).catch((): undefined => undefined);
+  const endpoint = `${base}/messages`;
+  await deps.backend('POST', endpoint, await deps.prepare('POST', endpoint, { content }));
+}
+
+export type WorkerTurn = {
+  /** The conversation is still writing. */
+  processing: boolean;
+  reply: string;
+  /** The reply only says the brand ran out of usage. */
+  quota: boolean;
+};
+
+/** The worker's last answer; `null` when the conversation is gone, `undefined` when the backend did not answer. */
+export async function readWorker(deps: SessionDeps, conversationId: string): Promise<WorkerTurn | null | undefined> {
+  const base = `/api/conversations/${encodeURIComponent(conversationId)}`;
+  let conversation: Row;
+  try {
+    const value = record(await deps.backend('GET', base));
+    conversation = record(value.data ?? value);
+  } catch (error) {
+    return /\(404\)/.test((error as Error).message) ? null : undefined;
+  }
+  const processing = record(conversation.runtime).is_processing === true;
+  let messages: Array<Record<string, unknown>> = [];
+  try {
+    const value = record(await deps.backend('GET', `${base}/messages?limit=80`));
+    const items = record(value.data).items;
+    messages = Array.isArray(items) ? items.map(record) : [];
+  } catch {
+    return undefined;
+  }
+  // The backend returns the newest page in order (oldest first), as the task follow-up reads it.
+  const reply = stripTaskMarker(readTurn(messages).reply);
+  return { processing, reply, quota: isQuotaReply(reply) };
+}
+
+export const cancelWorker = (deps: SessionDeps, conversationId: string): Promise<unknown> =>
+  deps.backend('POST', `/api/conversations/${encodeURIComponent(conversationId)}/cancel`, {});
+
+export const deleteWorker = (deps: SessionDeps, conversationId: string): Promise<unknown> =>
+  deps.backend('DELETE', `/api/conversations/${encodeURIComponent(conversationId)}`);
+
+/** The thread root (the conversation the user sees) of a conversation, and whether it is itself a worker. */
+export async function conversationRoot(
+  deps: Pick<SessionDeps, 'backend'>,
+  conversationId: string
+): Promise<{ rootId: string; worker: boolean; workspace?: string }> {
+  const value = record(await deps.backend('GET', `/api/conversations/${encodeURIComponent(conversationId)}`));
+  const extra = record(record(value.data ?? value).extra);
+  const thread = extra.workbarn_thread;
+  const workspace = typeof extra.workspace === 'string' && extra.workspace ? extra.workspace : undefined;
+  return {
+    rootId: typeof thread === 'string' && thread ? thread : conversationId,
+    worker: typeof extra.workbarn_auto_worker === 'string' && extra.workbarn_auto_worker.length > 0,
+    ...(workspace ? { workspace } : {}),
+  };
+}
+
+/** Workbarn's conversation backend over HTTP (the port the desktop set when the backend started). */
+export const httpBackend: BackendCall = async (method, relative, body) => {
+  const port = (globalThis as typeof globalThis & { __backendPort?: number }).__backendPort;
+  if (!port) throw new Error('The conversation backend is not ready.');
+  const response = await fetch(`http://127.0.0.1:${port}${relative}`, {
+    method,
+    ...(method === 'POST' ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) } : {}),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`The conversation backend refused ${relative} (${response.status}).`);
+  return response.json().catch(() => ({}));
+};
+
+/**
+ * Listens to the backend's WebSocket for finished turns (reconnecting every 3 s) and calls `onTurnEnd` with their
+ * conversation id. Returns the function that stops it.
+ */
+export function watchTurns(port: () => number | undefined, onTurnEnd: (conversationId: string) => void): () => void {
+  let socket: WebSocket | null = null;
+  let timer: NodeJS.Timeout | null = null;
+  let stopped = false;
+  const connect = (): void => {
+    if (stopped) return;
+    const current = port();
+    if (!current) {
+      timer = setTimeout(connect, 3000);
+      timer.unref?.();
+      return;
+    }
+    socket = new WebSocket(`ws://127.0.0.1:${current}/ws`);
+    socket.on('message', (data) => {
+      try {
+        const event = JSON.parse(String(data)) as { name?: string; event?: string; data?: unknown; payload?: unknown };
+        const id = record(event.data ?? event.payload).conversation_id;
+        if ((event.name ?? event.event) === 'turn.completed' && typeof id === 'string' && id) onTurnEnd(id);
+      } catch {
+        // Not an event.
+      }
+    });
+    socket.on('error', () => socket?.close());
+    socket.on('close', () => {
+      if (stopped) return;
+      timer = setTimeout(connect, 3000);
+      timer.unref?.();
+    });
+  };
+  connect();
+  return () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+    socket?.close();
+  };
+}
+
+/** The other brand (cross-brand reviews, fallbacks). */
+export { otherBrand } from './review';

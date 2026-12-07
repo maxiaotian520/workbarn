@@ -1,0 +1,355 @@
+import { buildEditedInput } from '@renderer/hooks/editResend/editedTurns';
+import { ipcBridge } from '@/common';
+import type { AutoDecision, AutoRouteRequest, AutoRuleHit, AutoSignal } from '@/common/platformTypes';
+import { assistantRuntimeKey, type Assistant } from '@/common/types/agent/assistantTypes';
+import type { ChatFileRef } from '@/common/types/chatFile';
+import { deriveSelectOption, revalidateAcpConfigOptions } from '@/renderer/hooks/agent/useAcpConfigOptions';
+import type { Part } from './agentThread';
+import type { HandOffSettings } from './NextAgentSettings';
+
+/**
+ * The "Auto" entry of the agent switcher. In an Auto conversation (root `extra.workbarn_auto: true`) the main
+ * process picks, before each message, the agent (Claude Code or Codex), model and effort that answer it; a concrete
+ * agent picked in the switcher turns Auto off again.
+ */
+export const AUTO_AGENT_ID = '__workbarn_auto__';
+
+/** What Workbarn stores for Auto: the flag on the root, the latest reason on each part Auto chose. */
+export type AutoExtra = {
+  workbarn_auto?: boolean;
+  workbarn_auto_reason?: string;
+  workbarn_auto_rule?: AutoRuleHit | null;
+};
+/** The reason stored on a part chosen by Auto (shown by the Auto tag). */
+export type AutoNote = Required<Pick<AutoExtra, 'workbarn_auto_reason' | 'workbarn_auto_rule'>>;
+
+const autoExtra = (row: { extra?: unknown } | null | undefined): AutoExtra => (row?.extra ?? {}) as AutoExtra;
+
+/** Whether a conversation (its root) is answered by Auto. */
+export const isAutoThread = (row: { extra?: unknown } | null | undefined): boolean =>
+  autoExtra(row).workbarn_auto === true;
+
+/** The reason Auto chose a part, when it did. */
+export const autoNoteOf = (row: { extra?: unknown } | null | undefined): AutoNote | undefined => {
+  const extra = autoExtra(row);
+  return extra.workbarn_auto_reason !== undefined || extra.workbarn_auto_rule
+    ? {
+        workbarn_auto_reason: extra.workbarn_auto_reason ?? '',
+        workbarn_auto_rule: extra.workbarn_auto_rule ?? null,
+      }
+    : undefined;
+};
+
+const updateExtra = (id: string, extra: Record<string, unknown>): Promise<unknown> =>
+  ipcBridge.conversation.update.invoke({ id, updates: { extra }, merge_extra: true } as Parameters<
+    typeof ipcBridge.conversation.update.invoke
+  >[0]);
+
+/** Turns Auto on or off for a conversation (stored on its root, so it survives restarts). */
+export async function setThreadAuto(rootId: string, on: boolean): Promise<void> {
+  await updateExtra(rootId, { workbarn_auto: on });
+}
+
+/** Stores why Auto chose (or kept) the agent of a part. */
+export async function noteAutoPart(partId: string, note: AutoNote): Promise<void> {
+  await updateExtra(partId, note);
+}
+
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp|svg|heic|heif|tiff?|avif)$/i;
+
+/** Whether any attachment is an image. */
+export const hasImageFile = (files: ChatFileRef[]): boolean =>
+  files.some((file) => IMAGE_FILE.test(file.kind === 'project' ? file.relative_path : file.path));
+
+/** The main process answers within 3 s for the brain; this guards against a main process that never answers. */
+export const AUTO_DECISION_WAIT_MS = 5000;
+
+const isDecision = (value: unknown): value is AutoDecision => {
+  const row = value as Partial<AutoDecision> | null;
+  return Boolean(row && typeof row.backend === 'string' && row.backend && typeof row.reason === 'string');
+};
+
+/** Asks the main process for the Auto decision; null (keep everything) when unavailable, slow or failing. */
+export async function requestAutoDecision(
+  request: AutoRouteRequest,
+  waitMs = AUTO_DECISION_WAIT_MS
+): Promise<AutoDecision | null> {
+  const api = window.workbarnAPI;
+  if (!api) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const value = await Promise.race([
+      api.request('autoRoute', request as unknown as Record<string, unknown>),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), waitMs);
+      }),
+    ]);
+    return isDecision(value) ? value : null;
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** How long a draft must stay unchanged before Auto prepares its decision in the background. */
+export const AUTO_PREPARE_DELAY_MS = 800;
+/** The main process keeps a prepared decision this long; the same draft is not prepared again before. */
+export const AUTO_PREPARE_KEEP_MS = 2 * 60 * 1000;
+
+/**
+ * Asks the main process to prepare the decision for a draft still being typed (speculative triage): it starts the
+ * brain call when the rules would ask it, so the real send of the same text does not wait. Never routes or records.
+ */
+export async function prepareAutoDecision(request: AutoRouteRequest): Promise<void> {
+  await window.workbarnAPI
+    ?.request('autoRoute', { ...(request as unknown as Record<string, unknown>), prepare: true })
+    .catch((): undefined => undefined);
+}
+
+/** Everything a prepared decision depends on, from the renderer's side. */
+const prepareKey = (request: AutoRouteRequest): string =>
+  JSON.stringify([request.rootId, request.backend, request.model, request.effort, request.hasImage, request.text]);
+
+export type AutoPreparer = {
+  /** The current draft (null or empty: nothing to prepare). Prepares it once it stayed unchanged for the delay. */
+  draft: (request: AutoRouteRequest | null) => void;
+  /** Stops the timer and forgets any waiting draft. */
+  dispose: () => void;
+};
+
+/**
+ * Debounces drafts and keeps at most one prepare request in flight: a draft that becomes stable while one runs waits
+ * for it (a newer one replaces it), and a draft prepared in the last `AUTO_PREPARE_KEEP_MS` is not asked again.
+ */
+export function createAutoPreparer(
+  send: (request: AutoRouteRequest) => Promise<unknown> = prepareAutoDecision,
+  delayMs = AUTO_PREPARE_DELAY_MS,
+  clock: () => number = Date.now
+): AutoPreparer {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let inFlight = false;
+  let waiting: AutoRouteRequest | null = null;
+  let disposed = false;
+  const prepared = new Map<string, number>();
+  const fire = (request: AutoRouteRequest): void => {
+    if (disposed) return;
+    const key = prepareKey(request);
+    const at = prepared.get(key);
+    if (at !== undefined && clock() - at < AUTO_PREPARE_KEEP_MS) return;
+    if (inFlight) {
+      waiting = request;
+      return;
+    }
+    inFlight = true;
+    prepared.set(key, clock());
+    void Promise.resolve()
+      .then(() => send(request))
+      .catch((): undefined => undefined)
+      .finally(() => {
+        inFlight = false;
+        const next = waiting;
+        waiting = null;
+        if (next) fire(next);
+      });
+  };
+  return {
+    draft(request) {
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+      // The draft changed: an older stable draft still waiting is no longer what will be sent.
+      waiting = null;
+      if (disposed || !request || !request.text.trim()) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        fire(request);
+      }, delayMs);
+    },
+    dispose() {
+      disposed = true;
+      waiting = null;
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+    },
+  };
+}
+
+/** Records what the user did after an Auto answer (best effort, never blocks). */
+export function sendAutoSignal(rootId: string, signal: AutoSignal): void {
+  void window.workbarnAPI?.request('autoSignal', { rootId, signal }).catch((): undefined => undefined);
+}
+
+/** A question asked again within this time counts as a re-ask of the previous answer. */
+export const REASK_WINDOW_MS = 10 * 60 * 1000;
+const lastAsked = new Map<string, { text: string; at: number }>();
+
+const bigrams = (text: string): string[] => {
+  const clean = text.toLowerCase().replace(/\s+/g, ' ').trim();
+  const pairs: string[] = [];
+  for (let at = 0; at < clean.length - 1; at++) pairs.push(clean.slice(at, at + 2));
+  return pairs;
+};
+
+/** Two messages ask the same thing (Dice similarity of character pairs ≥ 0.7; very short messages never do). */
+export function similarRequest(a: string, b: string): boolean {
+  const left = bigrams(a);
+  const right = bigrams(b);
+  if (left.length < 5 || right.length < 5) return false;
+  const pool = new Map<string, number>();
+  for (const pair of left) pool.set(pair, (pool.get(pair) ?? 0) + 1);
+  let shared = 0;
+  for (const pair of right) {
+    const count = pool.get(pair) ?? 0;
+    if (count > 0) {
+      shared++;
+      pool.set(pair, count - 1);
+    }
+  }
+  return (2 * shared) / (left.length + right.length) >= 0.7;
+}
+
+/** Remembers the latest message of an Auto conversation; true when it repeats the previous one within 10 minutes. */
+export function noteAsked(rootId: string, text: string, now = Date.now()): boolean {
+  const previous = lastAsked.get(rootId);
+  lastAsked.set(rootId, { text, at: now });
+  return Boolean(previous && now - previous.at <= REASK_WINDOW_MS && similarRequest(previous.text, text));
+}
+
+/** Parts of Auto conversations on screen → their root, so a stop in any send box is reported for its conversation. */
+const autoParts = new Map<string, string>();
+
+/** Registers (or, with `on` false, forgets) the parts of an Auto conversation. */
+export function trackAutoParts(rootId: string, partIds: string[], on: boolean): void {
+  for (const id of partIds) {
+    if (on) autoParts.set(id, rootId);
+    else if (autoParts.get(id) === rootId) autoParts.delete(id);
+  }
+}
+
+/** The user stopped a reply: an outcome signal when the conversation is answered by Auto. */
+export function noteAutoStop(conversationId: string): void {
+  const rootId = autoParts.get(conversationId);
+  if (rootId) sendAutoSignal(rootId, 'stop');
+}
+
+/** The agent that answers for a backend: the current one when it already is that backend, else the first one. */
+export function agentForBackend(agents: Assistant[], backend: string, current?: Assistant): Assistant | undefined {
+  if (current && assistantRuntimeKey(current) === backend) return current;
+  return agents.find((row) => assistantRuntimeKey(row) === backend);
+}
+
+/** Rules that only keep the current agent leave no reason on the part (nothing was chosen). */
+const KEEPING_RULES: ReadonlySet<AutoRuleHit | null> = new Set<AutoRuleHit | null>(['followUp', 'short', 'fallback']);
+
+/** The note stored on the part that answers, or undefined when Auto only kept what was there. */
+export const decisionNote = (decision: AutoDecision): AutoNote | undefined =>
+  KEEPING_RULES.has(decision.ruleHit)
+    ? undefined
+    : { workbarn_auto_reason: decision.reason, workbarn_auto_rule: decision.ruleHit };
+
+/**
+ * Same brand: switches the running session's model and effort to the decision (config-options PUT), only to values
+ * the session offers. Best effort: on any failure the message goes out with the current settings.
+ */
+export async function applyAutoSettings(
+  conversationId: string,
+  decision: Pick<AutoDecision, 'model' | 'effort'>
+): Promise<void> {
+  if (!decision.model && !decision.effort) return;
+  const ensured = await ipcBridge.conversation.ensureRuntime.invoke({ conversation_id: conversationId });
+  const options = ensured?.config_options ?? [];
+  const model = deriveSelectOption(options, 'model', ['model']);
+  const effort = deriveSelectOption(options, 'thought_level', ['thought_level', 'reasoning_effort', 'effort']);
+  const changes: Array<{ id: string; value: string }> = [];
+  if (model && decision.model && decision.model !== model.currentValue)
+    if (model.options.some((choice) => choice.value === decision.model))
+      changes.push({ id: model.id, value: decision.model });
+  if (effort && decision.effort && decision.effort !== effort.currentValue)
+    if (effort.options.some((choice) => choice.value === decision.effort))
+      changes.push({ id: effort.id, value: decision.effort });
+  for (const change of changes)
+    // One after the other: the agent applies one option change at a time.
+    // oxlint-disable-next-line no-await-in-loop
+    await ipcBridge.acpConversation.setConfigOption.invoke({
+      conversation_id: conversationId,
+      option_id: change.id,
+      value: change.value,
+    });
+  if (changes.length) void revalidateAcpConfigOptions(conversationId);
+}
+
+export type AutoTurn = {
+  rootId: string;
+  /** The part answering now. */
+  part: Part;
+  agents: Assistant[];
+  input: string;
+  files: ChatFileRef[];
+  /** Continues the conversation with another agent (a new part) that starts with `input` (the message to send). */
+  handOff: (target: Assistant, settings: HandOffSettings | undefined, note: AutoNote, input: string) => Promise<void>;
+  /** The current part got a new Auto reason (reload it to show the tag). */
+  onNoted?: () => void;
+};
+
+const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
+
+/** The Auto request for a message of the part answering now (the same for a prepared draft and the real send). */
+export function autoRequestOf(rootId: string, part: Part, input: string, files: ChatFileRef[]): AutoRouteRequest {
+  const extra = (part.conversation.extra ?? {}) as { current_model_id?: unknown; thought_level?: unknown };
+  return {
+    rootId,
+    backend: part.backend,
+    model: text(extra.current_model_id),
+    effort: text(extra.thought_level),
+    text: input,
+    hasImage: hasImageFile(files),
+  };
+}
+
+/**
+ * Hidden note sent with a message Auto judged a big job: the agent answering it acts as dispatcher with the auto_*
+ * tools (phase 2). Without those tools it simply does the job itself.
+ */
+export const AUTO_DISPATCH_NOTE =
+  'Workbarn Auto: this request is a big job. If the auto_dispatch tools are available, act as the dispatcher: split ' +
+  'it into independent parts (parts that depend on each other go, in order, to the same worker); send each part ' +
+  'with auto_dispatch to the brand that suits it (Claude Code for code and reasoning, Codex for images and drawing) ' +
+  'with the smallest model and effort that will do it well, and a fallbackBrand; follow them with auto_wait / ' +
+  'auto_status; check every result with auto_result, merge code parts with auto_merge (send the cross-brand review ' +
+  'it asks for; ask the user when it needs the user); then answer the user with one summary. Do not change files ' +
+  'yourself. If the tools are not available, do the job yourself.';
+
+/**
+ * One message of an Auto conversation, before it is sent: asks for the decision, then either switches the current
+ * session's model and effort (same brand; the caller sends the message as usual) or hands the message to the other
+ * brand's agent in a new part. Returns true when the message was handed off (the caller must not send it), a string
+ * when the caller must send that text instead (a big job carries the dispatcher note), false to send as typed.
+ */
+export async function runAutoTurn(turn: AutoTurn): Promise<boolean | string> {
+  const { rootId, part, agents, input, files } = turn;
+  if (noteAsked(rootId, input)) sendAutoSignal(rootId, 'reask');
+  const decision = await requestAutoDecision(autoRequestOf(rootId, part, input, files));
+  if (!decision) return false;
+  const note = decisionNote(decision);
+  const sendInput = decision.parallel ? buildEditedInput(input, AUTO_DISPATCH_NOTE) : input;
+  if (decision.backend !== part.backend) {
+    const target = agentForBackend(agents, decision.backend);
+    // The chosen brand has no usable agent here: the current one answers.
+    if (!target) return false;
+    const settings =
+      decision.model || decision.effort ? { model: decision.model, thoughtLevel: decision.effort } : undefined;
+    await turn.handOff(
+      target,
+      settings,
+      note ?? { workbarn_auto_reason: decision.reason, workbarn_auto_rule: decision.ruleHit },
+      sendInput
+    );
+    return true;
+  }
+  await applyAutoSettings(part.id, decision).catch((): undefined => undefined);
+  if (note)
+    void noteAutoPart(part.id, note)
+      .then(() => turn.onNoted?.())
+      .catch((): undefined => undefined);
+  return sendInput === input ? false : sendInput;
+}

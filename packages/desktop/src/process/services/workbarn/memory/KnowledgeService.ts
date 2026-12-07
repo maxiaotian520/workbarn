@@ -24,6 +24,18 @@ export const MEMORY_BUDGET_MS = 300;
 /** See KnowledgeService.scheduleCapture. */
 export const CAPTURE_DELAY_MS = 1500;
 
+/** The `--caller` key of a conversation's memory server (see `KnowledgeService.memoryServer`). */
+export function memoryCallerOf(servers: unknown): string | undefined {
+  const row = (Array.isArray(servers) ? servers : [])
+    .map(object)
+    .find((item) => item.name === 'workbarn_project_memory');
+  const args = object(row?.transport).args;
+  if (!Array.isArray(args)) return undefined;
+  const index = args.indexOf('--caller');
+  const key = index >= 0 ? args[index + 1] : undefined;
+  return typeof key === 'string' && key ? key : undefined;
+}
+
 export class KnowledgeService {
   readonly store: MemoryStore;
   readonly intelligence: MemoryIntelligence;
@@ -32,6 +44,8 @@ export class KnowledgeService {
   browserAttachment?: () => BrowserAttachment | undefined;
   /** Told which conversation a new conversation's browser key (see `withBrowser`) turned out to be. */
   browserCallerLinked?: (key: string, conversationId: string) => void;
+  /** Told which conversation a new conversation's memory server key (`--caller new:<uuid>`) turned out to be. */
+  memoryCallerLinked?: (key: string, conversationId: string) => void;
   readonly database: string;
   memoryBudgetMs = MEMORY_BUDGET_MS;
   constructor(
@@ -173,12 +187,15 @@ export class KnowledgeService {
   /**
    * Workbarn's memory MCP server for one conversation (memory tools, plan checklist), run from the current
    * release's worker. The same server is attached to new conversations and refreshed on old ones at start-up.
+   * `caller` says whose server it is (the Auto dispatcher tools need it): the conversation id, or `new:<uuid>` for a
+   * conversation being created, linked to its id once the creation is answered (see `linkBrowserCaller`).
    */
   memoryServer(
     scope: string,
     engine: 'claude' | 'codex',
     model?: string,
-    effort?: string
+    effort?: string,
+    caller?: string
   ): { id: string; name: string; transport: Record<string, unknown> } {
     return {
       id: 'workbarn-project-memory',
@@ -199,6 +216,7 @@ export class KnowledgeService {
           engine,
           ...(model ? ['--model', model] : []),
           ...(effort ? ['--effort', effort] : []),
+          ...(caller ? ['--caller', caller] : []),
           '--state',
           process.env.WORKBARN_TEST_STATE_ROOT || path.join(this.root, 'data/platform'),
         ],
@@ -208,8 +226,23 @@ export class KnowledgeService {
   }
   /** The memory scope of an existing conversation: mail chats share mail memory, others their folder's project. */
   conversationScope(extra: Record<string, unknown>): string | undefined {
+    const auto = this.autoScope(extra);
+    if (auto) return auto;
     if (typeof extra.workbarn_inbox === 'string' && extra.workbarn_inbox) return MAIL_SCOPE;
     return typeof extra.workspace === 'string' && extra.workspace ? this.store.find(extra.workspace)?.id : undefined;
+  }
+  /**
+   * Auto workers work in a git worktree or an output folder, not in a project folder of their own: they share the
+   * memory of the dispatcher's scope (`extra.workbarn_auto_scope`) instead of registering that folder as a project.
+   */
+  autoScope(extra: Record<string, unknown>): string | undefined {
+    const scope = extra.workbarn_auto_scope;
+    if (typeof scope !== 'string' || !scope) return undefined;
+    try {
+      return this.store.project(scope).id;
+    } catch {
+      return undefined;
+    }
   }
   /** Called only by the trusted desktop transport, before its ordinary Core request. */
   async prepare(method: string, endpoint: string, input: unknown): Promise<unknown> {
@@ -250,18 +283,29 @@ export class KnowledgeService {
       const extra = object(body.extra);
       // Mail conversations (Messages page) have no folder of their own: they read and write the shared mail memory.
       const mailChat = typeof extra.workbarn_inbox === 'string' && extra.workbarn_inbox.length > 0;
-      if (!mailChat && (typeof extra.workspace !== 'string' || !extra.workspace || !fs.existsSync(extra.workspace)))
+      const autoScope = this.autoScope(extra);
+      if (
+        !autoScope &&
+        !mailChat &&
+        (typeof extra.workspace !== 'string' || !extra.workspace || !fs.existsSync(extra.workspace))
+      )
         return input;
       // `workbarn_code` (older start pages) turns the folder's Code rules on; the project menu switches them now.
-      const project = mailChat
-        ? this.store.project(MAIL_SCOPE)
-        : await this.store.register(String(extra.workspace), extra.workbarn_code === true ? { code: true } : undefined);
+      const project = autoScope
+        ? this.store.project(autoScope)
+        : mailChat
+          ? this.store.project(MAIL_SCOPE)
+          : await this.store.register(
+              String(extra.workspace),
+              extra.workbarn_code === true ? { code: true } : undefined
+            );
       const servers = Array.isArray(extra.selected_session_mcp_servers) ? extra.selected_session_mcp_servers : [];
       // Improvement-workbench chats work on the platform with full permissions; they are never forced read-only below
       // (that applies to the older `workbarn_mode: 'self-improve'` chats only) but get platform memory the same way.
       const improvementChat = typeof extra.workbarn_improvement === 'string' && extra.workbarn_improvement.length > 0;
       // Claude Code has no built-in plan tool here, so its chats always get plan_update (and memory).
       const needsMemoryMcp =
+        Boolean(autoScope) ||
         mailChat ||
         improvementChat ||
         project.code === true ||
@@ -275,7 +319,8 @@ export class KnowledgeService {
         project.id,
         extra.workbarn_engine === 'claude' ? 'claude' : 'codex',
         requested.model ? String(requested.model) : undefined,
-        requested.thought_level ? String(requested.thought_level) : undefined
+        requested.thought_level ? String(requested.thought_level) : undefined,
+        `new:${randomUUID()}`
       );
       const codeSkills = project.code ? await this.codingSkills() : [];
       const presetSkills = Array.isArray(extra.preset_enabled_skills) ? extra.preset_enabled_skills.map(String) : [];
@@ -308,8 +353,13 @@ export class KnowledgeService {
     const conversationExtra = object(conversation.extra);
     const mailChat = typeof conversationExtra.workbarn_inbox === 'string' && conversationExtra.workbarn_inbox;
     const workspace = conversationExtra.workspace;
-    if (!mailChat && (typeof workspace !== 'string' || !workspace)) return input;
-    const project = mailChat ? this.store.project(MAIL_SCOPE) : await this.store.register(String(workspace));
+    const autoScope = this.autoScope(conversationExtra);
+    if (!autoScope && !mailChat && (typeof workspace !== 'string' || !workspace)) return input;
+    const project = autoScope
+      ? this.store.project(autoScope)
+      : mailChat
+        ? this.store.project(MAIL_SCOPE)
+        : await this.store.register(String(workspace));
     // No archive snapshot here: the archive worker snapshots every 3 s and `observe` after each request, and the
     // message being sent is not in the database yet, so a snapshot would only add lock waits to the send.
     if (body.content.trimStart().startsWith('/')) return input;
@@ -392,12 +442,19 @@ export class KnowledgeService {
     );
     this.scheduleCapture();
   }
-  /** A conversation was created: the browser key its launcher carries now means that conversation. */
+  /**
+   * A conversation was created: the browser key its launcher carries, and the caller key of its memory server, now
+   * mean that conversation.
+   */
   linkBrowserCaller(body: unknown, response: unknown): void {
-    const key = callerKeyOf(object(object(body).extra).selected_session_mcp_servers);
+    const servers = object(object(body).extra).selected_session_mcp_servers;
+    const key = callerKeyOf(servers);
+    const memoryKey = memoryCallerOf(servers);
     const answer = object(response);
     const id = object(answer.data ?? answer).id;
-    if (key && typeof id === 'string' && id) this.browserCallerLinked?.(key, id);
+    if (typeof id !== 'string' || !id) return;
+    if (key) this.browserCallerLinked?.(key, id);
+    if (memoryKey?.startsWith('new:')) this.memoryCallerLinked?.(memoryKey, id);
   }
   async view(workspace: string): Promise<ProjectMemoryView> {
     const project = await this.store.register(workspace);

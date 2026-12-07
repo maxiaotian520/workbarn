@@ -114,6 +114,7 @@ const BrowserPanel: React.FC<BrowserPanelProps> = ({
       <AddressBar
         tab={activeTab}
         onNavigate={group.navigate}
+        onMute={group.setMuted}
         onOpen={group.open}
         trailing={
           embedded

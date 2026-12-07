@@ -30,6 +30,10 @@ export type BrowserTab = {
   loading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
+  /** Pages start muted; the user turns the sound on per tab. */
+  muted: boolean;
+  /** The page is playing sound (heard or not). */
+  audible: boolean;
   openerId?: string;
   createdAt: number;
   lastUsedAt: number;

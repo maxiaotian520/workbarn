@@ -43,6 +43,7 @@
     "subAgentsPlaceholder": "Unteragenten auswählen",
     "confirm": "Confirm Create",
     "noSupportedAgents": "Keine unterstützten Agenten installiert",
+    "supportedAgentsHint": "Unterstützt derzeit Claude und Codex. Weitere Agenten folgen bald.",
     "leaderDesc": "Versteht deine Ziele und koordiniert Agenten zur Aufgabenerledigung",
     "step": {
       "dispatch": "Teamleiter",
@@ -193,5 +194,11 @@
       "idle_notification": "Leerlaufhinweis",
       "shutdown_request": "Stopp-Anfrage"
     }
+  },
+  "mute": {
+    "mute": "Stummschalten",
+    "unmute": "Stummschaltung aufheben",
+    "mutedHint": "Stummgeschaltet: nimmt nicht teil, bis die Stummschaltung aufgehoben wird",
+    "quotaHint": "Kein Kontingent mehr, automatisch stummgeschaltet. Nach dem Zurücksetzen wieder einschalten"
   }
 }

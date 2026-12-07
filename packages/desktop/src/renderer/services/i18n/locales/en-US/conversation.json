@@ -110,6 +110,7 @@
     "presetAssistants": "Preset Assistants"
   },
   "noAgentsAvailable": "No agents available",
+  "noModelConfigured": "No model configured. Please configure in settings.",
   "createFailed": "Failed to create conversation",
   "createError": {
     "pathVariants": {
@@ -447,6 +448,7 @@
     "count_other": "{{count}} turns"
   },
   "chat": {
+    "noModelSelected": "No model selected for current session, cannot send message",
     "sendMessageTo": "Send message to {{model}}",
     "processing": "Processing...",
     "quotaExceededTitle": "Model quota reached",
@@ -834,5 +836,67 @@
     "forSeconds": "for {{n}} s",
     "forMinutes": "for {{n}} min",
     "forHours": "for {{n}} h"
+  },
+  "auto": {
+    "option": "Auto",
+    "label": "Auto",
+    "tooltip": "Auto: Workbarn picks the agent, model and effort for each message",
+    "handingOff": "Auto: handing this message to {{name}}…",
+    "reasonTitle": "Why Auto chose this",
+    "partReason": "{{name}}: {{reason}}",
+    "partLabel": "{{name}} · Auto",
+    "noReason": "Nothing chosen yet: Auto decides when you send the next message",
+    "rule": {
+      "image": "Picture or drawing request → Codex (has an image model)",
+      "quota": "The current agent is close to its usage limit → the other agent",
+      "progress": "Progress question → standard model, low effort",
+      "brain": "Picked by Auto"
+    }
+  },
+  "autoTasks": {
+    "inProgress": "Tasks in progress: {{count}}",
+    "finished": "All {{count}} tasks finished",
+    "doneCount": "{{done}}/{{total}} finished",
+    "expand": "Show tasks",
+    "collapse": "Hide tasks",
+    "state": {
+      "queued": "Queued",
+      "running": "Running",
+      "done": "Done",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "waitingUser": "Needs your OK",
+      "merged": "Merged",
+      "declined": "Not merged"
+    },
+    "wait": {
+      "dependency": "waiting for another task",
+      "memory": "waiting for free memory",
+      "quota": "waiting for usage quota",
+      "capacity": "waiting for a free worker"
+    },
+    "noAnswer": "No answer yet.",
+    "error": "Error: {{message}}",
+    "waitingDecision": "Waiting for your decision: {{count}}",
+    "mergeFailed": "Not merged: {{message}}",
+    "decision": {
+      "needsUser": "“{{title}}” changes something that is only merged with your OK.",
+      "reviewChanges": "The cross-check by the other AI asked for changes to “{{title}}”.",
+      "reasons": "Why: {{reasons}}",
+      "allow": "Allow merge",
+      "decline": "Don't merge",
+      "failed": "Could not apply your decision: {{message}}"
+    },
+    "reason": {
+      "businessData": "business data",
+      "erp": "ERP",
+      "databaseMigration": "database migration",
+      "folderDeleted": "deleted folder",
+      "security": "security",
+      "permissions": "permissions",
+      "concurrency": "concurrency",
+      "largeChange": "large change",
+      "untested": "no tests or checks"
+    }
   }
 }

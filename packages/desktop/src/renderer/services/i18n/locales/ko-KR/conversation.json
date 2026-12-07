@@ -110,6 +110,7 @@
     "presetAssistants": "프리셋 어시스턴트"
   },
   "noAgentsAvailable": "사용 가능한 에이전트가 없습니다",
+  "noModelConfigured": "모델이 설정되지 않았습니다. 설정 페이지에서 설정하세요.",
   "createFailed": "대화 생성에 실패했습니다",
   "createError": {
     "pathVariants": {
@@ -447,6 +448,7 @@
     "count_other": "{{count}} 건"
   },
   "chat": {
+    "noModelSelected": "현재 세션에 선택된 모델이 없어 메시지를 보낼 수 없습니다",
     "sendMessageTo": "{{model}}에게 메시지 보내기",
     "processing": "처리 중...",
     "quotaExceededTitle": "모델 할당량 도달",
@@ -834,5 +836,67 @@
     "forSeconds": "{{n}}초 경과",
     "forMinutes": "{{n}}분 경과",
     "forHours": "{{n}}시간 경과"
+  },
+  "auto": {
+    "option": "Auto",
+    "label": "Auto",
+    "tooltip": "Auto: 메시지마다 Workbarn가 에이전트, 모델, 추론 강도를 고릅니다",
+    "handingOff": "Auto: 이 메시지를 {{name}}에게 넘깁니다…",
+    "reasonTitle": "Auto가 고른 이유",
+    "partReason": "{{name}}: {{reason}}",
+    "partLabel": "{{name}} · Auto",
+    "noReason": "아직 고르지 않았습니다: 다음 메시지를 보낼 때 Auto가 정합니다",
+    "rule": {
+      "image": "이미지 또는 그림 요청 → Codex (이미지 모델 있음)",
+      "quota": "현재 에이전트의 사용량이 한도에 가까움 → 다른 에이전트",
+      "progress": "진행 상황 질문 → 표준 모델, 낮은 추론 강도",
+      "brain": "Auto가 선택"
+    }
+  },
+  "autoTasks": {
+    "inProgress": "진행 중인 작업: {{count}}",
+    "finished": "작업 {{count}}개 모두 종료",
+    "doneCount": "{{done}}/{{total}} 종료",
+    "expand": "작업 보기",
+    "collapse": "작업 숨기기",
+    "state": {
+      "queued": "대기 중",
+      "running": "실행 중",
+      "done": "완료",
+      "failed": "실패",
+      "cancelled": "취소됨",
+      "waitingUser": "확인 필요",
+      "merged": "병합됨",
+      "declined": "병합 안 함"
+    },
+    "wait": {
+      "dependency": "다른 작업 대기 중",
+      "memory": "여유 메모리 대기 중",
+      "quota": "사용량 한도 대기 중",
+      "capacity": "빈 작업자 대기 중"
+    },
+    "noAnswer": "아직 답변이 없습니다.",
+    "error": "오류: {{message}}",
+    "waitingDecision": "결정 대기 중: {{count}}",
+    "mergeFailed": "병합되지 않음: {{message}}",
+    "decision": {
+      "needsUser": "“{{title}}”은(는) 사용자의 승인이 있어야만 병합되는 내용을 변경합니다.",
+      "reviewChanges": "다른 AI의 교차 검토가 “{{title}}”의 수정을 요청했습니다.",
+      "reasons": "이유: {{reasons}}",
+      "allow": "병합 허용",
+      "decline": "병합 안 함",
+      "failed": "결정을 적용할 수 없습니다: {{message}}"
+    },
+    "reason": {
+      "businessData": "업무 데이터",
+      "erp": "ERP",
+      "databaseMigration": "데이터베이스 마이그레이션",
+      "folderDeleted": "폴더 삭제",
+      "security": "보안",
+      "permissions": "권한",
+      "concurrency": "동시성",
+      "largeChange": "큰 변경",
+      "untested": "테스트나 검사 없음"
+    }
   }
 }

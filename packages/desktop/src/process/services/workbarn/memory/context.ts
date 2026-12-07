@@ -179,7 +179,8 @@ export function memoryContext(input: {
       lines.join('\n\n')
     : '';
   const tools =
-    'Memory tools (workbarn_project_memory): memory_search (every shared project and mail; include "conversations" searches what was said in archived conversations, then conversation_read shows the messages around a hit); memory_browse (categories and their topics); memory_get_details (full text and evidence of one memory; pass its scope); memory_timeline; memory_remember (durable facts, decisions, constraints, pending work; pass a subject key to update an earlier one; never passwords or tokens); map_read and map_update (the map). Conversations are archived automatically.';
+    'Memory tools (workbarn_project_memory): memory_search (every shared project and mail; include "conversations" searches what was said in archived conversations, then conversation_read shows the messages around a hit); memory_browse (categories and their topics); memory_get_details (full text and evidence of one memory; pass its scope); memory_timeline; memory_remember (durable facts, decisions, constraints, pending work; pass a subject key to update an earlier one; never passwords or tokens); map_read and map_update (the map). Conversations are archived automatically.' +
+    ' Auto (big tasks, when these tools are listed): auto_dispatch hands independent parts to background Claude Code / Codex workers (at most 4 at once; code parts get their own git worktree); auto_wait / auto_status follow them, auto_result reads an answer and its diff, auto_merge runs the tests and merges a code part (it may ask for a cross-brand review or the user’s confirmation), auto_cancel stops one. The dispatcher only splits, checks and summarizes; it does not change files itself.';
   if (!input.full)
     return {
       text: [

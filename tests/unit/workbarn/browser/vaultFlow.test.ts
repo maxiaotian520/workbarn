@@ -94,6 +94,8 @@ const tabInfo = (id: string, groupId: string, url: string): TabInfo => ({
   loading: false,
   canGoBack: false,
   canGoForward: false,
+  muted: true,
+  audible: false,
   createdAt: 0,
   lastUsedAt: 0,
   asleep: false,

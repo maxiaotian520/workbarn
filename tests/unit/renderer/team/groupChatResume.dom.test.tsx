@@ -11,10 +11,14 @@ const mocks = vi.hoisted(() => ({
   feeds: {} as Record<string, unknown[]>,
   feedIds: [] as string[],
   items: [] as Array<Record<string, unknown>>,
+  blocked: undefined as string | undefined,
+  listConversations: vi.fn(async (): Promise<{ items: unknown[] }> => ({ items: [] })),
 }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@arco-design/web-react', () => ({ Message: { info: mocks.info, error: vi.fn(), warning: vi.fn() } }));
-vi.mock('@/common', () => ({ ipcBridge: {} }));
+vi.mock('@/common', () => ({
+  ipcBridge: { database: { getUserConversations: { invoke: mocks.listConversations } } },
+}));
 vi.mock('@/renderer/pages/conversation/utils/conversationCache', () => ({
   getConversationOrNull: mocks.getConversation,
 }));
@@ -51,13 +55,20 @@ const ASSISTANTS = [
   { slot_id: 's-codex', conversation_id: 'c-codex', assistant_name: 'Codex CLI', role: 'leader' },
   { slot_id: 's-claude', conversation_id: 'c-claude', assistant_name: 'Claude Code 2', role: 'teammate' },
 ];
-const tabs = vi.hoisted(() => ({ assistants: [] as Array<Record<string, unknown>>, activeSlotId: '' }));
+const tabs = vi.hoisted(() => ({
+  assistants: [] as Array<Record<string, unknown>>,
+  activeSlotId: '',
+  setLeader: vi.fn(),
+  switchTab: vi.fn(),
+}));
 vi.mock('@/renderer/pages/team/hooks/TeamTabsContext', () => ({
   useTeamTabs: () => ({
     assistants: tabs.assistants,
     activeSlotId: tabs.activeSlotId,
     statusMap: new Map(),
     colorOf: () => 'red',
+    setLeader: tabs.setLeader,
+    switchTab: tabs.switchTab,
   }),
 }));
 
@@ -65,9 +76,12 @@ import GroupChatPane from '@/renderer/pages/team/groupChat/GroupChatPane';
 import { getSendBoxDraftHook } from '@/renderer/hooks/chat/useSendBoxDraft';
 import { rememberTeamSource } from '@/renderer/pages/team/groupChat/teamSource';
 import {
+  readMutedSlots,
+  readQuotaMutedSlots,
   readSavedGroupRound,
   saveGroupRound,
   setGroupChatEnabled,
+  setMemberMuted,
 } from '@/renderer/pages/team/groupChat/groupChatStore';
 
 const TEAM = { id: 'team-3d' } as never;
@@ -98,6 +112,8 @@ beforeEach(() => {
   mocks.feedIds = [];
   mocks.items = [];
   mocks.getConversation.mockImplementation(async () => null);
+  mocks.listConversations.mockImplementation(async () => ({ items: [] }));
+  mocks.blocked = undefined;
 });
 afterEach(() => {
   cleanup();
@@ -262,5 +278,154 @@ describe('the history of a conversation that gained members', () => {
     });
     render(plainPane('team-q'));
     await waitFor(() => expect(mocks.feedIds).toEqual(expect.arrayContaining(['c-root', 'c-part2', 'c-codex'])));
+  });
+});
+
+describe('a muted member', () => {
+  const mutedPane = () =>
+    render(
+      <GroupChatPane
+        team={TEAM}
+        renderMemberChat={(_assistant, group) => {
+          mocks.send = group.sendOverride as never;
+          mocks.decorate = group.inputDecorator;
+          mocks.blocked = group.sendBlockedHint;
+          return null;
+        }}
+      />
+    );
+
+  it('is left out of group rounds, and the member who answers is told not to give it work', async () => {
+    setGroupChatEnabled('team-3d', true);
+    tabs.assistants = [
+      ...ASSISTANTS,
+      { slot_id: 's-gemini', conversation_id: 'c-gemini', assistant_name: 'Gemini', role: 'teammate' },
+    ];
+    setMemberMuted('team-3d', 's-claude', true);
+    mocks.run.mockImplementation((input: { onHandedOff?: () => void }) => {
+      input.onHandedOff?.();
+      return Promise.resolve();
+    });
+    mutedPane();
+    await waitFor(() => expect(mocks.send).toBeDefined());
+    await act(async () => {
+      await mocks.send!({ input: 'Compare both plans', files: [] });
+    });
+    const [input, deps] = mocks.run.mock.calls[0];
+    expect(input.others).toEqual([expect.objectContaining({ slotId: 's-gemini' })]);
+    expect(deps.context({ slotId: 's-gemini' })).toContain('muted by the user for now: Claude Code 2');
+    expect(mocks.blocked).toBeUndefined();
+  });
+
+  it('cannot be talked to until it is unmuted', async () => {
+    setMemberMuted('team-3d', 's-codex', true);
+    mutedPane();
+    await waitFor(() => expect(mocks.blocked).toBe('update.workbarn.groupMemberMuted'));
+    act(() => setMemberMuted('team-3d', 's-codex', false));
+    await waitFor(() => expect(mocks.blocked).toBeUndefined());
+  });
+
+  it('is named to the member you talk to while group chat is off', async () => {
+    setMemberMuted('team-3d', 's-claude', true);
+    mutedPane();
+    await waitFor(() => expect(mocks.decorate).toBeDefined());
+    expect(mocks.decorate!('next question')).toContain('muted by the user for now: Claude Code 2');
+    expect(mocks.decorate!('/compact')).toBe('/compact');
+  });
+});
+
+describe('a member removed from the team', () => {
+  it('keeps what it said in the group record, under its own agent', async () => {
+    mocks.listConversations.mockImplementation(async () => ({
+      items: [
+        {
+          id: 'c-old-leader',
+          name: 'Claude Code',
+          created_at: 1,
+          extra: { workbarn_former_team_id: 'team-rm', workbarn_former_slot_id: 's-old' },
+          assistant: { name: 'Claude Code', backend: 'claude' },
+        },
+        { id: 'c-other', name: 'x', created_at: 2, extra: { workbarn_former_team_id: 'team-other' } },
+      ],
+    }));
+    mocks.feeds = {
+      'c-old-leader': [text('o1', 'right', 'asked the old leader', 100), text('o2', 'left', 'old leader answer', 110)],
+      'c-codex': [text('n1', 'right', 'asked the new leader', 300)],
+    };
+    render(
+      <GroupChatPane
+        team={{ id: 'team-rm' } as never}
+        renderMemberChat={(_assistant, group) => {
+          mocks.decorate = group.inputDecorator;
+          return group.messageSlot;
+        }}
+      />
+    );
+    await waitFor(() => expect(mocks.feedIds).toContain('c-old-leader'));
+    expect(mocks.feedIds).not.toContain('c-other');
+    await waitFor(() =>
+      expect(mocks.items.map((item) => (item.message as { content: { content: string } }).content.content)).toEqual([
+        'asked the old leader',
+        'old leader answer',
+        'asked the new leader',
+      ])
+    );
+    const answer = mocks.items.find((item) => item.id === 's-old:o2') as { from: { name: string } };
+    expect(answer.from.name).toBe('update.workbarn.groupFormerMember');
+  });
+});
+
+describe('a member that ran out of usage', () => {
+  const LIMIT = "You've hit your weekly limit · resets 4am (America/Los_Angeles) · out of usage credits";
+  const row = (id: string, position: string, content: string, created_at: number) => ({
+    id,
+    type: 'text',
+    position,
+    created_at,
+    content: { content },
+  });
+
+  it('is muted at once, its notice is not shown, and unmuting it sticks', async () => {
+    mocks.feeds = {
+      'c-claude': [row('q', 'right', 'Hi', 100), row('n', 'left', LIMIT, 110)],
+      'c-codex': [row('q2', 'right', 'Hi', 200), row('a', 'left', 'Hello!', 210)],
+    };
+    const withTimeline = () => (
+      <GroupChatPane team={TEAM} renderMemberChat={(_assistant, group) => <>{group.messageSlot}</>} />
+    );
+    const view = render(withTimeline());
+    await waitFor(() => expect(readMutedSlots('team-3d')).toEqual(['s-claude']));
+    expect(readQuotaMutedSlots('team-3d')).toEqual(['s-claude']);
+    expect(mocks.info).toHaveBeenCalledWith('update.workbarn.groupQuotaMuted');
+    expect(mocks.items.map((item) => item.id)).toEqual(['s-codex:q2', 's-codex:a']);
+    // The teammate was muted, not the leader: the crown stays.
+    expect(tabs.setLeader).not.toHaveBeenCalled();
+    act(() => setMemberMuted('team-3d', 's-claude', false));
+    view.rerender(withTimeline());
+    await waitFor(() => expect(readQuotaMutedSlots('team-3d')).toEqual([]));
+    expect(readMutedSlots('team-3d')).toEqual([]);
+  });
+
+  it('as the leader, hands the crown and the send box to the next member that can speak', async () => {
+    mocks.feeds = { 'c-codex': [row('q', 'right', 'Hi', 100), row('n', 'left', LIMIT, 110)] };
+    render(plainPane('team-3d'));
+    await waitFor(() => expect(tabs.setLeader).toHaveBeenCalledWith('s-claude'));
+    expect(tabs.switchTab).toHaveBeenCalledWith('s-claude');
+  });
+
+  it('found out in a round, is muted too', async () => {
+    setGroupChatEnabled('team-3d', true);
+    mocks.run.mockImplementation((input: { onHandedOff?: () => void }) => {
+      input.onHandedOff?.();
+      return Promise.resolve();
+    });
+    pane();
+    await waitFor(() => expect(mocks.send).toBeDefined());
+    await act(async () => {
+      await mocks.send!({ input: 'Compare both plans', files: [] });
+    });
+    const deps = mocks.run.mock.calls[0][1];
+    act(() => deps.onQuota({ slotId: 's-claude', name: 'Claude Code 2' }));
+    expect(readMutedSlots('team-3d')).toEqual(['s-claude']);
   });
 });

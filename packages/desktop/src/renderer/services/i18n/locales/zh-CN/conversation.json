@@ -110,6 +110,7 @@
     "presetAssistants": "预设助手"
   },
   "noAgentsAvailable": "没有可用的 Agent",
+  "noModelConfigured": "未配置模型，请前往设置页面配置。",
   "createFailed": "创建会话失败",
   "createError": {
     "pathVariants": {
@@ -447,6 +448,7 @@
     "count_other": "{{count}} 条"
   },
   "chat": {
+    "noModelSelected": "当前会话未选择模型，无法发送消息",
     "sendMessageTo": "发送消息到 {{model}}",
     "processing": "正在处理中……",
     "quotaExceededTitle": "模型额度已用尽",
@@ -834,5 +836,67 @@
     "forSeconds": "已 {{n}} 秒",
     "forMinutes": "已 {{n}} 分钟",
     "forHours": "已 {{n}} 小时"
+  },
+  "auto": {
+    "option": "Auto",
+    "label": "Auto",
+    "tooltip": "Auto：每条消息由 Workbarn 自动选择 agent、模型和强度",
+    "handingOff": "Auto：这条消息交给 {{name}}…",
+    "reasonTitle": "Auto 的选择理由",
+    "partReason": "{{name}}：{{reason}}",
+    "partLabel": "{{name}} · Auto",
+    "noReason": "还没有选择：发送下一条消息时 Auto 再决定",
+    "rule": {
+      "image": "图片或画图 → Codex（有图像模型）",
+      "quota": "当前 agent 额度快用完 → 换另一个",
+      "progress": "问进度 → 标准模型、低强度",
+      "brain": "由 Auto 选择"
+    }
+  },
+  "autoTasks": {
+    "inProgress": "{{count}} 个任务进行中",
+    "finished": "全部 {{count}} 个任务已结束",
+    "doneCount": "{{done}}/{{total}} 已结束",
+    "expand": "展开任务",
+    "collapse": "收起任务",
+    "state": {
+      "queued": "排队中",
+      "running": "进行中",
+      "done": "完成",
+      "failed": "失败",
+      "cancelled": "已取消",
+      "waitingUser": "等你确认",
+      "merged": "已合并",
+      "declined": "未合并"
+    },
+    "wait": {
+      "dependency": "等前置任务",
+      "memory": "等空闲内存",
+      "quota": "等额度",
+      "capacity": "等空闲工人"
+    },
+    "noAnswer": "还没有回答。",
+    "error": "出错：{{message}}",
+    "waitingDecision": "等你决定：{{count}}",
+    "mergeFailed": "未合并：{{message}}",
+    "decision": {
+      "needsUser": "“{{title}}”改动了需要你同意才能合并的内容。",
+      "reviewChanges": "另一个 AI 的交叉审查要求修改“{{title}}”。",
+      "reasons": "原因：{{reasons}}",
+      "allow": "允许合并",
+      "decline": "不合并",
+      "failed": "无法执行你的决定：{{message}}"
+    },
+    "reason": {
+      "businessData": "业务数据",
+      "erp": "ERP",
+      "databaseMigration": "数据库迁移",
+      "folderDeleted": "删除了文件夹",
+      "security": "安全",
+      "permissions": "权限",
+      "concurrency": "并发",
+      "largeChange": "改动较大",
+      "untested": "没有测试或检查"
+    }
   }
 }

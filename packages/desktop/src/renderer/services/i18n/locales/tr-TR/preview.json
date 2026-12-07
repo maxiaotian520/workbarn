@@ -186,6 +186,8 @@
     "back": "Geri",
     "forward": "İleri",
     "reload": "Yeniden yükle",
+    "mute": "Sesi kapat",
+    "unmute": "Sesi aç",
     "stop": "Yüklemeyi durdur",
     "addressPlaceholder": "URL girin veya arayın",
     "loading": "Yükleniyor",

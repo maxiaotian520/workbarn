@@ -61,6 +61,38 @@
   "minimize": "Minimizar",
   "restoreUpdateNotification": "Restaurar progreso de actualización",
   "preparingInstall": "Preparing...",
+  "migration": {
+    "capsule": "Una carta a nuestros usuarios",
+    "letter": {
+      "title": "Una carta del equipo de Workbarn",
+      "whyTitle": "¿Por qué este cambio?",
+      "whyLead": "El modelo anterior — distribuir un instalador que cada uno ejecuta en local — no podía sostener la experiencia que queremos ofrecerle:",
+      "whyReason1": "Una vez distribuido el instalador, ya no podíamos alcanzarlo: las correcciones no llegaban a tiempo y las últimas skills y asistentes no podían sincronizarse;",
+      "whyReason2": "Mantener instaladores fiables para Mac y Windows exige una inversión continua en firma, certificación y seguridad;",
+      "whyReason3": "Las capacidades tan esperadas — múltiples cuentas, sincronización de datos, un compañero móvil más seguro — necesitan una base de servicios más segura y profesional.",
+      "promisesTitle": "Actualice con confianza:",
+      "promise2": "Sus datos locales se conservan tal cual: tras el primer inicio de sesión, la nueva versión hereda en el mismo lugar sus conversaciones, ajustes y claves API, sin necesidad de reconfigurar nada. Se trata de una migración única: una vez completada, la nueva versión pasa a custodiar esos datos y la versión actual deja de ser su punto de acceso;",
+      "promise3": "La nueva versión no exige ningún consumo: seguirá usando Workbarn como hasta ahora, y lo que hoy es gratis seguirá siendo gratis;",
+      "choicesTitle": "Usted sigue siendo libre de elegir:",
+      "choice2": "Si prefiere el DIY local, siga descargando el código open source y empaquételo usted mismo.",
+      "closing": "Por último, gracias por acompañar a Workbarn hasta aquí; esperamos encontrarle en la nueva versión.",
+      "signature": "El equipo de Workbarn",
+      "downloadNew": "Descargar la nueva versión",
+      "greeting": "Estimado usuario de Workbarn:",
+      "whyOutroPrefix": "Por ello, ",
+      "whyOutroBold": "la nueva versión requiere iniciar sesión para usarse",
+      "whyOutroSuffix": " (se admite el inicio de sesión con Google, y pronto habrá más opciones). Queremos construir Workbarn como un producto de verdad, a largo plazo: con las cuentas, todo esto por fin tiene un punto de partida, y podremos responder mucho mejor a sus reportes.",
+      "choice1Bold": "Si usa Workbarn a diario, le recomendamos actualizar a la nueva versión",
+      "choice1Rest": ": las nuevas capacidades, skills y asistentes le llegarán primero, y los próximos servicios basados en cuenta, como la sincronización de datos, se abrirán sin fricciones;",
+      "promise1Bold": "Sus conversaciones y archivos siguen en local",
+      "promise1Rest": ": los agentes se ejecutan en su propio ordenador, y sus conversaciones y archivos nunca se suben a nuestros servidores;",
+      "introPrefix": "Gracias por su apoyo continuo a Workbarn. ",
+      "introBold": "Esta es una invitación para descargar la nueva versión de Workbarn",
+      "introSuffix": ": a partir de ahora, los instaladores y las actualizaciones se entregarán a través de nuestra web oficial y ya no mediante GitHub Releases. Le invitamos sinceramente a obtener la nueva versión en la web.",
+      "promise4": "El repositorio open source sigue activo, las funciones principales se mantienen sincronizadas y el espíritu open source permanece.",
+      "noRush": "Si prefiere esperar, la versión actual seguirá funcionando con normalidad; simplemente dejará de recibir actualizaciones. Pero en cuanto complete el primer inicio de sesión en la nueva versión, sus datos locales ya se habrán trasladado allí, así que utilice la nueva versión como punto de acceso habitual."
+    }
+  },
   "workbarn": {
     "title": "Update Center",
     "workspace": "Project Workspace",
@@ -302,7 +334,8 @@
       "source": {
         "brain": "Cerebro",
         "cache": "Reutilizada",
-        "fallback": "Sin asignar"
+        "fallback": "Sin asignar",
+        "rule": "Regla"
       },
       "kind": {
         "chat": "Chat",
@@ -310,7 +343,8 @@
         "team-member": "Miembro del equipo",
         "improvement": "Automejora",
         "upgrade": "Actualización upstream",
-        "routine": "Tarea en segundo plano"
+        "routine": "Tarea en segundo plano",
+        "auto": "Agente Auto"
       }
     },
     "projectMembers": "Miembros",
@@ -393,7 +427,11 @@
       "rulesOffDone": "Reglas de Code desactivadas para «{{name}}».",
       "rulesTag": "Reglas de Code activadas",
       "rulesCheckbox": "Proyecto de programación: las conversaciones llevan las reglas de Code y la habilidad coding"
-    }
+    },
+    "groupFormerMember": "{{name}} (eliminado)",
+    "groupMemberMuted": "{{name}} está silenciado. Elige otro miembro o quita el silencio en su pestaña.",
+    "groupError_quota": "{{name}} se quedó sin cuota y se silenció.",
+    "groupQuotaMuted": "{{name}} se quedó sin cuota, así que se silenció y ya no participa en el chat de grupo. Quita el silencio en su pestaña cuando se renueve la cuota."
   },
   "apps": {
     "title": "Apps",
@@ -632,6 +670,7 @@
     "steps": "Pasos",
     "stepModels": "Modelos: actualizar las CLI y las listas de modelos",
     "stepRules": "Revisión de reglas y habilidades",
+    "stepRouting": "Auditoría de asignación de modelos: resumir los informes diarios de la semana",
     "stepBugs": "Búsqueda de errores: tipos, pruebas, registros",
     "statusPending": "En espera",
     "statusRunning": "En curso",
@@ -643,6 +682,7 @@
     "kindModels": "Modelos",
     "kindRules": "Reglas",
     "kindSkills": "Habilidades",
+    "kindRouting": "Asignación de modelos",
     "kindBug": "Errores",
     "severityHigh": "Alta",
     "severityMedium": "Media",

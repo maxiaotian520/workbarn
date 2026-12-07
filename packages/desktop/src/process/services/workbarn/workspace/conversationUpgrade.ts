@@ -44,7 +44,8 @@ export type UpgradeContext = {
   agents: Record<string, UpgradeAgent>;
   /** Names of the MCP servers that exist and are enabled, by id. */
   mcpNames: Record<string, string>;
-  memoryServer: (scope: string, engine: Engine, model?: string, effort?: string) => SessionServer;
+  /** `caller`: the conversation's id, so the memory tools know whose they are (Auto dispatcher tools). */
+  memoryServer: (scope: string, engine: Engine, model?: string, effort?: string, caller?: string) => SessionServer;
   /** The memory scope of a conversation without a memory server yet (its project, or mail); none to skip. */
   scopeOf: (extra: Json) => string | undefined;
   /** The in-app browser's tools for conversations; none to leave every conversation as it is. */
@@ -140,7 +141,8 @@ export function upgradeExtra(extra: Json, ctx: UpgradeContext, id?: string): Upg
       scope,
       engine,
       typeof next.current_model_id === 'string' ? next.current_model_id : undefined,
-      typeof extra.thought_level === 'string' ? extra.thought_level : undefined
+      typeof extra.thought_level === 'string' ? extra.thought_level : undefined,
+      id
     );
     if (!memory || !same(memory.transport, server.transport)) {
       next.session_mcp_servers = [...sessions.filter((row) => row.name !== MEMORY_SERVER), server];

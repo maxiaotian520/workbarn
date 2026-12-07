@@ -247,12 +247,88 @@ export type PlatformAction =
   | 'routeTeamEvent'
   | 'routingStatus'
   | 'routingSettings'
+  | 'autoRoute'
+  | 'autoSignal'
   | 'libraryScan'
   | 'libraryRead'
   | 'librarySave'
   | 'libraryReveal'
   | 'taskStatus'
-  | 'taskStop';
+  | 'taskStop'
+  /** Auto agent phase 2: the background worker tasks of one conversation (`{ rootId }` → `AutoTasksView`). */
+  | 'autoTasks'
+  /**
+   * Auto agent phase 2: the user's answer to a task waiting for them (`{ id, decision: 'allow' | 'decline' }` →
+   * the merge result for `allow`, the task view for `decline`).
+   */
+  | 'autoTaskDecision';
+
+/** Auto agent phase 2: the CLI brand a background worker runs on. */
+export type AutoBrand = 'claude' | 'codex';
+/**
+ * State of one background worker task: waiting to start, working, its answer is in, it failed or was stopped,
+ * its changes wait for the user's confirmation before merging, its changes were merged into the project, or the
+ * user decided not to merge them.
+ */
+export type AutoTaskState =
+  | 'queued'
+  | 'running'
+  | 'done'
+  | 'failed'
+  | 'cancelled'
+  | 'waiting_user'
+  | 'merged'
+  | 'declined';
+/**
+ * Why a change of a code task is not merged on its own: business data, ERP, database migrations, deleted folders
+ * (the user decides), security, permissions, concurrency, a large change, or no test or check could run (another
+ * brand reviews it first).
+ */
+export type AutoRiskReason =
+  | 'business_data'
+  | 'erp'
+  | 'database_migration'
+  | 'folder_deleted'
+  | 'security'
+  | 'permissions'
+  | 'concurrency'
+  | 'large_change'
+  | 'untested';
+/**
+ * What a `waiting_user` task waits for: the user's OK for a change that is never merged on its own (`needs_user`),
+ * or for a change the cross-brand review asked to change (`review_changes`, with the review's findings).
+ */
+export type AutoPendingView = {
+  kind: 'needs_user' | 'review_changes';
+  reasons: AutoRiskReason[];
+  findings?: string;
+};
+/** Why a queued task has not started: a dependency, free memory, the brand's usage quota, or all workers busy. */
+export type AutoWaitReason = 'dependency' | 'memory' | 'quota' | 'capacity';
+/** One worker task as the progress card in the dispatcher's conversation shows it. */
+export type AutoTaskView = {
+  id: string;
+  title: string;
+  brand: AutoBrand;
+  model: string;
+  kind: 'code' | 'other';
+  state: AutoTaskState;
+  waitReason?: AutoWaitReason;
+  createdAt: number;
+  startedAt?: number;
+  endedAt?: number;
+  /** The worker's final answer (shortened). */
+  result?: string;
+  error?: string;
+  /** Only while `waiting_user`: what the user's "Allow merge" / "Don't merge" decides. */
+  pending?: AutoPendingView;
+  /** The last merge attempt. */
+  merge?: { status: string; message: string };
+  /** A cross-brand review task: the task whose change it reviews. */
+  reviewOf?: string;
+};
+/** The worker tasks dispatched from one conversation (its root id when the agent was switched). */
+export type AutoTasksView = { rootId: string; tasks: AutoTaskView[] };
 
 /** A conversation's task as the follow-up (任务管家) sees it; shown beside the send box. */
 export type TaskStatus = {
@@ -311,7 +387,7 @@ export const DEFAULT_ROUTING_SETTINGS: RoutingSettings = {
 };
 export type RoutingComplexity = 'trivial' | 'simple' | 'moderate' | 'complex' | 'critical';
 /** Where a task comes from; the brain weighs coordination, implementation and routine work differently. */
-export type RoutingKind = 'chat' | 'team-lead' | 'team-member' | 'improvement' | 'upgrade' | 'routine';
+export type RoutingKind = 'chat' | 'team-lead' | 'team-member' | 'improvement' | 'upgrade' | 'routine' | 'auto';
 export type RoutingDecision = {
   at: string;
   kind: RoutingKind;
@@ -324,9 +400,56 @@ export type RoutingDecision = {
   previousEffort?: string;
   complexity?: RoutingComplexity;
   reason: string;
-  /** `brain` = live decision, `cache` = reused routine decision, `fallback` = brain unavailable, nothing changed. */
-  source: 'brain' | 'cache' | 'fallback';
+  /**
+   * `brain` = live decision, `cache` = reused routine decision, `fallback` = brain unavailable, nothing changed,
+   * `rule` = an Auto agent rule decided without the brain.
+   */
+  source: 'brain' | 'cache' | 'fallback' | 'rule';
   durationMs: number;
+  /** Auto agent only: the conversation (thread root) the message belongs to. */
+  rootId?: string;
+  /** Auto agent only: the backend chosen for the message. */
+  backend?: string;
+  /** Auto agent only: the rule that decided without the brain (null: the brain decided). */
+  ruleHit?: AutoRuleHit | null;
+  /** Auto agent only: how long the decision kept the message waiting. */
+  latencyMs?: number;
+  /** Auto agent only: what the user did after the answer (re-asked, edited and re-ran, stopped). */
+  signals?: AutoSignal[];
+  /** Auto agent `progress` rule only: the model and effort the next ordinary message switches back to. */
+  returnTo?: { model?: string; effort?: string };
+};
+/**
+ * Why the Auto agent decided without asking the brain: `image` (attachment or drawing request → Codex), `followUp`
+ * (short follow-up, keep the agent), `quota` (the current CLI used ≥ 90% of its usage), `short` (short message, keep),
+ * `fallback` (the brain timed out or failed, keep), `progress` (a short "is it done?" question: standard model, low
+ * effort; the next ordinary message switches back).
+ */
+export type AutoRuleHit = 'image' | 'followUp' | 'quota' | 'short' | 'fallback' | 'progress';
+/** Outcome signals the renderer reports for the latest Auto decision of a conversation. */
+export type AutoSignal = 'reask' | 'edit' | 'stop';
+export const AUTO_SIGNALS: readonly AutoSignal[] = ['reask', 'edit', 'stop'];
+/** What the renderer asks before a message of an Auto conversation is sent. */
+export type AutoRouteRequest = {
+  rootId: string;
+  /** The backend answering now (`claude`, `codex`, or another ACP agent). */
+  backend: string;
+  model?: string;
+  effort?: string;
+  text: string;
+  hasImage: boolean;
+};
+/** The Auto agent's choice for one message. `backend` is the current one when nothing changes. */
+export type AutoDecision = {
+  backend: string;
+  /** Undefined: keep the current (or the agent's default) model. */
+  model?: string;
+  effort?: string;
+  reason: string;
+  ruleHit: AutoRuleHit | null;
+  latencyMs: number;
+  /** A big job: the chosen agent acts as dispatcher and splits it into parallel workers (auto_dispatch). */
+  parallel?: boolean;
 };
 export type RoutingState = { settings: RoutingSettings; decisions: RoutingDecision[] };
 /** What the renderer may show after a session was routed. */
@@ -789,7 +912,7 @@ export type RevertPreview = {
   };
 };
 export type RevertResult = { restored: number; deleted: number; beforeRevert: string };
-export type MaintenanceStepId = 'models' | 'rules' | 'bugs';
+export type MaintenanceStepId = 'models' | 'rules' | 'routing' | 'bugs';
 export type MaintenanceStep = {
   id: MaintenanceStepId;
   status: 'pending' | 'running' | 'done' | 'failed';
@@ -801,7 +924,8 @@ export type MaintenanceStep = {
 };
 export type MaintenanceFinding = {
   id: string;
-  kind: 'models' | 'rules' | 'skills' | 'bug';
+  /** routing: model-allocation audit (daily reports rolled up weekly). */
+  kind: 'models' | 'rules' | 'skills' | 'routing' | 'bug';
   severity: 'high' | 'medium' | 'low';
   title: string;
   detail: string;

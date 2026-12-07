@@ -28,6 +28,7 @@ import type { IStartOnBootStatus } from '@/common/adapter/ipcBridge';
 import { restartApplication } from './restartApplication';
 import { showNotification } from './notificationBridge';
 import { MAX_AUTO_CONTINUES, taskLoop } from '@process/startup/taskLoop';
+import { autoTasksView, decideAutoTask, startAutoWorkers } from '@process/services/workbarn/auto';
 import i18n from '@process/services/i18n';
 import {
   DESK_ACTIONS,
@@ -210,6 +211,14 @@ export function initApplicationBridge(): void {
           conversation_id: conversationId,
         })
     );
+    // Auto agent phase 2: the dispatcher tools' worker queue; the progress card follows its changes.
+    startAutoWorkers({
+      stateDir: process.env.WORKBARN_TEST_STATE_ROOT || path.join(root, 'data', 'platform'),
+      knowledge: service.knowledge,
+      usage: service.usage,
+      locale: () => i18n.language || 'zh-CN',
+      emit: (view) => ipcBridge.autoTasks.changed.emit(view),
+    });
   }
   ipcMain.handle('workbarn:request', async (event, action: PlatformAction, payload: Record<string, unknown>) => {
     const expected = pathToFileURL(path.join(app.getAppPath(), 'out/renderer/index.html')).href;
@@ -220,6 +229,14 @@ export function initApplicationBridge(): void {
     // 桌面小助手: its state, its window, and opening the main window on one of its items.
     if (DESK_ACTIONS.has(action)) return handleDeskRequest(action, payload, event.sender);
     // 任务管家: the task state beside a send box, and "the user pressed stop" (no automatic follow-up then).
+    // Auto agent phase 2: the worker tasks of one conversation (progress card).
+    if (action === 'autoTasks') return autoTasksView(String(payload.rootId ?? ''));
+    // The user's "Allow merge" / "Don't merge" on the progress card (never the dispatcher's word).
+    if (action === 'autoTaskDecision') {
+      const decision = payload.decision;
+      if (decision !== 'allow' && decision !== 'decline') throw new Error('Invalid decision.');
+      return decideAutoTask(String(payload.id ?? ''), decision);
+    }
     if (action === 'taskStatus' || action === 'taskStop') {
       const loop = taskLoop();
       const id = String(payload.conversationId ?? '');
@@ -325,6 +342,8 @@ export function initApplicationBridge(): void {
         'routePrepare',
         'routeTeamEvent',
         'routingStatus',
+        'autoRoute',
+        'autoSignal',
         'knowledgeStatus',
         'status',
         'memoryView',

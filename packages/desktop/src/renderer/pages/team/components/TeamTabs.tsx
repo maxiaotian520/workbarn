@@ -1,7 +1,7 @@
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { CloseSmall, Crown, Drag, Edit, Plus } from '@icon-park/react';
+import { CloseSmall, Crown, Drag, Edit, Plus, VolumeMute, VolumeNotice } from '@icon-park/react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TeammateStatus } from '@/common/types/team/teamTypes';
@@ -10,6 +10,7 @@ import AgentStatusBadge from './AgentStatusBadge';
 import TeamAgentIdentity from './TeamAgentIdentity';
 import { useTeamTabs } from '../hooks/TeamTabsContext';
 import TeamAddMemberPopover from './memberPicker/TeamAddMemberPopover';
+import { setMemberMuted, useGroupChatState } from '../groupChat/groupChatStore';
 
 const TAB_OVERFLOW_THRESHOLD = 10;
 
@@ -35,6 +36,11 @@ type TeamTabViewProps = {
   onRemove?: (slot_id: string) => void;
   /** Make this member the Leader (shown on hover for every non-leader member). */
   onSetLeader?: (slot_id: string) => void;
+  /** Muted by the user (e.g. out of quota): takes no part until unmuted. */
+  muted?: boolean;
+  /** Muted automatically because it ran out of usage (the hint says so). */
+  outOfUsage?: boolean;
+  onToggleMute?: (slot_id: string) => void;
 };
 
 const TeamTabView: React.FC<TeamTabViewProps> = ({
@@ -54,6 +60,9 @@ const TeamTabView: React.FC<TeamTabViewProps> = ({
   onRename,
   onRemove,
   onSetLeader,
+  muted = false,
+  outOfUsage = false,
+  onToggleMute,
 }) => {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
@@ -120,13 +129,14 @@ const TeamTabView: React.FC<TeamTabViewProps> = ({
       data-testid={`team-tab-${slot_id}`}
       data-team-tab-role={isLeader ? 'leader' : 'teammate'}
       data-active={isActive ? 'true' : 'false'}
+      data-muted={muted ? 'true' : 'false'}
       className='relative flex items-center gap-6px ps-6px pe-10px h-34px max-w-220px cursor-pointer rounded-999px border border-solid transition-colors duration-150 shrink-0 bg-[color:var(--bg-2)]'
       style={{
         ['--mc' as string]: color,
         borderColor: isActive ? color : 'transparent',
         transform: CSS.Transform.toString(transform),
         transition,
-        opacity: isDragging ? 0.72 : undefined,
+        opacity: isDragging ? 0.72 : muted ? 0.55 : undefined,
         zIndex: isDragging ? 1 : undefined,
       }}
       onMouseEnter={() => setHovered(true)}
@@ -170,6 +180,15 @@ const TeamTabView: React.FC<TeamTabViewProps> = ({
               ‼️
             </span>
           )}
+          {muted && (
+            <span
+              data-testid={`team-tab-muted-${slot_id}`}
+              title={outOfUsage ? t('team.mute.quotaHint') : t('team.mute.mutedHint')}
+              className='shrink-0 flex items-center text-[color:var(--text-tertiary)]'
+            >
+              <VolumeMute theme='outline' size='12' fill='currentColor' />
+            </span>
+          )}
           <TeamAgentIdentity
             assistant_name={assistant_name}
             assistant_backend={assistant_backend}
@@ -206,6 +225,25 @@ const TeamTabView: React.FC<TeamTabViewProps> = ({
           onClick={startEditing}
         >
           <Edit theme='outline' size='13' fill='currentColor' />
+        </span>
+      )}
+      {showHoverActions && onToggleMute && (
+        <span
+          role='button'
+          title={muted ? t('team.mute.unmute') : t('team.mute.mute')}
+          aria-label={muted ? t('team.mute.unmute') : t('team.mute.mute')}
+          data-testid={`team-tab-mute-${slot_id}`}
+          className='shrink-0 flex items-center justify-center w-20px h-20px rounded-6px text-[color:var(--text-secondary)] hover:bg-[color:var(--bg-3)] hover:text-[color:var(--text-primary)] transition-colors duration-150'
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleMute(slot_id);
+          }}
+        >
+          {muted ? (
+            <VolumeNotice theme='outline' size='13' fill='currentColor' />
+          ) : (
+            <VolumeMute theme='outline' size='13' fill='currentColor' />
+          )}
         </span>
       )}
       {showHoverActions && !isLeader && onSetLeader && (
@@ -266,7 +304,9 @@ const TeamTabs: React.FC<TeamTabsProps> = ({ onTabClick, pendingCounts, warmingU
     reorderAssistants,
     addAssistant,
     colorOf,
+    team_id,
   } = useTeamTabs();
+  const { muted, quotaMuted } = useGroupChatState(team_id);
   // 胶囊操作（增/删/改名）只在「warmup 进行中」禁用。warmup 一旦结束——无论成功还是失败——
   // 就全部放开。后端对增删改成员本身有并发锁保证串行，前端不需要再叠一层忙碌禁用
   // （否则删完一个成员，后端重建剩余成员时又会把胶囊锁住，出现「删一个卡一下」的怪体验）。
@@ -370,6 +410,9 @@ const TeamTabs: React.FC<TeamTabsProps> = ({ onTabClick, pendingCounts, warmingU
                     }
                     onRemove={removeAssistant && !memberOpsDisabled ? (sid) => void removeAssistant(sid) : undefined}
                     onSetLeader={setLeader && !memberOpsDisabled ? setLeader : undefined}
+                    muted={muted.includes(assistant.slot_id)}
+                    outOfUsage={quotaMuted.includes(assistant.slot_id)}
+                    onToggleMute={(sid) => setMemberMuted(team_id, sid, !muted.includes(sid))}
                   />
                 );
               })}

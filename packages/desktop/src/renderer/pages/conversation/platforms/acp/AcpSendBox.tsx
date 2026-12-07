@@ -55,6 +55,7 @@ import { buildSendFailureError } from './buildSendFailureError';
 import { recycleRuntimeAfterStop } from '@/renderer/components/agent/AcpRuntimeRestartButton';
 import { wakeConversationRuntime } from '@/renderer/pages/conversation/utils/ensureConversationRuntime';
 import { pendingHandOffContext, requestsWithoutReply } from '@/renderer/components/agentThread/agentThread';
+import { noteAutoStop } from '@/renderer/components/agentThread/autoAgent';
 import { buildEditedInput } from '@/renderer/hooks/editResend/editedTurns';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
 import { useAcpInitialMessage } from './useAcpInitialMessage';
@@ -120,6 +121,10 @@ const AcpSendBox: React.FC<{
   agent_name?: string;
   messageState: UseAcpMessageReturn;
   teamSendMessage?: (payload: { input: string; files: ChatFileRef[] }) => Promise<void>;
+  /** Runs before a message is sent here (e.g. Auto picking the agent); resolving true means it was sent elsewhere. */
+  beforeSend?: (payload: { input: string; files: ChatFileRef[] }) => Promise<boolean | string>;
+  /** Gets every change of the draft text (e.g. Auto preparing its decision while the user types). */
+  onDraftChange?: (draft: string) => void;
   teamRuntime?: TeamSendBoxRuntime;
   sendBoxExtra?: (input: string, clear: () => void) => React.ReactNode;
 }> = ({
@@ -129,6 +134,8 @@ const AcpSendBox: React.FC<{
   agent_name,
   messageState,
   teamSendMessage,
+  beforeSend,
+  onDraftChange,
   teamRuntime,
   sendBoxExtra,
 }) => {
@@ -245,6 +252,9 @@ const AcpSendBox: React.FC<{
   useEffect(() => {
     if (hasDraft && !teamPermission) wakeConversationRuntime(conversation_id);
   }, [conversation_id, hasDraft, teamPermission]);
+  useEffect(() => {
+    onDraftChange?.(content);
+  }, [content, onDraftChange]);
   const { setSendBoxHandler } = usePreviewContext();
 
   // Use useLatestRef to keep latest setters to avoid re-registering handler
@@ -391,6 +401,14 @@ const AcpSendBox: React.FC<{
 
         // A message delivered mid-turn: the request being answered has no reply yet, but it is not lost.
         const midTurn = isAnsweringRef.current;
+        // Auto picks the agent before the message goes out (never for a message delivered into a running reply).
+        const autoOutcome = beforeSend && !midTurn ? await beforeSend({ input, files }) : false;
+        if (autoOutcome === true) {
+          emitter.emit('chat.history.refresh');
+          return;
+        }
+        // A big job goes out with Auto's hidden dispatcher note (the visible message stays as typed).
+        if (typeof autoOutcome === 'string') input = autoOutcome;
         markSendStarted();
         pendingBubble = showOptimisticMessage({ conversation_id, input, files });
         setAiProcessing(true);
@@ -509,6 +527,7 @@ Please check your local CLI tool authentication status`,
       t,
       teamPermission,
       teamSendMessage,
+      beforeSend,
     ]
   );
 
@@ -874,7 +893,13 @@ Please check your local CLI tool authentication status`,
   const handleStop = (): Promise<void> => stopTurn(false);
   const effectiveHandleStop = teamRuntime?.onStop ?? handleStop;
   /** The stop button: cancels the reply and also ends sub-agents and background commands. */
-  const handleUserStop = teamRuntime?.onStop ?? ((): Promise<void> => stopTurn(true));
+  const handleUserStop =
+    teamRuntime?.onStop ??
+    ((): Promise<void> => {
+      // In an Auto conversation, stopping a reply is an outcome signal for the decision that picked its agent.
+      noteAutoStop(conversation_id);
+      return stopTurn(true);
+    });
   const handleSendNowQueued = useCallback(
     async (item: ConversationCommandQueueItem) => {
       // A group chat round owns the team right now: keep the item, and do not stop the member to send it.

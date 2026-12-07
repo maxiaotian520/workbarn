@@ -134,19 +134,26 @@ export function recheckPrompt(
   ].join('\n\n');
 }
 
-/** The extra files the findings name (beyond the rule sources), read with a size cap; relative paths are in `base`. */
+/**
+ * The extra files the findings name (beyond the rule sources), read with a size cap. A relative path is looked up in
+ * `base` (the source workspace: `packages/...`) and then in `fallback` (the platform root: `data/...`).
+ */
 export function findingFiles(
   findings: MaintenanceFinding[],
   home: string,
   base: string,
-  skip: string[]
+  skip: string[],
+  fallback?: string
 ): Array<{ path: string; content: string }> {
   const skipped = new Set(skip.map((file) => path.resolve(file).toLowerCase()));
   const seen = new Set<string>();
   const result: Array<{ path: string; content: string }> = [];
   for (const finding of findings)
     for (const file of finding.files ?? []) {
-      const full = path.resolve(base, expandHome(file, home));
+      const expanded = expandHome(file, home);
+      const inBase = path.resolve(base, expanded);
+      const full =
+        fallback && !path.isAbsolute(expanded) && !fs.existsSync(inBase) ? path.resolve(fallback, expanded) : inBase;
       const key = full.toLowerCase();
       if (seen.has(key) || skipped.has(key) || result.length >= 12) continue;
       seen.add(key);

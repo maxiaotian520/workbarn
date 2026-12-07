@@ -55,7 +55,12 @@ export function decodeHeader(value) {
         const bytes =
           kind.toLowerCase() === 'b'
             ? Buffer.from(data, 'base64')
-            : Buffer.from(data.replace(/_/g, ' ').replace(/=([0-9a-f]{2})/gi, (_match, hex) => String.fromCharCode(parseInt(hex, 16))), 'latin1');
+            : Buffer.from(
+                data
+                  .replace(/_/g, ' ')
+                  .replace(/=([0-9a-f]{2})/gi, (_match, hex) => String.fromCharCode(parseInt(hex, 16))),
+                'latin1'
+              );
         return new TextDecoder(charset).decode(bytes);
       } catch {
         return whole;
@@ -68,15 +73,21 @@ export function decodeHeader(value) {
  * `sentToday` is how many such sends this account already made today.
  */
 export function autoSendDecision({ account, headers, now = new Date(), sentToday = 0, rules = AUTO_SEND_RULES }) {
-  const values = (name) => (headers ?? []).filter((item) => String(item?.name).toLowerCase() === name).map((item) => String(item.value ?? '').trim());
+  const values = (name) =>
+    (headers ?? [])
+      .filter((item) => String(item?.name).toLowerCase() === name)
+      .map((item) => String(item.value ?? '').trim());
   const no = (reason) => ({ allowed: false, reason });
   if (values('cc').some(Boolean) || values('bcc').some(Boolean)) return no('the draft has Cc or Bcc recipients');
   const to = values('to');
   const match = to.length === 1 ? ONE_ADDRESS.exec(to[0]) : null;
-  if (!match || (match[1] ?? match[2]).toLowerCase() !== account) return no('the only recipient must be the account itself');
+  if (!match || (match[1] ?? match[2]).toLowerCase() !== account)
+    return no('the only recipient must be the account itself');
   const subjects = values('subject');
   const subject = subjects.length === 1 ? decodeHeader(subjects[0]) : '';
-  const rule = rules.find((item) => item.account === account && item.subjectPrefix && subject.startsWith(item.subjectPrefix));
+  const rule = rules.find(
+    (item) => item.account === account && item.subjectPrefix && subject.startsWith(item.subjectPrefix)
+  );
   if (!rule) return no('no rule for this subject');
   if (!(now.getTime() < new Date(rule.expires).getTime())) return no('the rule has expired');
   if (!(sentToday < rule.dailyLimit)) return no(`the daily limit of ${rule.dailyLimit} is reached`);

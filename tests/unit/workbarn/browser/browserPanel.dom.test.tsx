@@ -42,6 +42,8 @@ const tab = (id: string, extra: Partial<BrowserTab> = {}): BrowserTab => ({
   loading: false,
   canGoBack: false,
   canGoForward: false,
+  muted: true,
+  audible: false,
   createdAt: 1,
   lastUsedAt: 1,
   asleep: false,
@@ -266,6 +268,19 @@ describe('browser frame: address bar', () => {
     expect(screen.queryByTestId('browser-reload')).toBeNull();
     fireEvent.click(screen.getByTestId('browser-stop'));
     expect(sent('nav').at(-1)).toMatchObject({ action: 'stop' });
+  });
+
+  it('starts muted and turns the sound of the tab on and off from the address bar', async () => {
+    await open();
+    const sound = screen.getByTestId('browser-sound');
+    expect(sound).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(sound);
+    expect(sent('tabs.mute').at(-1)).toMatchObject({ tabId: 'a', muted: false });
+
+    emit({ type: 'tabs', groupId: 'c1', tabs: [tab('a', { active: true, muted: false, audible: true })] });
+    expect(screen.getByTestId('browser-sound')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('browser-sound'));
+    expect(sent('tabs.mute').at(-1)).toMatchObject({ tabId: 'a', muted: true });
   });
 
   it('opens a tab for an address typed while the group is empty', async () => {

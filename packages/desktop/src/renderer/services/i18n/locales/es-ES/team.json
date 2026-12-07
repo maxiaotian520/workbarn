@@ -43,6 +43,7 @@
     "subAgentsPlaceholder": "Seleccionar sub agentes",
     "confirm": "Confirm Create",
     "noSupportedAgents": "No hay agentes compatibles instalados",
+    "supportedAgentsHint": "Actualmente compatible con Claude y Codex. Más agentes próximamente.",
     "leaderDesc": "Comprende tus objetivos y coordina a los agentes para completar tareas",
     "step": {
       "dispatch": "Líder del equipo",
@@ -193,5 +194,11 @@
       "idle_notification": "Aviso de inactividad",
       "shutdown_request": "Solicitud de cierre"
     }
+  },
+  "mute": {
+    "mute": "Silenciar",
+    "unmute": "Quitar silencio",
+    "mutedHint": "Silenciado: no participa hasta quitar el silencio",
+    "quotaHint": "Sin cuota, silenciado automáticamente. Quita el silencio cuando se renueve"
   }
 }

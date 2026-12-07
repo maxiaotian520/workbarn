@@ -121,6 +121,10 @@ type Tab = {
   loading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
+  /** Pages start muted; only the user turns the sound on, per tab. Kept across sleep. */
+  muted: boolean;
+  /** The page is playing sound (heard or not). */
+  audible: boolean;
   asleep: boolean;
   closed: boolean;
   placement: Placement;
@@ -206,6 +210,8 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
     loading: tab.loading,
     canGoBack: tab.canGoBack,
     canGoForward: tab.canGoForward,
+    muted: tab.muted,
+    audible: tab.audible,
     ...(tab.openerId ? { openerId: tab.openerId } : {}),
     createdAt: tab.createdAt,
     lastUsedAt: tab.lastUsedAt,
@@ -292,6 +298,9 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
     const contents = view.webContents;
     tab.view = view;
     tab.asleep = false;
+    // Before the page can make a sound: an agent may open a video while nobody is watching.
+    contents.setAudioMuted(tab.muted);
+    tab.audible = false;
     const refresh = (): void => {
       if (tab.view !== view || tab.closed) return;
       if (syncState(tab)) emitTabs(tab.groupId);
@@ -304,6 +313,13 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
       'page-title-updated',
     ] as const)
       contents.on(name as 'did-stop-loading', refresh);
+    contents.on('audio-state-changed', () => {
+      if (tab.view !== view || tab.closed) return;
+      const audible = contents.isCurrentlyAudible();
+      if (audible === tab.audible) return;
+      tab.audible = audible;
+      emitTabs(tab.groupId);
+    });
     contents.on('page-favicon-updated', (_event, favicons) => {
       if (tab.view !== view || tab.closed || !favicons[0] || tab.favicon === favicons[0]) return;
       tab.favicon = favicons[0];
@@ -415,6 +431,8 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
       loading: false,
       canGoBack: false,
       canGoForward: false,
+      muted: true,
+      audible: false,
       asleep: false,
       closed: false,
       placement: { kind: 'parked' },
@@ -591,6 +609,17 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
     group.active = tabId;
     emitTabs(tab.groupId);
     if (tab.asleep) void wakeTab(tab).catch(noop);
+  };
+
+  const setMuted = (tabId: TabId, muted: boolean): TabInfo => {
+    const tab = must(tabId);
+    if (tab.muted !== muted) {
+      tab.muted = muted;
+      const contents = tab.view?.webContents;
+      if (contents && !contents.isDestroyed()) contents.setAudioMuted(muted);
+      emitTabs(tab.groupId);
+    }
+    return info(tab);
   };
 
   const adoptGroup = (from: GroupId, to: GroupId): void => {
@@ -821,6 +850,7 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
     closeTab,
     closeGroup,
     activateTab,
+    setMuted,
     adoptGroup,
     navigate,
     run,

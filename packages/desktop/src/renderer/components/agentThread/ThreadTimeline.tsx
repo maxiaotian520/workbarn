@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { TMessage } from '@/common/chat/chatLib';
 import { EDITED_TURNS_CHANGED_EVENT, isInEditedTurn, readEditedTurns } from '@/renderer/hooks/editResend/editedTurns';
 import type { TeamAssistant } from '@/common/types/team/teamTypes';
@@ -10,9 +11,11 @@ import {
   withinLoadedWindow,
 } from '@renderer/pages/team/groupChat/timelineItems';
 import type { Part } from './agentThread';
+import { autoNoteOf } from './autoAgent';
 
 /** Every part of a conversation as one timeline, each reply labelled with the agent that wrote it. */
 export default function ThreadTimeline({ parts }: { parts: Part[] }): React.ReactElement {
+  const { t } = useTranslation();
   const [feeds, setFeeds] = useState<Record<string, TMessage[]>>({});
   const onMessages = useCallback((conversationId: string, messages: TMessage[]) => {
     setFeeds((previous) =>
@@ -57,6 +60,7 @@ export default function ThreadTimeline({ parts }: { parts: Part[] }): React.Reac
     [visible, members]
   );
   // The timeline shows each agent by name and kind; these are not team members, only the parts of one conversation.
+  // Parts Auto chose say so next to the agent's name (the reason is in the Auto tag beside the agent switcher).
   const assistants = useMemo(
     () =>
       parts.map(
@@ -66,11 +70,13 @@ export default function ThreadTimeline({ parts }: { parts: Part[] }): React.Reac
             conversation_id: part.id,
             role: 'teammate',
             assistant_backend: part.backend,
-            assistant_name: part.name,
+            assistant_name: autoNoteOf(part.conversation)
+              ? t('conversation.auto.partLabel', { name: part.name })
+              : part.name,
             status: 'idle',
           }) as unknown as TeamAssistant
       ),
-    [parts]
+    [parts, t]
   );
   const list = Object.values(pagers);
   // Show only the time every part has loaded, so older rows arrive at the top when "load earlier" is used.

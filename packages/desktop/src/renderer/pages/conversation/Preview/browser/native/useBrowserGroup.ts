@@ -37,6 +37,7 @@ export type BrowserGroup = {
   close: (tabId: string) => void;
   activate: (tabId: string) => void;
   navigate: (tabId: string, action: BrowserNavigation, url?: string) => void;
+  setMuted: (tabId: string, muted: boolean) => void;
   popOut: (tabId: string) => void;
   popIn: () => void;
   tabMenu: (tabId: string) => void;
@@ -155,6 +156,7 @@ export function useBrowserGroup(groupId: string): BrowserGroup {
     close: useCallback((tabId) => send('tabs.close', { tabId }), [send]),
     activate: useCallback((tabId) => send('tabs.activate', { tabId }), [send]),
     navigate: useCallback((tabId, action, url) => send('nav', { tabId, action, url }), [send]),
+    setMuted: useCallback((tabId, muted) => send('tabs.mute', { tabId, muted }), [send]),
     popOut: useCallback((tabId) => send('pop.out', { tabId }), [send]),
     popIn: useCallback(() => send('pop.in', { groupId }), [send, groupId]),
     tabMenu: useCallback((tabId) => send('tab.menu', { tabId }), [send]),

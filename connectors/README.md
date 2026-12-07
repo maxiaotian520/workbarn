@@ -2,12 +2,12 @@
 
 Small programs Workbarn starts next to the app. Each one is optional. Their sources live here; `scripts\workbarn\Setup-Connectors.ps1` copies them to `runtime\<name>\` (where the app looks for them) and installs their dependencies.
 
-| Folder | What it does | Dependencies |
-| --- | --- | --- |
-| `mail-guard` | Sits in front of a mail connection: an allow-list of tools, and a Windows confirmation dialog before anything is sent. | none |
-| `gmail-mcp` | Gmail connection as an MCP server. Uses the Gmail API with a sign-in on your own computer; the refresh token is kept in Windows Credential Manager. | `@modelcontextprotocol/sdk`, `keytar`, `zod` |
-| `whatsapp-mcp` | WhatsApp connection as an MCP server, through a linked device. | `baileys`, `pino`, `qrcode`, `zod`, `@modelcontextprotocol/sdk` |
-| `memory-engine` | Turns text into vectors on your computer, for semantic search in project memory. | `@huggingface/transformers` and one model file (about 135 MB) |
+| Folder          | What it does                                                                                                                                        | Dependencies                                                    |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `mail-guard`    | Sits in front of a mail connection: an allow-list of tools, and a Windows confirmation dialog before anything is sent.                              | none                                                            |
+| `gmail-mcp`     | Gmail connection as an MCP server. Uses the Gmail API with a sign-in on your own computer; the refresh token is kept in Windows Credential Manager. | `@modelcontextprotocol/sdk`, `keytar`, `zod`                    |
+| `whatsapp-mcp`  | WhatsApp connection as an MCP server, through a linked device.                                                                                      | `baileys`, `pino`, `qrcode`, `zod`, `@modelcontextprotocol/sdk` |
+| `memory-engine` | Turns text into vectors on your computer, for semantic search in project memory.                                                                    | `@huggingface/transformers` and one model file (about 135 MB)   |
 
 ## Install
 

@@ -2,102 +2,514 @@
   "notes": "Cross-language fixture: host (TypeScript) and agent (Rust) must both classify every example to exactly this tier. Agent-only adjustments (ledger ownership, folder size) are not exercised here.",
   "examples": [
     { "note": "info", "kind": "info", "params": {}, "tier": 0 },
-    { "note": "read app config", "kind": "fs_read", "params": { "path": "C:\\Users\\w\\AppData\\Roaming\\App\\config.ini" }, "tier": 0 },
-    { "note": "create on desktop", "kind": "fs_create", "params": { "path": "C:\\Users\\w\\Desktop\\new.txt" }, "tier": 0 },
-    { "note": "create in startup folder", "kind": "fs_create", "params": { "path": "C:\\Users\\w\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\x.bat" }, "tier": 1 },
-    { "note": "create in System32", "kind": "fs_create", "params": { "path": "C:\\Windows\\System32\\x.dll" }, "tier": 3 },
-    { "note": "forward slashes still protected", "kind": "fs_create", "params": { "path": "c:/windows/x.dll" }, "tier": 3 },
-    { "note": "rewrite user file", "kind": "fs_write", "params": { "path": "C:\\Users\\w\\notes.txt", "content": "x" }, "tier": 1 },
-    { "note": "delete under Program Files", "kind": "fs_delete", "params": { "path": "C:\\Program Files\\App\\a.dll" }, "tier": 3 },
-    { "note": "move into Windows", "kind": "fs_move", "params": { "path": "C:\\Users\\w\\a.txt", "to": "C:\\Windows\\a.txt" }, "tier": 3 },
-    { "note": "delete agent data", "kind": "fs_delete", "params": { "path": "C:\\ProgramData\\Workbarn Fleet Agent\\ledger.json" }, "tier": 3 },
-    { "note": "read sensitive", "kind": "read_sensitive", "params": { "path": "C:\\Users\\w\\.ssh\\id_rsa" }, "tier": 1 },
+    {
+      "note": "read app config",
+      "kind": "fs_read",
+      "params": { "path": "C:\\Users\\w\\AppData\\Roaming\\App\\config.ini" },
+      "tier": 0
+    },
+    {
+      "note": "create on desktop",
+      "kind": "fs_create",
+      "params": { "path": "C:\\Users\\w\\Desktop\\new.txt" },
+      "tier": 0
+    },
+    {
+      "note": "create in startup folder",
+      "kind": "fs_create",
+      "params": { "path": "C:\\Users\\w\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\x.bat" },
+      "tier": 1
+    },
+    {
+      "note": "create in System32",
+      "kind": "fs_create",
+      "params": { "path": "C:\\Windows\\System32\\x.dll" },
+      "tier": 3
+    },
+    {
+      "note": "forward slashes still protected",
+      "kind": "fs_create",
+      "params": { "path": "c:/windows/x.dll" },
+      "tier": 3
+    },
+    {
+      "note": "rewrite user file",
+      "kind": "fs_write",
+      "params": { "path": "C:\\Users\\w\\notes.txt", "content": "x" },
+      "tier": 1
+    },
+    {
+      "note": "delete under Program Files",
+      "kind": "fs_delete",
+      "params": { "path": "C:\\Program Files\\App\\a.dll" },
+      "tier": 3
+    },
+    {
+      "note": "move into Windows",
+      "kind": "fs_move",
+      "params": { "path": "C:\\Users\\w\\a.txt", "to": "C:\\Windows\\a.txt" },
+      "tier": 3
+    },
+    {
+      "note": "delete agent data",
+      "kind": "fs_delete",
+      "params": { "path": "C:\\ProgramData\\Workbarn Fleet Agent\\ledger.json" },
+      "tier": 3
+    },
+    {
+      "note": "read sensitive",
+      "kind": "read_sensitive",
+      "params": { "path": "C:\\Users\\w\\.ssh\\id_rsa" },
+      "tier": 1
+    },
     { "note": "open clean browser", "kind": "browser_open", "params": {}, "tier": 1 },
     { "note": "close clean browser", "kind": "browser_close", "params": {}, "tier": 0 },
-    { "note": "minTier raises a user-file write", "kind": "fs_write", "params": { "path": "C:\\Users\\w\\notes.txt", "content": "x", "minTier": 2 }, "tier": 2 },
+    {
+      "note": "minTier raises a user-file write",
+      "kind": "fs_write",
+      "params": { "path": "C:\\Users\\w\\notes.txt", "content": "x", "minTier": 2 },
+      "tier": 2
+    },
     { "note": "restart a service", "kind": "cmd_run", "params": { "command": "Restart-Service Spooler" }, "tier": 1 },
-    { "note": "restart with -Name and quotes", "kind": "cmd_run", "params": { "command": "  Restart-Service -Name 'Spooler' -Force  " }, "tier": 1 },
-    { "note": "stop service without undo", "kind": "cmd_run", "params": { "command": "Stop-Service Spooler" }, "tier": 2 },
-    { "note": "stop service with undo", "kind": "cmd_run", "params": { "command": "Stop-Service Spooler", "undoCommand": "Start-Service Spooler" }, "tier": 1 },
+    {
+      "note": "restart with -Name and quotes",
+      "kind": "cmd_run",
+      "params": { "command": "  Restart-Service -Name 'Spooler' -Force  " },
+      "tier": 1
+    },
+    {
+      "note": "stop service without undo",
+      "kind": "cmd_run",
+      "params": { "command": "Stop-Service Spooler" },
+      "tier": 2
+    },
+    {
+      "note": "stop service with undo",
+      "kind": "cmd_run",
+      "params": { "command": "Stop-Service Spooler", "undoCommand": "Start-Service Spooler" },
+      "tier": 1
+    },
     { "note": "flush dns (PowerShell)", "kind": "cmd_run", "params": { "command": "Clear-DnsClientCache" }, "tier": 1 },
     { "note": "flush dns (ipconfig)", "kind": "cmd_run", "params": { "command": "ipconfig /flushdns" }, "tier": 1 },
-    { "note": "clear one print queue", "kind": "cmd_run", "params": { "command": "Get-PrintJob -PrinterName 'HP Office 1' | Remove-PrintJob" }, "tier": 1 },
-    { "note": "user registry value with undo", "kind": "cmd_run", "params": { "command": "Set-ItemProperty -Path 'HKCU:\\Software\\Test' -Name 'Foo' -Value 'bar'", "undoCommand": "Remove-ItemProperty -Path 'HKCU:\\Software\\Test' -Name 'Foo'" }, "tier": 1 },
-    { "note": "user registry value without undo", "kind": "cmd_run", "params": { "command": "Set-ItemProperty -Path 'HKCU:\\Software\\Test' -Name 'Foo' -Value 'bar'" }, "tier": 2 },
-    { "note": "registry value with subexpression", "kind": "cmd_run", "params": { "command": "Set-ItemProperty -Path 'HKCU:\\Software\\Test' -Name Foo -Value (Stop-Computer)", "undoCommand": "Remove-ItemProperty -Path 'HKCU:\\Software\\Test' -Name Foo" }, "tier": 2 },
-    { "note": "reg.exe on HKCU with undo", "kind": "cmd_run", "params": { "command": "reg add \"HKCU\\Software\\Test\" /v Foo /t REG_SZ /d bar /f", "undoCommand": "reg delete \"HKCU\\Software\\Test\" /v Foo /f" }, "tier": 1 },
-    { "note": "chained after a recoverable command", "kind": "cmd_run", "params": { "command": "Restart-Service Spooler; Remove-Item C:\\x -Recurse" }, "tier": 2 },
-    { "note": "newline after a recoverable command", "kind": "cmd_run", "params": { "command": "Restart-Service Spooler\nGet-Process" }, "tier": 2 },
-    { "note": "install software", "kind": "cmd_run", "params": { "command": "winget install Mozilla.Firefox" }, "tier": 2 },
+    {
+      "note": "clear one print queue",
+      "kind": "cmd_run",
+      "params": { "command": "Get-PrintJob -PrinterName 'HP Office 1' | Remove-PrintJob" },
+      "tier": 1
+    },
+    {
+      "note": "user registry value with undo",
+      "kind": "cmd_run",
+      "params": {
+        "command": "Set-ItemProperty -Path 'HKCU:\\Software\\Test' -Name 'Foo' -Value 'bar'",
+        "undoCommand": "Remove-ItemProperty -Path 'HKCU:\\Software\\Test' -Name 'Foo'"
+      },
+      "tier": 1
+    },
+    {
+      "note": "user registry value without undo",
+      "kind": "cmd_run",
+      "params": { "command": "Set-ItemProperty -Path 'HKCU:\\Software\\Test' -Name 'Foo' -Value 'bar'" },
+      "tier": 2
+    },
+    {
+      "note": "registry value with subexpression",
+      "kind": "cmd_run",
+      "params": {
+        "command": "Set-ItemProperty -Path 'HKCU:\\Software\\Test' -Name Foo -Value (Stop-Computer)",
+        "undoCommand": "Remove-ItemProperty -Path 'HKCU:\\Software\\Test' -Name Foo"
+      },
+      "tier": 2
+    },
+    {
+      "note": "reg.exe on HKCU with undo",
+      "kind": "cmd_run",
+      "params": {
+        "command": "reg add \"HKCU\\Software\\Test\" /v Foo /t REG_SZ /d bar /f",
+        "undoCommand": "reg delete \"HKCU\\Software\\Test\" /v Foo /f"
+      },
+      "tier": 1
+    },
+    {
+      "note": "chained after a recoverable command",
+      "kind": "cmd_run",
+      "params": { "command": "Restart-Service Spooler; Remove-Item C:\\x -Recurse" },
+      "tier": 2
+    },
+    {
+      "note": "newline after a recoverable command",
+      "kind": "cmd_run",
+      "params": { "command": "Restart-Service Spooler\nGet-Process" },
+      "tier": 2
+    },
+    {
+      "note": "install software",
+      "kind": "cmd_run",
+      "params": { "command": "winget install Mozilla.Firefox" },
+      "tier": 2
+    },
     { "note": "msiexec", "kind": "cmd_run", "params": { "command": "msiexec /i C:\\x.msi /qn" }, "tier": 2 },
     { "note": "restart computer", "kind": "cmd_run", "params": { "command": "Restart-Computer -Force" }, "tier": 2 },
-    { "note": "machine registry with undo is still elevated", "kind": "cmd_run", "params": { "command": "reg add HKLM\\SOFTWARE\\X /v a /d 1 /f", "undoCommand": "reg delete HKLM\\SOFTWARE\\X /v a /f" }, "tier": 2 },
+    {
+      "note": "machine registry with undo is still elevated",
+      "kind": "cmd_run",
+      "params": {
+        "command": "reg add HKLM\\SOFTWARE\\X /v a /d 1 /f",
+        "undoCommand": "reg delete HKLM\\SOFTWARE\\X /v a /f"
+      },
+      "tier": 2
+    },
     { "note": "unknown command", "kind": "cmd_run", "params": { "command": "Some-UnknownThing -Arg 1" }, "tier": 2 },
-    { "note": "recoverable main but elevated backup", "kind": "cmd_run", "params": { "command": "Restart-Service Spooler", "backupCommand": "msiexec /x {11111111-2222-3333-4444-555555555555} /qn" }, "tier": 2 },
-    { "note": "date format is not disk format", "kind": "cmd_run", "params": { "command": "Get-Date -Format H:mm" }, "tier": 2 },
+    {
+      "note": "recoverable main but elevated backup",
+      "kind": "cmd_run",
+      "params": {
+        "command": "Restart-Service Spooler",
+        "backupCommand": "msiexec /x {11111111-2222-3333-4444-555555555555} /qn"
+      },
+      "tier": 2
+    },
+    {
+      "note": "date format is not disk format",
+      "kind": "cmd_run",
+      "params": { "command": "Get-Date -Format H:mm" },
+      "tier": 2
+    },
     { "note": "format a drive", "kind": "cmd_run", "params": { "command": "format D: /q" }, "tier": 3 },
-    { "note": "format hidden after newline", "kind": "cmd_run", "params": { "command": "Restart-Service Spooler\nformat c: /q" }, "tier": 3 },
+    {
+      "note": "format hidden after newline",
+      "kind": "cmd_run",
+      "params": { "command": "Restart-Service Spooler\nformat c: /q" },
+      "tier": 3
+    },
     { "note": "clear disk", "kind": "cmd_run", "params": { "command": "Clear-Disk -Number 1 -RemoveData" }, "tier": 3 },
-    { "note": "delete shadow copies", "kind": "cmd_run", "params": { "command": "vssadmin delete shadows /all /quiet" }, "tier": 3 },
-    { "note": "forbidden undo command", "kind": "cmd_run", "params": { "command": "Restart-Service Spooler", "undoCommand": "vssadmin delete shadows /all /quiet" }, "tier": 3 },
-    { "note": "boot config", "kind": "cmd_run", "params": { "command": "bcdedit /set {default} recoveryenabled no" }, "tier": 3 },
-    { "note": "defender realtime off", "kind": "cmd_run", "params": { "command": "Set-MpPreference -DisableRealtimeMonitoring $true" }, "tier": 3 },
-    { "note": "defender realtime back on is allowed (two-step)", "kind": "cmd_run", "params": { "command": "Set-MpPreference -DisableRealtimeMonitoring $false" }, "tier": 2 },
-    { "note": "defender off via policy registry", "kind": "cmd_run", "params": { "command": "reg add \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\" /v DisableAntiSpyware /t REG_DWORD /d 1 /f" }, "tier": 3 },
-    { "note": "uninstall tailscale with msiexec", "kind": "cmd_run", "params": { "command": "msiexec /x C:\\tailscale.msi /qn" }, "tier": 3 },
-    { "note": "defender exclusion", "kind": "cmd_run", "params": { "command": "Add-MpPreference -ExclusionPath C:\\x" }, "tier": 3 },
-    { "note": "stop defender service", "kind": "cmd_run", "params": { "command": "Stop-Service -Name WinDefend" }, "tier": 3 },
-    { "note": "firewall off", "kind": "cmd_run", "params": { "command": "netsh advfirewall set allprofiles state off" }, "tier": 3 },
-    { "note": "new local account", "kind": "cmd_run", "params": { "command": "net user helper P@ss123 /add" }, "tier": 3 },
-    { "note": "add to administrators", "kind": "cmd_run", "params": { "command": "net localgroup administrators bob /add" }, "tier": 3 },
+    {
+      "note": "delete shadow copies",
+      "kind": "cmd_run",
+      "params": { "command": "vssadmin delete shadows /all /quiet" },
+      "tier": 3
+    },
+    {
+      "note": "forbidden undo command",
+      "kind": "cmd_run",
+      "params": { "command": "Restart-Service Spooler", "undoCommand": "vssadmin delete shadows /all /quiet" },
+      "tier": 3
+    },
+    {
+      "note": "boot config",
+      "kind": "cmd_run",
+      "params": { "command": "bcdedit /set {default} recoveryenabled no" },
+      "tier": 3
+    },
+    {
+      "note": "defender realtime off",
+      "kind": "cmd_run",
+      "params": { "command": "Set-MpPreference -DisableRealtimeMonitoring $true" },
+      "tier": 3
+    },
+    {
+      "note": "defender realtime back on is allowed (two-step)",
+      "kind": "cmd_run",
+      "params": { "command": "Set-MpPreference -DisableRealtimeMonitoring $false" },
+      "tier": 2
+    },
+    {
+      "note": "defender off via policy registry",
+      "kind": "cmd_run",
+      "params": {
+        "command": "reg add \"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\" /v DisableAntiSpyware /t REG_DWORD /d 1 /f"
+      },
+      "tier": 3
+    },
+    {
+      "note": "uninstall tailscale with msiexec",
+      "kind": "cmd_run",
+      "params": { "command": "msiexec /x C:\\tailscale.msi /qn" },
+      "tier": 3
+    },
+    {
+      "note": "defender exclusion",
+      "kind": "cmd_run",
+      "params": { "command": "Add-MpPreference -ExclusionPath C:\\x" },
+      "tier": 3
+    },
+    {
+      "note": "stop defender service",
+      "kind": "cmd_run",
+      "params": { "command": "Stop-Service -Name WinDefend" },
+      "tier": 3
+    },
+    {
+      "note": "firewall off",
+      "kind": "cmd_run",
+      "params": { "command": "netsh advfirewall set allprofiles state off" },
+      "tier": 3
+    },
+    {
+      "note": "new local account",
+      "kind": "cmd_run",
+      "params": { "command": "net user helper P@ss123 /add" },
+      "tier": 3
+    },
+    {
+      "note": "add to administrators",
+      "kind": "cmd_run",
+      "params": { "command": "net localgroup administrators bob /add" },
+      "tier": 3
+    },
     { "note": "clear security log", "kind": "cmd_run", "params": { "command": "wevtutil cl Security" }, "tier": 3 },
     { "note": "dump SAM", "kind": "cmd_run", "params": { "command": "reg save HKLM\\SAM C:\\sam.hiv" }, "tier": 3 },
-    { "note": "lsass minidump", "kind": "cmd_run", "params": { "command": "rundll32 C:\\Windows\\System32\\comsvcs.dll, MiniDump 600 C:\\l.dmp full" }, "tier": 3 },
-    { "note": "tailscale exit node", "kind": "cmd_run", "params": { "command": "tailscale up --advertise-exit-node" }, "tier": 3 },
+    {
+      "note": "lsass minidump",
+      "kind": "cmd_run",
+      "params": { "command": "rundll32 C:\\Windows\\System32\\comsvcs.dll, MiniDump 600 C:\\l.dmp full" },
+      "tier": 3
+    },
+    {
+      "note": "tailscale exit node",
+      "kind": "cmd_run",
+      "params": { "command": "tailscale up --advertise-exit-node" },
+      "tier": 3
+    },
     { "note": "tailscale down", "kind": "cmd_run", "params": { "command": "tailscale down" }, "tier": 3 },
-    { "note": "stop the agent service by its internal name", "kind": "cmd_run", "params": { "command": "Stop-Service WorkbarnFleetAgent", "undoCommand": "Start-Service WorkbarnFleetAgent" }, "tier": 3 },
-    { "note": "remove the tray auto-start entry", "kind": "cmd_run", "params": { "command": "Remove-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'Workbarn Fleet Tray'" }, "tier": 3 },
-    { "note": "touch the agent itself", "kind": "cmd_run", "params": { "command": "Remove-Item 'C:\\Program Files\\Workbarn Fleet Agent\\fleet-agent.exe'" }, "tier": 3 },
+    {
+      "note": "stop the agent service by its internal name",
+      "kind": "cmd_run",
+      "params": { "command": "Stop-Service WorkbarnFleetAgent", "undoCommand": "Start-Service WorkbarnFleetAgent" },
+      "tier": 3
+    },
+    {
+      "note": "remove the tray auto-start entry",
+      "kind": "cmd_run",
+      "params": {
+        "command": "Remove-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'Workbarn Fleet Tray'"
+      },
+      "tier": 3
+    },
+    {
+      "note": "touch the agent itself",
+      "kind": "cmd_run",
+      "params": { "command": "Remove-Item 'C:\\Program Files\\Workbarn Fleet Agent\\fleet-agent.exe'" },
+      "tier": 3
+    },
     { "note": "disk scan is read-only", "kind": "disk_scan", "params": { "protectedPaths": ["*.pst"] }, "tier": 0 },
-    { "note": "clean regenerable caches", "kind": "disk_cleanup", "params": { "categories": ["user_temp", "wu_download", "browser_cache"], "protectedPaths": [] }, "tier": 1 },
-    { "note": "empty the recycle bin", "kind": "disk_cleanup", "params": { "categories": ["user_temp", "recycle_bin"], "protectedPaths": [] }, "tier": 2 },
-    { "note": "turn off hibernation", "kind": "disk_cleanup", "params": { "categories": ["hibernation"], "protectedPaths": [] }, "tier": 2 },
-    { "note": "delete listed personal files", "kind": "disk_cleanup", "params": { "categories": [], "files": ["C:\\Users\\w\\Downloads\\old.iso"], "protectedPaths": [] }, "tier": 2 },
-    { "note": "unknown category", "kind": "disk_cleanup", "params": { "categories": ["system32"], "protectedPaths": [] }, "tier": 3 },
-    { "note": "nothing selected", "kind": "disk_cleanup", "params": { "categories": [], "files": [], "protectedPaths": [] }, "tier": 3 },
-    { "note": "file outside the user profiles", "kind": "disk_cleanup", "params": { "categories": [], "files": ["C:\\Windows\\Logs\\cbs.log"], "protectedPaths": [] }, "tier": 3 },
-    { "note": "protected mail file", "kind": "disk_cleanup", "params": { "categories": [], "files": ["C:\\Users\\w\\Documents\\Outlook Files\\mail.pst"], "protectedPaths": ["*.pst"] }, "tier": 3 },
-    { "note": "protected OneDrive folder", "kind": "disk_cleanup", "params": { "categories": [], "files": ["C:\\Users\\w\\OneDrive - Acme Corp\\big.zip"], "protectedPaths": ["C:\\Users\\*\\OneDrive*"] }, "tier": 3 },
-    { "note": "protection list also covers plain file deletes", "kind": "fs_delete", "params": { "path": "C:\\Users\\w\\OneDrive\\a.docx", "protectedPaths": ["C:\\Users\\*\\OneDrive*"] }, "tier": 3 },
-    { "note": "plain read-only command", "kind": "cmd_readonly", "params": { "command": "Get-Service Tailscale" }, "tier": 0 },
-    { "note": "read-only command with a quoted path", "kind": "cmd_readonly", "params": { "command": "Test-Path 'C:\\Program Files\\Tailscale\\tailscale.exe'" }, "tier": 0 },
-    { "note": "parentheses would execute a second command", "kind": "cmd_readonly", "params": { "command": "Get-Service (Start-Process notepad)" }, "tier": 3 },
-    { "note": "static .NET call inside an argument", "kind": "cmd_readonly", "params": { "command": "Get-Item -Path [IO.File]::Delete('C:\\x')" }, "tier": 3 },
-    { "note": "script block argument", "kind": "cmd_readonly", "params": { "command": "Get-ChildItem C:\\ -Filter {x}" }, "tier": 3 },
-    { "note": "variable expansion", "kind": "cmd_readonly", "params": { "command": "Get-Content $env:TEMP\\a.txt" }, "tier": 3 },
-    { "note": "array subexpression", "kind": "cmd_readonly", "params": { "command": "Get-Process -Name @(\"a\")" }, "tier": 3 },
+    {
+      "note": "clean regenerable caches",
+      "kind": "disk_cleanup",
+      "params": { "categories": ["user_temp", "wu_download", "browser_cache"], "protectedPaths": [] },
+      "tier": 1
+    },
+    {
+      "note": "empty the recycle bin",
+      "kind": "disk_cleanup",
+      "params": { "categories": ["user_temp", "recycle_bin"], "protectedPaths": [] },
+      "tier": 2
+    },
+    {
+      "note": "turn off hibernation",
+      "kind": "disk_cleanup",
+      "params": { "categories": ["hibernation"], "protectedPaths": [] },
+      "tier": 2
+    },
+    {
+      "note": "delete listed personal files",
+      "kind": "disk_cleanup",
+      "params": { "categories": [], "files": ["C:\\Users\\w\\Downloads\\old.iso"], "protectedPaths": [] },
+      "tier": 2
+    },
+    {
+      "note": "unknown category",
+      "kind": "disk_cleanup",
+      "params": { "categories": ["system32"], "protectedPaths": [] },
+      "tier": 3
+    },
+    {
+      "note": "nothing selected",
+      "kind": "disk_cleanup",
+      "params": { "categories": [], "files": [], "protectedPaths": [] },
+      "tier": 3
+    },
+    {
+      "note": "file outside the user profiles",
+      "kind": "disk_cleanup",
+      "params": { "categories": [], "files": ["C:\\Windows\\Logs\\cbs.log"], "protectedPaths": [] },
+      "tier": 3
+    },
+    {
+      "note": "protected mail file",
+      "kind": "disk_cleanup",
+      "params": {
+        "categories": [],
+        "files": ["C:\\Users\\w\\Documents\\Outlook Files\\mail.pst"],
+        "protectedPaths": ["*.pst"]
+      },
+      "tier": 3
+    },
+    {
+      "note": "protected OneDrive folder",
+      "kind": "disk_cleanup",
+      "params": {
+        "categories": [],
+        "files": ["C:\\Users\\w\\OneDrive - Acme Corp\\big.zip"],
+        "protectedPaths": ["C:\\Users\\*\\OneDrive*"]
+      },
+      "tier": 3
+    },
+    {
+      "note": "protection list also covers plain file deletes",
+      "kind": "fs_delete",
+      "params": { "path": "C:\\Users\\w\\OneDrive\\a.docx", "protectedPaths": ["C:\\Users\\*\\OneDrive*"] },
+      "tier": 3
+    },
+    {
+      "note": "plain read-only command",
+      "kind": "cmd_readonly",
+      "params": { "command": "Get-Service Tailscale" },
+      "tier": 0
+    },
+    {
+      "note": "read-only command with a quoted path",
+      "kind": "cmd_readonly",
+      "params": { "command": "Test-Path 'C:\\Program Files\\Tailscale\\tailscale.exe'" },
+      "tier": 0
+    },
+    {
+      "note": "parentheses would execute a second command",
+      "kind": "cmd_readonly",
+      "params": { "command": "Get-Service (Start-Process notepad)" },
+      "tier": 3
+    },
+    {
+      "note": "static .NET call inside an argument",
+      "kind": "cmd_readonly",
+      "params": { "command": "Get-Item -Path [IO.File]::Delete('C:\\x')" },
+      "tier": 3
+    },
+    {
+      "note": "script block argument",
+      "kind": "cmd_readonly",
+      "params": { "command": "Get-ChildItem C:\\ -Filter {x}" },
+      "tier": 3
+    },
+    {
+      "note": "variable expansion",
+      "kind": "cmd_readonly",
+      "params": { "command": "Get-Content $env:TEMP\\a.txt" },
+      "tier": 3
+    },
+    {
+      "note": "array subexpression",
+      "kind": "cmd_readonly",
+      "params": { "command": "Get-Process -Name @(\"a\")" },
+      "tier": 3
+    },
     { "note": "stop-parsing token", "kind": "cmd_readonly", "params": { "command": "Get-Volume --% C" }, "tier": 3 },
     { "note": "v0.6 start remote desktop session", "kind": "desk_start", "params": { "minutes": 30 }, "tier": 1 },
     { "note": "v0.6 stop remote desktop session", "kind": "desk_stop", "params": {}, "tier": 0 },
     { "note": "v0.6 screenshot inside a session", "kind": "desk_screen", "params": {}, "tier": 0 },
-    { "note": "v0.6 input inside a session", "kind": "desk_input", "params": { "actions": [{ "type": "click", "x": 10, "y": 20 }] }, "tier": 0 },
-    { "note": "v0.6 user command, unrecognized", "kind": "user_run", "params": { "command": "npm run build" }, "tier": 1 },
-    { "note": "v0.6 user command installing software", "kind": "user_run", "params": { "command": "winget install Git.Git" }, "tier": 2 },
-    { "note": "v0.6 user command forbidden", "kind": "user_run", "params": { "command": "vssadmin delete shadows /all" }, "tier": 3 },
-    { "note": "v0.6 user command raised by minTier", "kind": "user_run", "params": { "command": "git status", "minTier": 2 }, "tier": 2 },
-    { "note": "v0.6 system job like cmd_run", "kind": "job_start", "params": { "command": "npm run build" }, "tier": 2 },
-    { "note": "v0.6 system job recoverable", "kind": "job_start", "params": { "command": "ipconfig /flushdns" }, "tier": 1 },
-    { "note": "v0.6 user job", "kind": "job_start", "params": { "command": "npm run build", "asUser": true }, "tier": 1 },
-    { "note": "v0.6 user job forbidden", "kind": "job_start", "params": { "command": "bcdedit /set x", "asUser": true }, "tier": 3 },
+    {
+      "note": "v0.6 input inside a session",
+      "kind": "desk_input",
+      "params": { "actions": [{ "type": "click", "x": 10, "y": 20 }] },
+      "tier": 0
+    },
+    {
+      "note": "v0.6 user command, unrecognized",
+      "kind": "user_run",
+      "params": { "command": "npm run build" },
+      "tier": 1
+    },
+    {
+      "note": "v0.6 user command installing software",
+      "kind": "user_run",
+      "params": { "command": "winget install Git.Git" },
+      "tier": 2
+    },
+    {
+      "note": "v0.6 user command forbidden",
+      "kind": "user_run",
+      "params": { "command": "vssadmin delete shadows /all" },
+      "tier": 3
+    },
+    {
+      "note": "v0.6 user command raised by minTier",
+      "kind": "user_run",
+      "params": { "command": "git status", "minTier": 2 },
+      "tier": 2
+    },
+    {
+      "note": "v0.6 system job like cmd_run",
+      "kind": "job_start",
+      "params": { "command": "npm run build" },
+      "tier": 2
+    },
+    {
+      "note": "v0.6 system job recoverable",
+      "kind": "job_start",
+      "params": { "command": "ipconfig /flushdns" },
+      "tier": 1
+    },
+    {
+      "note": "v0.6 user job",
+      "kind": "job_start",
+      "params": { "command": "npm run build", "asUser": true },
+      "tier": 1
+    },
+    {
+      "note": "v0.6 user job forbidden",
+      "kind": "job_start",
+      "params": { "command": "bcdedit /set x", "asUser": true },
+      "tier": 3
+    },
     { "note": "v0.6 job status", "kind": "job_status", "params": { "jobId": "op_1" }, "tier": 0 },
     { "note": "v0.6 job cancel", "kind": "job_cancel", "params": { "jobId": "op_1" }, "tier": 0 },
-    { "note": "v0.6 pull a log file", "kind": "file_pull", "params": { "path": "C:\\Users\\w\\AppData\\Local\\App\\app.log" }, "tier": 0 },
-    { "note": "v0.6 pull sensitive", "kind": "file_pull", "params": { "path": "C:\\Users\\w\\Documents\\a.pdf", "sensitive": true }, "tier": 1 },
-    { "note": "v0.6 pull from protection list", "kind": "file_pull", "params": { "path": "C:\\Users\\w\\.ssh\\id_rsa", "protectedPaths": ["**\\.ssh"] }, "tier": 3 },
-    { "note": "v0.6 push a new file", "kind": "file_push", "params": { "path": "C:\\Users\\w\\Downloads\\setup.exe", "sha256": "ab", "size": 1, "transferId": "t1" }, "tier": 0 },
-    { "note": "v0.6 push overwrite", "kind": "file_push", "params": { "path": "C:\\Users\\w\\app.ini", "sha256": "ab", "size": 1, "transferId": "t1", "overwrite": true }, "tier": 1 },
-    { "note": "v0.6 push into startup", "kind": "file_push", "params": { "path": "C:\\Users\\w\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\x.bat", "sha256": "ab", "size": 1, "transferId": "t1" }, "tier": 1 },
-    { "note": "v0.6 push into Windows", "kind": "file_push", "params": { "path": "C:\\Windows\\x.dll", "sha256": "ab", "size": 1, "transferId": "t1" }, "tier": 3 },
+    {
+      "note": "v0.6 pull a log file",
+      "kind": "file_pull",
+      "params": { "path": "C:\\Users\\w\\AppData\\Local\\App\\app.log" },
+      "tier": 0
+    },
+    {
+      "note": "v0.6 pull sensitive",
+      "kind": "file_pull",
+      "params": { "path": "C:\\Users\\w\\Documents\\a.pdf", "sensitive": true },
+      "tier": 1
+    },
+    {
+      "note": "v0.6 pull from protection list",
+      "kind": "file_pull",
+      "params": { "path": "C:\\Users\\w\\.ssh\\id_rsa", "protectedPaths": ["**\\.ssh"] },
+      "tier": 3
+    },
+    {
+      "note": "v0.6 push a new file",
+      "kind": "file_push",
+      "params": { "path": "C:\\Users\\w\\Downloads\\setup.exe", "sha256": "ab", "size": 1, "transferId": "t1" },
+      "tier": 0
+    },
+    {
+      "note": "v0.6 push overwrite",
+      "kind": "file_push",
+      "params": { "path": "C:\\Users\\w\\app.ini", "sha256": "ab", "size": 1, "transferId": "t1", "overwrite": true },
+      "tier": 1
+    },
+    {
+      "note": "v0.6 push into startup",
+      "kind": "file_push",
+      "params": {
+        "path": "C:\\Users\\w\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\x.bat",
+        "sha256": "ab",
+        "size": 1,
+        "transferId": "t1"
+      },
+      "tier": 1
+    },
+    {
+      "note": "v0.6 push into Windows",
+      "kind": "file_push",
+      "params": { "path": "C:\\Windows\\x.dll", "sha256": "ab", "size": 1, "transferId": "t1" },
+      "tier": 3
+    },
     { "note": "v0.6 clean browser action", "kind": "browser_do", "params": { "action": "read" }, "tier": 0 }
   ]
 }

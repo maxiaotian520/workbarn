@@ -186,6 +186,8 @@
     "back": "뒤로",
     "forward": "앞으로",
     "reload": "새로고침",
+    "mute": "음소거",
+    "unmute": "소리 켜기",
     "stop": "로드 중지",
     "addressPlaceholder": "URL 또는 검색어 입력",
     "loading": "로드 중",

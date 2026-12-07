@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CliUpdateState, MaintenanceReport, UpdateSettings } from '@/common/platformTypes';
-import { cliVerdict, parseVerdicts } from '@/process/services/workbarn/improvement/maintenance/recheck';
+import { cliVerdict, findingFiles, parseVerdicts } from '@/process/services/workbarn/improvement/maintenance/recheck';
 import {
   MaintenanceService,
   type MaintenanceDeps,
@@ -416,5 +416,57 @@ describe('maintenance parsers', () => {
   });
   it('returns an empty rules section when Explanation.md has none', () => {
     expect(permanentRules('# Explanation\n## 改动记录\n')).toBe('');
+  });
+});
+
+describe('weekly maintenance with the model-allocation audit', () => {
+  it('runs the routing step before the bug scan and keeps its findings', async () => {
+    const weekly = vi.fn(async () => ({
+      findings: [
+        {
+          id: 'routing-1',
+          kind: 'routing' as const,
+          severity: 'high' as const,
+          title: '打招呼不要用 Opus',
+          detail: '…',
+        },
+      ],
+      notes: ['daily reports: 7'],
+    }));
+    const report = await runOnce(deps({ routing: { weekly } }));
+    expect(report.steps.map((step) => step.id)).toEqual(['models', 'rules', 'routing', 'bugs']);
+    expect(report.steps.find((step) => step.id === 'routing')).toMatchObject({
+      status: 'done',
+      notes: ['daily reports: 7'],
+    });
+    expect(report.findings.some((row) => row.kind === 'routing')).toBe(true);
+    expect(weekly).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('files a re-check reads', () => {
+  let work: string;
+  beforeEach(() => {
+    work = fs.mkdtempSync(path.join(os.tmpdir(), 'workbarn-finding-files-'));
+  });
+  afterEach(() => fs.rmSync(work, { recursive: true, force: true }));
+  const finding = (files: string[]) =>
+    ({ id: 'routing-1', kind: 'routing', severity: 'low', title: 'Weekly summary', detail: '', files }) as never;
+
+  it('finds a data/ path in the platform root when the source workspace has no such file (2026-12-06)', () => {
+    const source = path.join(work, 'source');
+    const root = path.join(work, 'root');
+    fs.mkdirSync(path.join(source, 'packages'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'data', 'audit'), { recursive: true });
+    fs.writeFileSync(path.join(source, 'packages', 'brain.ts'), 'source file');
+    fs.writeFileSync(path.join(root, 'data', 'audit', 'daily.md'), 'daily report');
+    const files = findingFiles([finding(['packages/brain.ts', 'data/audit/daily.md'])], work, source, [], root);
+    expect(files).toEqual([
+      { path: 'packages/brain.ts', content: 'source file' },
+      { path: 'data/audit/daily.md', content: 'daily report' },
+    ]);
+    expect(findingFiles([finding(['data/audit/daily.md'])], work, source, [])).toEqual([
+      { path: 'data/audit/daily.md', content: '(missing)' },
+    ]);
   });
 });

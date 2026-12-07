@@ -11,6 +11,7 @@ export const MAINTENANCE_KEY = 'workbarn.workbench.maintenance';
 const STEP_LABEL: Record<MaintenanceStep['id'], string> = {
   models: 'update.workbench.stepModels',
   rules: 'update.workbench.stepRules',
+  routing: 'update.workbench.stepRouting',
   bugs: 'update.workbench.stepBugs',
 };
 const STEP_STATUS: Record<MaintenanceStep['status'], { label: string; color: string }> = {
@@ -23,6 +24,7 @@ const KIND_LABEL: Record<MaintenanceFinding['kind'], string> = {
   models: 'update.workbench.kindModels',
   rules: 'update.workbench.kindRules',
   skills: 'update.workbench.kindSkills',
+  routing: 'update.workbench.kindRouting',
   bug: 'update.workbench.kindBug',
 };
 const SEVERITY_COLOR: Record<MaintenanceFinding['severity'], string> = { high: 'red', medium: 'orange', low: 'gray' };
@@ -31,7 +33,7 @@ const SEVERITY_LABEL: Record<MaintenanceFinding['severity'], string> = {
   medium: 'update.workbench.severityMedium',
   low: 'update.workbench.severityLow',
 };
-const KINDS: MaintenanceFinding['kind'][] = ['bug', 'rules', 'skills', 'models'];
+const KINDS: MaintenanceFinding['kind'][] = ['bug', 'routing', 'rules', 'skills', 'models'];
 
 const time = (value?: string | null): string => (value ? new Date(value).toLocaleString() : '-');
 const duration = (step: MaintenanceStep): string =>

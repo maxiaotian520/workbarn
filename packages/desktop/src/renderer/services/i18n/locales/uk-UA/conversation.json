@@ -114,6 +114,7 @@
     "presetAssistants": "Встановлені асистенти"
   },
   "noAgentsAvailable": "Немає доступних агентів",
+  "noModelConfigured": "Модель не налаштована. Будь ласка, налаштуйте в параметрах.",
   "createFailed": "Не вдалося створити діалог",
   "createError": {
     "pathVariants": {
@@ -453,6 +454,7 @@
     "count_many": "{{count}} ходів"
   },
   "chat": {
+    "noModelSelected": "Модель для поточної сесії не вибрана, неможливо надіслати повідомлення",
     "sendMessageTo": "Надіслати повідомлення {{model}}",
     "processing": "Обробка...",
     "quotaExceededTitle": "Ліміт моделі вичерпано",
@@ -850,5 +852,67 @@
     "forSeconds": "уже {{n}} с",
     "forMinutes": "уже {{n}} хв",
     "forHours": "уже {{n}} год"
+  },
+  "auto": {
+    "option": "Auto",
+    "label": "Auto",
+    "tooltip": "Auto: Workbarn обирає агента, модель і рівень міркування для кожного повідомлення",
+    "handingOff": "Auto: це повідомлення передається {{name}}…",
+    "reasonTitle": "Чому Auto обрав це",
+    "partReason": "{{name}}: {{reason}}",
+    "partLabel": "{{name}} · Auto",
+    "noReason": "Ще нічого не обрано: Auto вирішить, коли ви надішлете наступне повідомлення",
+    "rule": {
+      "image": "Зображення або прохання намалювати → Codex (має модель зображень)",
+      "quota": "Поточний агент майже вичерпав ліміт → інший агент",
+      "progress": "Питання про хід роботи → стандартна модель, низьке зусилля",
+      "brain": "Обрано Auto"
+    }
+  },
+  "autoTasks": {
+    "inProgress": "Завдань у роботі: {{count}}",
+    "finished": "Усі завдання завершено: {{count}}",
+    "doneCount": "Завершено {{done}}/{{total}}",
+    "expand": "Показати завдання",
+    "collapse": "Сховати завдання",
+    "state": {
+      "queued": "У черзі",
+      "running": "Виконується",
+      "done": "Готово",
+      "failed": "Помилка",
+      "cancelled": "Скасовано",
+      "waitingUser": "Потрібне ваше підтвердження",
+      "merged": "Злито",
+      "declined": "Не об'єднано"
+    },
+    "wait": {
+      "dependency": "чекає на інше завдання",
+      "memory": "чекає на вільну пам’ять",
+      "quota": "чекає на ліміт використання",
+      "capacity": "чекає на вільного виконавця"
+    },
+    "noAnswer": "Відповіді ще немає.",
+    "error": "Помилка: {{message}}",
+    "waitingDecision": "Чекають на ваше рішення: {{count}}",
+    "mergeFailed": "Не об'єднано: {{message}}",
+    "decision": {
+      "needsUser": "«{{title}}» змінює те, що об'єднується лише з вашої згоди.",
+      "reviewChanges": "Перехресна перевірка іншим ШІ попросила змін у «{{title}}».",
+      "reasons": "Причина: {{reasons}}",
+      "allow": "Дозволити злиття",
+      "decline": "Не об'єднувати",
+      "failed": "Не вдалося застосувати ваше рішення: {{message}}"
+    },
+    "reason": {
+      "businessData": "бізнес-дані",
+      "erp": "ERP",
+      "databaseMigration": "міграція бази даних",
+      "folderDeleted": "видалена тека",
+      "security": "безпека",
+      "permissions": "права доступу",
+      "concurrency": "паралельність",
+      "largeChange": "велика зміна",
+      "untested": "немає тестів і перевірок"
+    }
   }
 }

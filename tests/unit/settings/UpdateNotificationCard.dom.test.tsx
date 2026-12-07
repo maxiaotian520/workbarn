@@ -125,7 +125,8 @@ describe('UpdateNotificationCard', () => {
           recommendedAsset: {
             name: 'Workbarn-2.1.14-mac-arm64.dmg',
             url: 'https://updates.example.com/releases/2.1.14/Workbarn-2.1.14-mac-arm64.dmg',
-            fallbackUrl: 'https://github.com/maxiaotian520/workbarn/releases/download/v2.1.14/Workbarn-2.1.14-mac-arm64.dmg',
+            fallbackUrl:
+              'https://github.com/maxiaotian520/workbarn/releases/download/v2.1.14/Workbarn-2.1.14-mac-arm64.dmg',
             size: 123,
           },
         },

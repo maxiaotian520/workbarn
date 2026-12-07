@@ -14,6 +14,8 @@ class FakeContents extends EventEmitter {
   url = '';
   title = '';
   destroyed = false;
+  audioMuted = false;
+  audible = false;
   openHandler?: (details: { url: string }) => {
     action: string;
     createWindow?: (options: { webContents: FakeContents }) => unknown;
@@ -30,6 +32,17 @@ class FakeContents extends EventEmitter {
   }
   isDestroyed(): boolean {
     return this.destroyed;
+  }
+  setAudioMuted(muted: boolean): void {
+    this.audioMuted = muted;
+  }
+  isCurrentlyAudible(): boolean {
+    return this.audible;
+  }
+  /** What Chromium reports when the page starts or stops making sound. */
+  play(audible: boolean): void {
+    this.audible = audible;
+    this.emit('audio-state-changed', { audible });
   }
   setWindowOpenHandler(handler: FakeContents['openHandler']): void {
     this.openHandler = handler;
@@ -320,6 +333,38 @@ describe('browser core', () => {
     expect(core!.activeTab('conv-a')?.id).toBe(opener.id);
     // Not a web address: no popup.
     expect(made.pages[0].openHandler!({ url: 'file:///C:/x' }).action).toBe('deny');
+  });
+
+  it('opens every page muted, popups too, and keeps the sound the user turned on across sleep', async () => {
+    let clock = 1_000_000;
+    const made = start({ sleepAfterMs: 1000, sweepEveryMs: 10, now: () => clock });
+    const tab = await core!.openTab('conv-a', { url: 'https://video.example/watch', actor: 'agent' });
+    expect(made.pages[0].audioMuted).toBe(true);
+    expect(core!.tab(tab.id)).toMatchObject({ muted: true, audible: false });
+
+    // A page playing while muted is shown as playing, still muted.
+    const events: BrowserEvent[] = [];
+    core!.on((event) => events.push(event));
+    made.pages[0].play(true);
+    expect(core!.tab(tab.id)).toMatchObject({ muted: true, audible: true });
+    expect(events.some((event) => event.type === 'tabs')).toBe(true);
+
+    const popup = new FakeContents();
+    popup.url = 'https://video.example/popup';
+    made.pages[0].openHandler!({ url: popup.url }).createWindow!({ webContents: popup });
+    expect(popup.audioMuted).toBe(true);
+
+    // The user turns the sound on; it stays on when the tab sleeps and wakes.
+    expect(core!.setMuted(tab.id, false)).toMatchObject({ muted: false });
+    expect(made.pages[0].audioMuted).toBe(false);
+    clock += 5000;
+    await later(60);
+    expect(core!.tab(tab.id)).toMatchObject({ asleep: true, muted: false });
+    await core!.run(tab.id, agent('read page'), async () => undefined);
+    expect(made.pages.at(-1)!.audioMuted).toBe(false);
+
+    core!.setMuted(tab.id, true);
+    expect(made.pages.at(-1)!.audioMuted).toBe(true);
   });
 
   it('puts an unused tab to sleep and wakes it at its own address for the next operation', async () => {

@@ -51,6 +51,17 @@ export function leaseHolder(
   return lease.worker && file(lease.worker) === file(worker) ? 'same' : 'other';
 }
 
+/** The dispatcher's memory scope of an Auto worker conversation (`extra.workbarn_auto_scope`), when known. */
+function autoProject(store: MemoryStore, extra: Record<string, unknown>): { id: string } | undefined {
+  const scope = extra.workbarn_auto_scope;
+  if (typeof scope !== 'string' || !scope) return undefined;
+  try {
+    return store.project(scope);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Read the committed Core database; never migrate, update or take over its writer. */
 export async function archiveSnapshot(store: MemoryStore, database: string): Promise<number> {
   if (!fs.existsSync(database)) return 0;
@@ -82,7 +93,8 @@ export async function archiveSnapshot(store: MemoryStore, database: string): Pro
         const extra = object(JSON.parse(String(row.conversation_extra || '{}')));
         const workspace = typeof extra.workspace === 'string' ? extra.workspace : '';
         if (!workspace || !fs.existsSync(workspace)) continue;
-        const project = await store.register(workspace);
+        // Auto workers run in a worktree or output folder: they are filed under the dispatcher's scope instead.
+        const project = autoProject(store, extra) ?? (await store.register(workspace));
         const isPending =
           row.status === 'pending' ||
           row.status === 'work' ||

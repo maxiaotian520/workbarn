@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TeamAssistant } from '@/common/types/team/teamTypes';
 
@@ -19,6 +19,7 @@ vi.mock('@/renderer/pages/team/components/memberPicker/TeamAddMemberPopover', ()
 
 import TeamTabs from '@/renderer/pages/team/components/TeamTabs';
 import { TeamTabsProvider } from '@/renderer/pages/team/hooks/TeamTabsContext';
+import { muteForQuota, readMutedSlots } from '@/renderer/pages/team/groupChat/groupChatStore';
 
 const renameAssistantMock = vi.fn();
 
@@ -151,5 +152,25 @@ describe('TeamTabs', () => {
       </TeamTabsProvider>
     );
     expect(screen.queryByTestId('team-tab-bar')).not.toBeInTheDocument();
+  });
+
+  it('mutes any member, the Leader too, and unmutes it again', () => {
+    renderTabs(false);
+    fireEvent.mouseEnter(screen.getByTestId('team-tab-lead-slot'));
+    fireEvent.click(screen.getByTestId('team-tab-mute-lead-slot'));
+    expect(readMutedSlots('team-1')).toEqual(['lead-slot']);
+    expect(screen.getByTestId('team-tab-lead-slot').getAttribute('data-muted')).toBe('true');
+    expect(screen.getByTestId('team-tab-muted-lead-slot')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('team-tab-mute-lead-slot'));
+    expect(readMutedSlots('team-1')).toEqual([]);
+    expect(screen.getByTestId('team-tab-lead-slot').getAttribute('data-muted')).toBe('false');
+  });
+
+  it('says why a member that ran out of usage was muted', () => {
+    renderTabs(false);
+    act(() => {
+      muteForQuota('team-1', 'lead-slot', 'notice-1');
+    });
+    expect(screen.getByTestId('team-tab-muted-lead-slot').getAttribute('title')).toBe('team.mute.quotaHint');
   });
 });

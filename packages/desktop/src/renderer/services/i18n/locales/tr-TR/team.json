@@ -43,6 +43,7 @@
     "subAgentsPlaceholder": "Takım üyesi asistanları seçin",
     "confirm": "Confirm Create",
     "noSupportedAgents": "Desteklenen uygun asistan bulunamadı",
+    "supportedAgentsHint": "Şu anda Claude ve Workbarn CLI asistanları desteklenmektedir. Daha fazla asistan yakında eklenecek.",
     "leaderDesc": "Hedeflerinizi anlayarak görevleri tamamlamak için asistanları koordine eder",
     "searchPlaceholder": "Search",
     "noSearchResults": "Sonuç bulunamadı",
@@ -193,5 +194,11 @@
       "idle_notification": "Boşta bildirimi",
       "shutdown_request": "Kapatma isteği"
     }
+  },
+  "mute": {
+    "mute": "Sessize al",
+    "unmute": "Sesi aç",
+    "mutedHint": "Sessizde: sesi açılana kadar katılmaz",
+    "quotaHint": "Kota bitti, otomatik sessize alındı. Kota yenilenince sesini açın"
   }
 }

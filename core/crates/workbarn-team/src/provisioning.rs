@@ -185,6 +185,19 @@ pub trait TeamConversationProvisioningPort: Send + Sync {
 
     async fn delete_team_conversation(&self, user_id: &str, conversation_id: &str) -> Result<(), TeamError>;
 
+    /// A member removed from a team: unbind its conversation from the team but keep the conversation
+    /// and its messages, so the team's shared record keeps what the member said (Workbarn).
+    /// The default deletes it, as before; the app adapter overrides this to keep it.
+    async fn release_team_conversation(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+        _team_id: &str,
+        _slot_id: &str,
+    ) -> Result<(), TeamError> {
+        self.delete_team_conversation(user_id, conversation_id).await
+    }
+
     async fn lookup_team_binding_by_conversation(
         &self,
         _conversation_id: &str,
@@ -193,6 +206,20 @@ pub trait TeamConversationProvisioningPort: Send + Sync {
             "team conversation lookup is unavailable".to_owned(),
         ))
     }
+}
+
+/// The `extra` patch that releases a removed member's conversation: the team binding keys are
+/// cleared (so it is no longer a team conversation) and the former team and slot are recorded, so
+/// the app can still show the member's messages in the team's record.
+pub fn released_member_extra(team_id: &str, slot_id: &str) -> serde_json::Value {
+    serde_json::json!({
+        "teamId": "",
+        "slot_id": "",
+        "role": "",
+        "team_mcp_stdio_config": serde_json::Value::Null,
+        "workbarn_former_team_id": team_id,
+        "workbarn_former_slot_id": slot_id,
+    })
 }
 
 impl TeamAgentProvisioner {
