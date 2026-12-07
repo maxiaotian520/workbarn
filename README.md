@@ -7,9 +7,9 @@
 </p>
 
 <p align="center">
-  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-b23a2e">
-  <img alt="Platform: Windows 10 and 11" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-2b1b17">
-  <img alt="Status: early version" src="https://img.shields.io/badge/status-early%20version%200.3-6b4a42">
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0A72B5">
+  <img alt="Platform: Windows 10 and 11" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-131D27">
+  <img alt="Status: early version" src="https://img.shields.io/badge/status-early%20version%200.3-20303F">
 </p>
 
 # Workbarn

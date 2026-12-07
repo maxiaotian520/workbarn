@@ -1,66 +1,66 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" role="img" aria-label="Workbarn 整体结构" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Helvetica Neue, Arial, sans-serif">
-<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b4a42"/></marker></defs>
-<rect width="1200" height="760" rx="24" fill="#fff6e5"/>
-<rect x="490" y="24" width="220" height="52" rx="26" fill="#2b1b17" stroke="#2b1b17" stroke-width="2"/>
-<text x="600" y="58" font-size="22" font-weight="700" fill="#fff6e5" text-anchor="middle">你</text>
-<line x1="600" y1="78" x2="600" y2="108" stroke="#6b4a42" stroke-width="2.5" marker-end="url(#a)"/>
-<rect x="300" y="110" width="600" height="222" rx="20" fill="#ffffff" stroke="#b23a2e" stroke-width="3"/>
-<text x="600" y="144" font-size="24" font-weight="700" fill="#b23a2e" text-anchor="middle">Workbarn 桌面应用</text>
-<text x="600" y="166" font-size="15" font-weight="400" fill="#6b4a42" text-anchor="middle">Electron + React</text>
-<rect x="322" y="180" width="266" height="134" rx="12" fill="#f3e3c7" stroke="#f3e3c7" stroke-width="2"/>
-<text x="455" y="212" font-size="20" font-weight="700" fill="#2b1b17" text-anchor="middle">界面</text>
-<text x="455" y="242" font-size="17" font-weight="400" fill="#6b4a42" text-anchor="middle">对话 · 项目 · 团队</text>
-<text x="455" y="266" font-size="17" font-weight="400" fill="#6b4a42" text-anchor="middle">消息 · 舰队 · 应用</text>
-<text x="455" y="290" font-size="17" font-weight="400" fill="#6b4a42" text-anchor="middle">设置</text>
-<rect x="612" y="180" width="266" height="134" rx="12" fill="#f3e3c7" stroke="#f3e3c7" stroke-width="2"/>
-<text x="745" y="212" font-size="20" font-weight="700" fill="#2b1b17" text-anchor="middle">本机服务</text>
-<text x="745" y="242" font-size="17" font-weight="400" fill="#6b4a42" text-anchor="middle">记忆和对话存档</text>
-<text x="745" y="266" font-size="17" font-weight="400" fill="#6b4a42" text-anchor="middle">浏览器 · MCP 中转站</text>
-<text x="745" y="290" font-size="17" font-weight="400" fill="#6b4a42" text-anchor="middle">任务管家 · 语音输入</text>
-<rect x="30" y="151" width="220" height="140" rx="16" fill="#fff6e5" stroke="#6b4a42" stroke-width="2" stroke-dasharray="8 6"/>
-<text x="140" y="185" font-size="21" font-weight="700" fill="#2b1b17" text-anchor="middle">连接程序</text>
-<text x="140" y="207" font-size="15" font-weight="400" fill="#6b4a42" text-anchor="middle">(可选)</text>
-<text x="140" y="233" font-size="16" font-weight="400" fill="#6b4a42" text-anchor="middle">Gmail · Outlook · Teams</text>
-<text x="140" y="255" font-size="16" font-weight="400" fill="#6b4a42" text-anchor="middle">WhatsApp</text>
-<text x="140" y="277" font-size="16" font-weight="400" fill="#6b4a42" text-anchor="middle">发出前都要你确认</text>
-<rect x="950" y="151" width="220" height="140" rx="16" fill="#fff6e5" stroke="#6b4a42" stroke-width="2" stroke-dasharray="8 6"/>
-<text x="1060" y="185" font-size="21" font-weight="700" fill="#2b1b17" text-anchor="middle">舰队子舰</text>
-<text x="1060" y="207" font-size="15" font-weight="400" fill="#6b4a42" text-anchor="middle">(可选)</text>
-<text x="1060" y="233" font-size="16" font-weight="400" fill="#6b4a42" text-anchor="middle">你的其他 Windows 电脑</text>
-<text x="1060" y="255" font-size="16" font-weight="400" fill="#6b4a42" text-anchor="middle">TLS 加密 · 分级审批</text>
-<text x="1060" y="277" font-size="16" font-weight="400" fill="#6b4a42" text-anchor="middle">全部写审计日志</text>
-<line x1="252" y1="221" x2="298" y2="221" stroke="#6b4a42" stroke-width="2.5" stroke-dasharray="6 5" marker-start="url(#a)" marker-end="url(#a)"/>
-<line x1="902" y1="221" x2="948" y2="221" stroke="#6b4a42" stroke-width="2.5" stroke-dasharray="6 5" marker-start="url(#a)" marker-end="url(#a)"/>
-<line x1="600" y1="334" x2="600" y2="372" stroke="#6b4a42" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
-<rect x="300" y="374" width="600" height="100" rx="20" fill="#b23a2e" stroke="#b23a2e" stroke-width="2"/>
-<text x="600" y="412" font-size="24" font-weight="700" fill="#fff6e5" text-anchor="middle">workbarncore · Rust 后端</text>
-<text x="600" y="446" font-size="18" font-weight="400" fill="#fff6e5" text-anchor="middle">agent 会话 · 团队 · 定时任务 · 数据库</text>
-<rect x="30" y="354" width="220" height="140" rx="16" fill="#f3e3c7" stroke="#6b4a42" stroke-width="2"/>
-<text x="140" y="388" font-size="21" font-weight="700" fill="#2b1b17" text-anchor="middle">data/ 文件夹</text>
-<text x="140" y="422" font-size="16" font-weight="400" fill="#6b4a42" text-anchor="middle">对话 · 记忆</text>
-<text x="140" y="444" font-size="16" font-weight="400" fill="#6b4a42" text-anchor="middle">设置 · 备份</text>
-<text x="140" y="466" font-size="16" font-weight="400" fill="#6b4a42" text-anchor="middle">只在你的硬盘上</text>
-<rect x="950" y="354" width="220" height="140" rx="16" fill="#f3e3c7" stroke="#6b4a42" stroke-width="2"/>
-<text x="1060" y="388" font-size="21" font-weight="700" fill="#2b1b17" text-anchor="middle">后台工作进程</text>
-<text x="1060" y="422" font-size="16" font-weight="400" fill="#6b4a42" text-anchor="middle">存档 · 记忆提炼</text>
-<text x="1060" y="444" font-size="16" font-weight="400" fill="#6b4a42" text-anchor="middle">更新检查</text>
-<text x="1060" y="466" font-size="16" font-weight="400" fill="#6b4a42" text-anchor="middle">Node.js</text>
-<line x1="252" y1="424" x2="298" y2="424" stroke="#6b4a42" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
-<path d="M298,318 H140 V350" fill="none" stroke="#6b4a42" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
-<path d="M902,318 H1060 V350" fill="none" stroke="#6b4a42" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
-<line x1="600" y1="476" x2="600" y2="512" stroke="#6b4a42" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
-<rect x="300" y="514" width="600" height="122" rx="20" fill="#ffffff" stroke="#2b1b17" stroke-width="2"/>
-<text x="600" y="546" font-size="22" font-weight="700" fill="#2b1b17" text-anchor="middle">你的 agent CLI</text>
-<text x="600" y="568" font-size="15" font-weight="400" fill="#6b4a42" text-anchor="middle">用你自己的登录和订阅</text>
-<rect x="318" y="584" width="135" height="38" rx="19" fill="#f3e3c7" stroke="#f3e3c7" stroke-width="2"/>
-<text x="385.5" y="609" font-size="17" font-weight="600" fill="#2b1b17" text-anchor="middle">Claude Code</text>
-<rect x="461" y="584" width="135" height="38" rx="19" fill="#f3e3c7" stroke="#f3e3c7" stroke-width="2"/>
-<text x="528.5" y="609" font-size="17" font-weight="600" fill="#2b1b17" text-anchor="middle">Codex</text>
-<rect x="604" y="584" width="135" height="38" rx="19" fill="#f3e3c7" stroke="#f3e3c7" stroke-width="2"/>
-<text x="671.5" y="609" font-size="17" font-weight="600" fill="#2b1b17" text-anchor="middle">Antigravity</text>
-<rect x="747" y="584" width="135" height="38" rx="19" fill="#f3e3c7" stroke="#f3e3c7" stroke-width="2"/>
-<text x="814.5" y="609" font-size="17" font-weight="600" fill="#2b1b17" text-anchor="middle">其他 ACP</text>
-<line x1="600" y1="638" x2="600" y2="676" stroke="#6b4a42" stroke-width="2.5" stroke-dasharray="6 5" marker-start="url(#a)" marker-end="url(#a)"/>
-<rect x="240" y="678" width="720" height="50" rx="25" fill="#fff6e5" stroke="#6b4a42" stroke-width="2" stroke-dasharray="8 6"/>
-<text x="600" y="709" font-size="17" font-weight="400" fill="#6b4a42" text-anchor="middle">AI 服务商 · CLI 直接和它们通信，和在终端里用时一样</text>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#B0C0CF"/></marker></defs>
+<rect width="1200" height="760" rx="24" fill="#080D12"/>
+<rect x="490" y="24" width="220" height="52" rx="26" fill="#F2F7FC" stroke="#F2F7FC" stroke-width="2"/>
+<text x="600" y="58" font-size="22" font-weight="700" fill="#080D12" text-anchor="middle">你</text>
+<line x1="600" y1="78" x2="600" y2="108" stroke="#B0C0CF" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="300" y="110" width="600" height="222" rx="20" fill="#131D27" stroke="#54BFFF" stroke-width="3"/>
+<text x="600" y="144" font-size="24" font-weight="700" fill="#54BFFF" text-anchor="middle">Workbarn 桌面应用</text>
+<text x="600" y="166" font-size="15" font-weight="400" fill="#B0C0CF" text-anchor="middle">Electron + React</text>
+<rect x="322" y="180" width="266" height="134" rx="12" fill="#20303F" stroke="#20303F" stroke-width="2"/>
+<text x="455" y="212" font-size="20" font-weight="700" fill="#F2F7FC" text-anchor="middle">界面</text>
+<text x="455" y="242" font-size="17" font-weight="400" fill="#B0C0CF" text-anchor="middle">对话 · 项目 · 团队</text>
+<text x="455" y="266" font-size="17" font-weight="400" fill="#B0C0CF" text-anchor="middle">消息 · 舰队 · 应用</text>
+<text x="455" y="290" font-size="17" font-weight="400" fill="#B0C0CF" text-anchor="middle">设置</text>
+<rect x="612" y="180" width="266" height="134" rx="12" fill="#20303F" stroke="#20303F" stroke-width="2"/>
+<text x="745" y="212" font-size="20" font-weight="700" fill="#F2F7FC" text-anchor="middle">本机服务</text>
+<text x="745" y="242" font-size="17" font-weight="400" fill="#B0C0CF" text-anchor="middle">记忆和对话存档</text>
+<text x="745" y="266" font-size="17" font-weight="400" fill="#B0C0CF" text-anchor="middle">浏览器 · MCP 中转站</text>
+<text x="745" y="290" font-size="17" font-weight="400" fill="#B0C0CF" text-anchor="middle">任务管家 · 语音输入</text>
+<rect x="30" y="151" width="220" height="140" rx="16" fill="#080D12" stroke="#B0C0CF" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="140" y="185" font-size="21" font-weight="700" fill="#F2F7FC" text-anchor="middle">连接程序</text>
+<text x="140" y="207" font-size="15" font-weight="400" fill="#B0C0CF" text-anchor="middle">(可选)</text>
+<text x="140" y="233" font-size="16" font-weight="400" fill="#B0C0CF" text-anchor="middle">Gmail · Outlook · Teams</text>
+<text x="140" y="255" font-size="16" font-weight="400" fill="#B0C0CF" text-anchor="middle">WhatsApp</text>
+<text x="140" y="277" font-size="16" font-weight="400" fill="#B0C0CF" text-anchor="middle">发出前都要你确认</text>
+<rect x="950" y="151" width="220" height="140" rx="16" fill="#080D12" stroke="#B0C0CF" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="1060" y="185" font-size="21" font-weight="700" fill="#F2F7FC" text-anchor="middle">舰队子舰</text>
+<text x="1060" y="207" font-size="15" font-weight="400" fill="#B0C0CF" text-anchor="middle">(可选)</text>
+<text x="1060" y="233" font-size="16" font-weight="400" fill="#B0C0CF" text-anchor="middle">你的其他 Windows 电脑</text>
+<text x="1060" y="255" font-size="16" font-weight="400" fill="#B0C0CF" text-anchor="middle">TLS 加密 · 分级审批</text>
+<text x="1060" y="277" font-size="16" font-weight="400" fill="#B0C0CF" text-anchor="middle">全部写审计日志</text>
+<line x1="252" y1="221" x2="298" y2="221" stroke="#B0C0CF" stroke-width="2.5" stroke-dasharray="6 5" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="902" y1="221" x2="948" y2="221" stroke="#B0C0CF" stroke-width="2.5" stroke-dasharray="6 5" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="600" y1="334" x2="600" y2="372" stroke="#B0C0CF" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="300" y="374" width="600" height="100" rx="20" fill="#54BFFF" stroke="#54BFFF" stroke-width="2"/>
+<text x="600" y="412" font-size="24" font-weight="700" fill="#080D12" text-anchor="middle">workbarncore · Rust 后端</text>
+<text x="600" y="446" font-size="18" font-weight="400" fill="#080D12" text-anchor="middle">agent 会话 · 团队 · 定时任务 · 数据库</text>
+<rect x="30" y="354" width="220" height="140" rx="16" fill="#20303F" stroke="#B0C0CF" stroke-width="2"/>
+<text x="140" y="388" font-size="21" font-weight="700" fill="#F2F7FC" text-anchor="middle">data/ 文件夹</text>
+<text x="140" y="422" font-size="16" font-weight="400" fill="#B0C0CF" text-anchor="middle">对话 · 记忆</text>
+<text x="140" y="444" font-size="16" font-weight="400" fill="#B0C0CF" text-anchor="middle">设置 · 备份</text>
+<text x="140" y="466" font-size="16" font-weight="400" fill="#B0C0CF" text-anchor="middle">只在你的硬盘上</text>
+<rect x="950" y="354" width="220" height="140" rx="16" fill="#20303F" stroke="#B0C0CF" stroke-width="2"/>
+<text x="1060" y="388" font-size="21" font-weight="700" fill="#F2F7FC" text-anchor="middle">后台工作进程</text>
+<text x="1060" y="422" font-size="16" font-weight="400" fill="#B0C0CF" text-anchor="middle">存档 · 记忆提炼</text>
+<text x="1060" y="444" font-size="16" font-weight="400" fill="#B0C0CF" text-anchor="middle">更新检查</text>
+<text x="1060" y="466" font-size="16" font-weight="400" fill="#B0C0CF" text-anchor="middle">Node.js</text>
+<line x1="252" y1="424" x2="298" y2="424" stroke="#B0C0CF" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<path d="M298,318 H140 V350" fill="none" stroke="#B0C0CF" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<path d="M902,318 H1060 V350" fill="none" stroke="#B0C0CF" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<line x1="600" y1="476" x2="600" y2="512" stroke="#B0C0CF" stroke-width="2.5" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="300" y="514" width="600" height="122" rx="20" fill="#131D27" stroke="#F2F7FC" stroke-width="2"/>
+<text x="600" y="546" font-size="22" font-weight="700" fill="#F2F7FC" text-anchor="middle">你的 agent CLI</text>
+<text x="600" y="568" font-size="15" font-weight="400" fill="#B0C0CF" text-anchor="middle">用你自己的登录和订阅</text>
+<rect x="318" y="584" width="135" height="38" rx="19" fill="#20303F" stroke="#20303F" stroke-width="2"/>
+<text x="385.5" y="609" font-size="17" font-weight="600" fill="#F2F7FC" text-anchor="middle">Claude Code</text>
+<rect x="461" y="584" width="135" height="38" rx="19" fill="#20303F" stroke="#20303F" stroke-width="2"/>
+<text x="528.5" y="609" font-size="17" font-weight="600" fill="#F2F7FC" text-anchor="middle">Codex</text>
+<rect x="604" y="584" width="135" height="38" rx="19" fill="#20303F" stroke="#20303F" stroke-width="2"/>
+<text x="671.5" y="609" font-size="17" font-weight="600" fill="#F2F7FC" text-anchor="middle">Antigravity</text>
+<rect x="747" y="584" width="135" height="38" rx="19" fill="#20303F" stroke="#20303F" stroke-width="2"/>
+<text x="814.5" y="609" font-size="17" font-weight="600" fill="#F2F7FC" text-anchor="middle">其他 ACP</text>
+<line x1="600" y1="638" x2="600" y2="676" stroke="#B0C0CF" stroke-width="2.5" stroke-dasharray="6 5" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="240" y="678" width="720" height="50" rx="25" fill="#080D12" stroke="#B0C0CF" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="600" y="709" font-size="17" font-weight="400" fill="#B0C0CF" text-anchor="middle">AI 服务商 · CLI 直接和它们通信，和在终端里用时一样</text>
 </svg>
