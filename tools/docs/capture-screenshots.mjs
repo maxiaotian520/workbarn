@@ -2,7 +2,7 @@
 //
 // KEEP: rerun after the interface changes.
 //
-//   node tools/docs/capture-screenshots.mjs [release folder] [--lang en-US,zh-CN] [--only home,fleet]
+//   node tools/docs/capture-screenshots.mjs [release folder] [--lang en-US,zh-CN] [--only home,fleet] [--theme dark|light]
 //
 // Images go to docs/images/<language>/<name>.png. The profile lives in .build-cache/screenshot-profile and is
 // removed at the end. The app is started in its test mode, so it does not start the fleet server, the schedule
@@ -24,6 +24,8 @@ const option = (name, fallback) => {
 const release = path.resolve(args[0] && !args[0].startsWith('--') ? args[0] : path.join(root, 'releases/initial'));
 const languages = option('--lang', 'en-US,zh-CN').split(',');
 const only = option('--only', '').split(',').filter(Boolean);
+/** 'dark' (default, matches the README banner) or 'light'. */
+const theme = option('--theme', 'dark');
 
 /** name, route, and how long to let the page settle (ms). */
 const PAGES = [
@@ -95,6 +97,19 @@ for (const language of languages) {
       await select.click();
       await page.locator('.arco-select-option', { hasText: LANGUAGE_NAMES[language] }).first().click();
       await wait(2000);
+    }
+    // A fresh profile starts in the light theme; pick the requested one in the appearance page.
+    if (theme !== 'light') {
+      await page.evaluate(() => {
+        location.hash = '/settings/appearance';
+      });
+      const card = page.locator(`[data-testid="theme-card-${theme}"]`).first();
+      await card.waitFor({ timeout: 20000 });
+      await card.click();
+      await page.waitForFunction((wanted) => document.documentElement.getAttribute('data-theme') === wanted, theme, {
+        timeout: 10000,
+      });
+      await wait(1000);
     }
     for (const [name, route, settle] of PAGES) {
       if (only.length && !only.includes(name)) continue;
