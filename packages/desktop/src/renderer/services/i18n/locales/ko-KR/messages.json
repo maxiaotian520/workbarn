@@ -92,8 +92,13 @@
   "askDecline": "답변 안 함",
   "askAnswered": "답변 완료",
   "askDeclined": "건너뜀",
-  "askOther": "기타",
-  "askOtherPlaceholder": "답변을 입력하세요",
+  "askTextPlaceholder": "직접 쓰거나 말해도 됩니다…",
+  "askSelfAnswer": "직접 답하기",
+  "askAnswerHeading": "[답변]",
+  "askAnswerUnanswered": "(미응답)",
+  "askAnswerLabelSeparator": ", ",
+  "askAnswerTextSeparator": "; ",
+  "askSendUnavailable": "여기서는 보낼 수 없습니다. 입력창에서 답해 주세요.",
   "requestDetails": "요청 내용:",
   "delivery": {
     "pending": "읽지 않음"

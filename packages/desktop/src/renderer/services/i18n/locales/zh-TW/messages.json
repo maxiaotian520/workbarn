@@ -92,8 +92,13 @@
   "askDecline": "不回答",
   "askAnswered": "已回答",
   "askDeclined": "已跳過",
-  "askOther": "其它",
-  "askOtherPlaceholder": "輸入你的回答",
+  "askTextPlaceholder": "也可以直接寫或說…",
+  "askSelfAnswer": "我自己說",
+  "askAnswerHeading": "【回答】",
+  "askAnswerUnanswered": "（未回答）",
+  "askAnswerLabelSeparator": "、",
+  "askAnswerTextSeparator": "；",
+  "askSendUnavailable": "這裡無法送出，請直接在輸入框裡回答。",
   "requestDetails": "請求內容：",
   "delivery": {
     "pending": "未讀"

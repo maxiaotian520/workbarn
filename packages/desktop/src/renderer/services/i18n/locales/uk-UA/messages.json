@@ -98,8 +98,13 @@
   "askDecline": "Не відповідати",
   "askAnswered": "Відповіли",
   "askDeclined": "Пропущено",
-  "askOther": "Інше",
-  "askOtherPlaceholder": "Введіть свою відповідь",
+  "askTextPlaceholder": "Або просто напишіть чи скажіть…",
+  "askSelfAnswer": "Відповім сам",
+  "askAnswerHeading": "[Відповідь]",
+  "askAnswerUnanswered": "(без відповіді)",
+  "askAnswerLabelSeparator": ", ",
+  "askAnswerTextSeparator": "; ",
+  "askSendUnavailable": "Звідси надіслати не вдалося. Дайте відповідь у полі введення.",
   "requestDetails": "Деталі запиту:",
   "delivery": {
     "pending": "Непрочитано"

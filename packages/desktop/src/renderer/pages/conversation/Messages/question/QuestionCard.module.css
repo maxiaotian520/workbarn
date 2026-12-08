@@ -1,4 +1,4 @@
-/* Question card (ask frame). Shares the permission panel's design language:
+/* Question card (the native ask frame and the ask block of a reply). Shares the permission panel's design language:
  * same card chrome, same bordered full-width option-row list, same tokens.
  * Extreme-content rules: long question/label/description text wraps (never
  * clips, never pushes the row wide); descriptions sit UNDER their label as a
@@ -98,9 +98,23 @@
   overflow-wrap: anywhere;
 }
 
-.otherInput {
-  margin: 8px 12px 12px;
-  width: calc(100% - 24px);
+/* The user's own words: always there under the options (or alone, for a question
+ * without options), with the dictation mic beside it. The mic keeps its 32px
+ * send-box size; the field grows with its text and takes the rest of the row. */
+.textRow {
+  display: flex;
+  min-width: 0;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.optionList + .textRow {
+  margin-top: 8px;
+}
+
+.textInput {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .actions {

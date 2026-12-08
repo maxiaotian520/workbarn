@@ -17,6 +17,7 @@ import { useLayoutContext } from '@/renderer/hooks/context/LayoutContext';
 import { useConversationContextSafe } from '@/renderer/hooks/context/ConversationContext';
 import { appendPromptToDraft, useConversationSendBoxPrefill } from '@/renderer/hooks/chat/useSendBoxDraft';
 import { usePreviewContext } from '@/renderer/pages/conversation/Preview';
+import { CHAT_SURFACE_CONTAINER_CLASS } from '@/renderer/pages/conversation/utils/chatSurfaceWidth';
 import {
   buildAtFileInsertion,
   getActiveAtFileQuery,
@@ -1628,6 +1629,57 @@ const SendBox: React.FC<{
       setIsLoading(false);
     }
   };
+
+  // A message sent for the user from outside the box (an ask card's answer) takes this box's own send path, so it
+  // is handled like a typed one (files waiting in the box go with it). The draft being typed is left alone.
+  const sendFromOutsideRef = useLatestRef(async (text: string): Promise<boolean> => {
+    if (isUploading) return false;
+    if (!allowSendWhileLoading && (isLoading || loading)) {
+      message.warning(t('messages.conversationInProgress'));
+      return false;
+    }
+    setIsLoading(true);
+    try {
+      return (await onSend(text)) !== false;
+    } catch {
+      // The send path reports its own failure in the chat.
+      return false;
+    } finally {
+      setIsLoading(false);
+    }
+  });
+  const isDisabledRef = useLatestRef(Boolean(disabled));
+  /** Whether a request coming from `origin` is for this box: the same conversation, and the same chat surface. */
+  const isRequestForThisBox = useCallback(
+    (targetConversationId: string, origin?: HTMLElement | null): boolean => {
+      if (!targetConversationId || targetConversationId !== conversationContext?.conversation_id) return false;
+      if (!origin) return true;
+      return Boolean(containerRef.current?.closest(`.${CHAT_SURFACE_CONTAINER_CLASS}`)?.contains(origin));
+    },
+    [conversationContext?.conversation_id]
+  );
+  useAddEventListener(
+    'sendbox.send',
+    (request) => {
+      if (isDisabledRef.current || !isRequestForThisBox(request.conversation_id, request.origin)) return;
+      if (!request.claim()) return;
+      void sendFromOutsideRef.current(request.input).then(request.done);
+    },
+    [isRequestForThisBox]
+  );
+  useAddEventListener(
+    'sendbox.focus',
+    (request) => {
+      if (!isRequestForThisBox(request.conversation_id, request.origin)) return;
+      const textarea = getTextareaElement();
+      if (!textarea) return;
+      textarea.focus();
+      const end = textarea.value.length;
+      textarea.setSelectionRange(end, end);
+      setCaretPosition(end);
+    },
+    [getTextareaElement, isRequestForThisBox]
+  );
 
   // SendBox is controlled (`value`/`onChange`): adapt the plain value setter
   // into a functional-update dispatch. Same-tick updates (live-region restore

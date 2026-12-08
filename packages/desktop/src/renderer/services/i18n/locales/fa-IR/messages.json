@@ -92,8 +92,13 @@
   "askDecline": "پاسخ ندادن",
   "askAnswered": "پاسخ داده شد",
   "askDeclined": "رد شد",
-  "askOther": "سایر",
-  "askOtherPlaceholder": "پاسخ خود را بنویسید",
+  "askTextPlaceholder": "یا مستقیم بنویسید یا بگویید…",
+  "askSelfAnswer": "خودم می‌گویم",
+  "askAnswerHeading": "[پاسخ]",
+  "askAnswerUnanswered": "(بدون پاسخ)",
+  "askAnswerLabelSeparator": "، ",
+  "askAnswerTextSeparator": "؛ ",
+  "askSendUnavailable": "از اینجا ارسال نشد. لطفاً در کادر پیام پاسخ دهید.",
   "requestDetails": "جزئیات درخواست:",
   "delivery": {
     "pending": "خوانده‌نشده"

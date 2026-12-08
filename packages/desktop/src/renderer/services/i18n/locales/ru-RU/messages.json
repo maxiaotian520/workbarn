@@ -96,8 +96,13 @@
   "askDecline": "Не отвечать",
   "askAnswered": "Отвечено",
   "askDeclined": "Пропущено",
-  "askOther": "Другое",
-  "askOtherPlaceholder": "Введите свой ответ",
+  "askTextPlaceholder": "Или просто напишите или скажите…",
+  "askSelfAnswer": "Отвечу сам",
+  "askAnswerHeading": "[Ответ]",
+  "askAnswerUnanswered": "(нет ответа)",
+  "askAnswerLabelSeparator": ", ",
+  "askAnswerTextSeparator": "; ",
+  "askSendUnavailable": "Отсюда отправить не удалось. Ответьте в поле ввода.",
   "requestDetails": "Детали запроса:",
   "delivery": {
     "pending": "Непрочитано"

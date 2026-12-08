@@ -126,6 +126,42 @@ describe('SpeechInputButton', () => {
     expect(mocks.startRecording).toHaveBeenCalledTimes(1);
   });
 
+  it('can stay out of sight until dictation is set up (a secondary field such as a question card)', async () => {
+    mocks.speechConfig = undefined;
+    render(
+      <>
+        <SpeechInputButton onTranscript={vi.fn()} />
+        <SpeechInputButton hideWhenUnavailable onTranscript={vi.fn()} />
+      </>
+    );
+
+    // The ordinary mic still leads to the settings; the secondary one renders nothing.
+    await screen.findByTestId('speech-input-setup');
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+  });
+
+  it('leaves the shortcut to the field that has the focus when that field has its own mic', async () => {
+    const view = render(
+      <>
+        <SpeechInputButton onTranscript={vi.fn()} />
+        <div data-speech-scope=''>
+          <textarea data-testid='own-field' />
+        </div>
+      </>
+    );
+    await screen.findByRole('button');
+    fireEvent.mouseEnter(view.container.querySelector('.speech-input-control') as Element);
+    await waitFor(() => {
+      fireEvent.keyDown(window, { code: 'KeyM', metaKey: true });
+      expect(mocks.startRecording).toHaveBeenCalledTimes(1);
+    });
+
+    // Typing in another field's scope: the hovered mic outside it must not start.
+    screen.getByTestId('own-field').focus();
+    fireEvent.keyDown(window, { code: 'KeyM', metaKey: true });
+    expect(mocks.startRecording).toHaveBeenCalledTimes(1);
+  });
+
   it('shows only the spinner button while transcribing', async () => {
     mocks.status = 'transcribing';
     const { container } = render(<SpeechInputButton onTranscript={vi.fn()} />);

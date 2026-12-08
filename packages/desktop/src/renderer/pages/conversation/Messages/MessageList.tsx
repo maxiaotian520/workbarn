@@ -18,7 +18,9 @@ import { collectAiCopyRows, type TurnCopyItem } from '@/renderer/utils/chat/turn
 import { Button, Image } from '@arco-design/web-react';
 import { Down } from '@icon-park/react';
 import MessageAcpPermission from '@renderer/pages/conversation/Messages/acp/MessageAcpPermission';
-import MessageQuestion from './MessageQuestion';
+import MessageQuestion from './question/MessageQuestion';
+import AskBlockCard from './question/AskBlockCard';
+import { findAskCard } from './question/askCard';
 import MessagePermission from './components/MessagePermission';
 import MessageAcpTerminalOutput from '@renderer/pages/conversation/Messages/acp/MessageAcpTerminalOutput';
 import MessageAcpToolCall from '@renderer/pages/conversation/Messages/acp/MessageAcpToolCall';
@@ -641,6 +643,13 @@ const MessageList: React.FC<{ className?: string; emptySlot?: React.ReactNode }>
     [processedList]
   );
 
+  // The question card of the latest reply's ask block: under that reply until anything is sent after it (the card
+  // itself waits for the agent to finish writing).
+  const askCard = useMemo(
+    () => findAskCard(list, (message) => editedTurns.length > 0 && isInEditedTurn(message.created_at, editedTurns)),
+    [list, editedTurns]
+  );
+
   // The last REAL message in the visible timeline (pseudo entries like
   // file/tool summaries don't count). HEAD-fork backends (claude/ACP) only
   // show the fork entry point here — see `isForkEnabled`.
@@ -965,7 +974,7 @@ const MessageList: React.FC<{ className?: string; emptySlot?: React.ReactNode }>
     const message = item as TMessage;
     // User messages keep their own copy row; AI text only shows it at the turn end.
     const showCopyRow = message.position !== 'left' || message.type !== 'text' || aiCopyRowTextIds.has(message.id);
-    return (
+    const row = (
       <MessageItem
         message={message}
         key={message.id}
@@ -977,6 +986,21 @@ const MessageList: React.FC<{ className?: string; emptySlot?: React.ReactNode }>
         isLatestUserMessage={message.id === latestUserMessageId}
         turnTexts={aiTurnTextsById.get(message.id)}
       ></MessageItem>
+    );
+    // A chat without a send box (read-only) could not send the answer.
+    if (askCard?.messageId !== message.id || !conversationContext?.conversation_id || conversationContext.hideSendBox)
+      return row;
+    return (
+      <>
+        {row}
+        <AskBlockCard
+          key={`ask-${message.id}`}
+          card={askCard}
+          sourceConversationId={conversationContext.conversation_id}
+          conversationId={conversationContext.conversation_id}
+          className={`${rowWidthClass} min-w-0 message-item px-8px m-t-10px`}
+        />
+      </>
     );
   };
 

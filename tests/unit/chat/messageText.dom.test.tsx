@@ -992,4 +992,30 @@ describe('MessageText edit and re-run', () => {
     expect(followUp.container.textContent).toContain('请接着做');
     expect(followUp.container.textContent).not.toContain('RULES');
   });
+
+  it('never shows the ask block of a reply as text, finished or still being written', () => {
+    const show = (content: string) =>
+      render(
+        <ConversationProvider value={{ conversationId: 'conv-1', workspace: '/workspace/demo', type: 'acp' }}>
+          <MessageText
+            message={{
+              id: 'm',
+              msg_id: 'm',
+              conversation_id: 'conv-1',
+              type: 'text',
+              position: 'left',
+              createdAt: 1,
+              content: { content },
+            }}
+          />
+        </ConversationProvider>
+      );
+    const block = '<!--ask\n{"questions":[{"question":"用哪个数据库？","options":[{"label":"SQLite"}]}]}\n-->';
+    const finished = show(`先确认一下：用哪个数据库？\n\n${block}\n<!--task:waiting_user-->`);
+    expect(finished.container.textContent).toContain('先确认一下：用哪个数据库？');
+    expect(finished.container.textContent).not.toMatch(/questions|SQLite|task:/);
+    const streaming = show(`先确认一下：用哪个数据库？\n\n${block.slice(0, 40)}`);
+    expect(streaming.container.textContent).toContain('先确认一下：用哪个数据库？');
+    expect(streaming.container.textContent).not.toMatch(/ask|questions/);
+  });
 });

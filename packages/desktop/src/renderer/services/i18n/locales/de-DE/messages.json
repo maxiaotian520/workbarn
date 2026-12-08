@@ -92,8 +92,13 @@
   "askDecline": "Nicht beantworten",
   "askAnswered": "Beantwortet",
   "askDeclined": "Übersprungen",
-  "askOther": "Andere",
-  "askOtherPlaceholder": "Antwort eingeben",
+  "askTextPlaceholder": "Oder einfach schreiben oder sprechen…",
+  "askSelfAnswer": "Ich antworte selbst",
+  "askAnswerHeading": "[Antwort]",
+  "askAnswerUnanswered": "(nicht beantwortet)",
+  "askAnswerLabelSeparator": ", ",
+  "askAnswerTextSeparator": "; ",
+  "askSendUnavailable": "Von hier aus konnte nicht gesendet werden. Bitte im Eingabefeld antworten.",
   "requestDetails": "Anfragedetails:",
   "delivery": {
     "pending": "Ungelesen"

@@ -92,8 +92,13 @@
   "askDecline": "No responder",
   "askAnswered": "Respondido",
   "askDeclined": "Omitido",
-  "askOther": "Otro",
-  "askOtherPlaceholder": "Escribe tu respuesta",
+  "askTextPlaceholder": "O simplemente escríbelo o dilo…",
+  "askSelfAnswer": "Respondo yo mismo",
+  "askAnswerHeading": "[Respuesta]",
+  "askAnswerUnanswered": "(sin respuesta)",
+  "askAnswerLabelSeparator": ", ",
+  "askAnswerTextSeparator": "; ",
+  "askSendUnavailable": "No se pudo enviar desde aquí. Responde en el cuadro de mensaje.",
   "requestDetails": "Detalles de la solicitud:",
   "delivery": {
     "pending": "No leído"

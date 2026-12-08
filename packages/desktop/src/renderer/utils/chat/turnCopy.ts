@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { stripTaskMarker } from '@/common/platformTypes';
 import { hasThinkTags, stripThinkTags } from './thinkTagFilter';
 import { hasSkillSuggest, stripSkillSuggest } from './skillSuggestParser';
 
@@ -85,8 +86,9 @@ export function collectAiCopyRows(items: TurnCopyItem[], isProcessing: boolean):
 
 /**
  * Join a turn's text segments into one clipboard payload: each segment is
- * cleaned the same way rendering cleans it (think tags and skill-suggest
- * blocks stripped), empties dropped, and the rest joined with a blank line —
+ * cleaned the same way rendering cleans it (think tags, skill-suggest blocks
+ * and Workbarn's hidden task status line / ask block stripped), empties
+ * dropped, and the rest joined with a blank line —
  * the reply as the user read it, in Markdown source form.
  */
 export function buildTurnClipboardText(segments: string[]): string {
@@ -99,7 +101,7 @@ export function buildTurnClipboardText(segments: string[]): string {
       if (hasSkillSuggest(cleaned)) {
         cleaned = stripSkillSuggest(cleaned);
       }
-      return cleaned.trim();
+      return stripTaskMarker(cleaned).trim();
     })
     .filter(Boolean)
     .join('\n\n');

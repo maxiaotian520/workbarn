@@ -87,4 +87,9 @@ describe('buildTurnClipboardText', () => {
   it('drops segments that clean down to nothing', () => {
     expect(buildTurnClipboardText(['<think>only draft</think>', 'kept'])).toBe('kept');
   });
+
+  it('leaves out the hidden ask block and task status line of a reply', () => {
+    const reply = 'Which port?\n\n<!--ask\n{"questions":[{"question":"Which port?"}]}\n-->\n<!--task:waiting_user-->';
+    expect(buildTurnClipboardText(['Looking.', reply])).toBe('Looking.\n\nWhich port?');
+  });
 });

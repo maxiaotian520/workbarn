@@ -92,8 +92,13 @@
   "askDecline": "Ne pas répondre",
   "askAnswered": "Répondu",
   "askDeclined": "Ignoré",
-  "askOther": "Autre",
-  "askOtherPlaceholder": "Saisissez votre réponse",
+  "askTextPlaceholder": "Ou écrivez-le ou dites-le directement…",
+  "askSelfAnswer": "Je réponds moi-même",
+  "askAnswerHeading": "[Réponse]",
+  "askAnswerUnanswered": "(sans réponse)",
+  "askAnswerLabelSeparator": ", ",
+  "askAnswerTextSeparator": " ; ",
+  "askSendUnavailable": "Envoi impossible d'ici. Répondez dans la zone de saisie.",
   "requestDetails": "Détails de la demande :",
   "delivery": {
     "pending": "Non lu"

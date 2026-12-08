@@ -44,6 +44,25 @@ interface EventTypes {
   'acp.edit.resend': [{ conversation_id: string; input: string; files: ChatFileRef[] }];
   /** Stop the running reply of a conversation (if any); `done` is called once it stopped or nothing was running. */
   'acp.turn.stop': [{ conversation_id: string; done: () => void }];
+  /**
+   * Send this text now as the user's message in that conversation, through the send box's own send path (an ask
+   * card's answer), so it is handled exactly like a typed message. The draft being typed stays in the box.
+   *
+   * `origin` is an element of the chat the request comes from: only the send box of that same chat surface takes
+   * it (a conversation can be on screen twice). The send box that takes it calls `claim()` first and goes on only
+   * when that returns true, then `done(sent)` once the message was accepted or refused.
+   */
+  'sendbox.send': [
+    {
+      conversation_id: string;
+      input: string;
+      origin?: HTMLElement | null;
+      claim: () => boolean;
+      done: (sent: boolean) => void;
+    },
+  ];
+  /** Put the cursor in the send box of that conversation (in the chat surface holding `origin`, when given). */
+  'sendbox.focus': [{ conversation_id: string; origin?: HTMLElement | null }];
   'sendbox.reply': [ReplyQuote]; // reply/quote a message
   'sendbox.reply.clear': void; // clear reply quote
   /**

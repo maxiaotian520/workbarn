@@ -981,10 +981,146 @@ export function parseTaskMarker(text: string): TaskMarker | null {
   return found;
 }
 
-/** Reply text without its task status lines (they are for Workbarn, not the reader). */
+/**
+ * Ask block: any agent can end a reply with a hidden `<!--ask {"questions":[…]} -->` block. Workbarn
+ * shows it as a question card under that reply (options to click, a field to type or dictate into) and sends the
+ * answer as the user's next message. The block stays in the stored reply, so the card comes back after a reload;
+ * like the task status line it is never shown as text.
+ */
+export type AskBlockOption = { label: string; description?: string };
+export type AskBlockQuestion = {
+  question: string;
+  header?: string;
+  /** Empty: a question answered in the user's own words only. */
+  options: AskBlockOption[];
+  multiSelect: boolean;
+};
+export type AskBlock = { questions: AskBlockQuestion[] };
+
+export const ASK_BLOCK_MAX_QUESTIONS = 4;
+export const ASK_BLOCK_MAX_OPTIONS = 6;
+const ASK_BLOCK_OPEN = /<!--\s*ask\b/gi;
+/** The start of a comment that may become an ask block, at the very end of a reply still being written. */
+const ASK_BLOCK_OPENING_TAIL = /<!--\s*(?:a(?:s)?)?$/i;
+
+/** Where the JSON object starting at `from` ends (the index after its closing brace), or -1 when it is not complete. */
+function jsonObjectEnd(text: string, from: number): number {
+  let index = from;
+  while (index < text.length && /\s/.test(text[index])) index += 1;
+  if (text[index] !== '{') return -1;
+  let depth = 0;
+  let inString = false;
+  for (; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      if (char === '\\') index += 1;
+      else if (char === '"') inString = false;
+    } else if (char === '"') inString = true;
+    else if (char === '{') depth += 1;
+    else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) return index + 1;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Every ask block in a reply. `json` is set when the block holds one complete JSON object (a label inside it may
+ * contain `-->`); otherwise the block runs to the next `-->`, or to the end of a reply that is still being written.
+ */
+function askBlockSpans(text: string): Array<{ start: number; end: number; json?: string }> {
+  const spans: Array<{ start: number; end: number; json?: string }> = [];
+  let covered = 0;
+  for (const match of text.matchAll(ASK_BLOCK_OPEN)) {
+    const start = match.index ?? 0;
+    if (start < covered) continue;
+    const bodyStart = start + match[0].length;
+    const objectEnd = jsonObjectEnd(text, bodyStart);
+    const close = objectEnd < 0 ? null : /^\s*-->/.exec(text.slice(objectEnd));
+    if (close) {
+      covered = objectEnd + close[0].length;
+      spans.push({ start, end: covered, json: text.slice(bodyStart, objectEnd) });
+      continue;
+    }
+    const closeAt = text.indexOf('-->', bodyStart);
+    covered = closeAt < 0 ? text.length : closeAt + 3;
+    spans.push({ start, end: covered });
+  }
+  return spans;
+}
+
+const askText = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+
+function readAskOptions(value: unknown): AskBlockOption[] {
+  if (!Array.isArray(value)) return [];
+  const options: AskBlockOption[] = [];
+  for (const item of value) {
+    const row = item && typeof item === 'object' ? (item as Record<string, unknown>) : undefined;
+    const label = askText(row ? row.label : item);
+    if (!label || options.some((option) => option.label === label)) continue;
+    const description = askText(row?.description);
+    options.push(description ? { label, description } : { label });
+    if (options.length === ASK_BLOCK_MAX_OPTIONS) break;
+  }
+  return options;
+}
+
+function readAskQuestions(value: unknown): AskBlockQuestion[] {
+  const list = value && typeof value === 'object' ? (value as Record<string, unknown>).questions : undefined;
+  if (!Array.isArray(list)) return [];
+  const questions: AskBlockQuestion[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    const question = askText(row.question);
+    if (!question) continue;
+    const header = askText(row.header);
+    questions.push({
+      question,
+      ...(header ? { header } : {}),
+      options: readAskOptions(row.options),
+      multiSelect: row.multiSelect === true || row.multi_select === true,
+    });
+    if (questions.length === ASK_BLOCK_MAX_QUESTIONS) break;
+  }
+  return questions;
+}
+
+/** The questions of the last well-formed ask block in an agent reply, or null. A malformed block is ignored. */
+export function parseAskBlock(text: string): AskBlock | null {
+  const source = String(text || '');
+  if (!source.includes('<!--')) return null;
+  const spans = askBlockSpans(source);
+  for (let index = spans.length - 1; index >= 0; index -= 1) {
+    const json = spans[index].json;
+    if (!json) continue;
+    try {
+      const questions = readAskQuestions(JSON.parse(json));
+      if (questions.length) return { questions };
+    } catch {
+      // Not JSON: the block is ignored (and still hidden).
+    }
+  }
+  return null;
+}
+
+/** Reply text without its ask blocks, well-formed or not, including one that is still being written. */
+export function stripAskBlock(text: string): string {
+  if (!text.includes('<!--')) return text;
+  let result = '';
+  let from = 0;
+  for (const span of askBlockSpans(text)) {
+    result += text.slice(from, span.start);
+    from = span.end;
+  }
+  return (result + text.slice(from)).replace(ASK_BLOCK_OPENING_TAIL, '');
+}
+
+/** Reply text without Workbarn's hidden parts: the task status lines and the ask block (not for the reader). */
 export const stripTaskMarker = (text: string): string =>
   text.includes('<!--')
-    ? text
+    ? stripAskBlock(text)
         .replace(TASK_MARKER, '')
         .replace(/\n{3,}$/, '\n')
         .trimEnd()

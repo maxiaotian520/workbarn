@@ -16,9 +16,18 @@ vi.mock('@renderer/pages/conversation/Messages/MessageList', () => ({
     <div data-testid='row'>{message.content.content}</div>
   ),
 }));
+// The card has its own tests; here only when the timeline shows it, and for which conversations, matters.
+vi.mock('@renderer/pages/conversation/Messages/question/AskBlockCard', () => ({
+  default: (props: { card: { messageId: string }; sourceConversationId: string; conversationId: string }) => (
+    <div data-testid='ask-card'>
+      {props.card.messageId} from {props.sourceConversationId} answer in {props.conversationId}
+    </div>
+  ),
+}));
 vi.mock('@/renderer/pages/team/components/TeamAgentIdentity', () => ({
   default: ({ assistant_name }: { assistant_name: string }) => <span data-testid='who'>{assistant_name}</span>,
 }));
+import { ConversationProvider } from '@/renderer/hooks/context/ConversationContext';
 import GroupTimeline from '@/renderer/pages/team/groupChat/GroupTimeline';
 import GroupChatSwitch from '@/renderer/pages/team/groupChat/GroupChatSwitch';
 import { readGroupChatEnabled } from '@/renderer/pages/team/groupChat/groupChatStore';
@@ -142,6 +151,60 @@ describe('the group chat timeline', () => {
     expect(screen.getByTestId('group-loading-earlier')).toBeTruthy();
     expect(screen.queryByTestId('group-load-earlier')).toBeNull();
     finish();
+  });
+});
+
+describe('the question card of an ask block in the timeline', () => {
+  const ASK = 'Which port?\n<!--ask {"questions":[{"question":"Which port?","options":[{"label":"8080"}]}]} -->';
+  const asked: GroupItem[] = [
+    { kind: 'user', id: 'a', at: 1, to: claude, message: msg('a', 'Start it', 'right') },
+    { kind: 'reply', id: 'b', at: 2, from: codex, message: msg('b', ASK, 'left') },
+  ];
+  /** The timeline inside the chat of the member the user is talking to (Claude Code, conversation c1). */
+  const view = (items: GroupItem[], extra: { workingSlotIds?: string[]; roundPhase?: 'review' } = {}) => (
+    <MemoryRouter>
+      <ConversationProvider value={{ conversation_id: 'c1', type: 'acp' }}>
+        <GroupTimeline
+          items={items}
+          assistants={assistants}
+          workingSlotIds={extra.workingSlotIds ?? []}
+          roundPhase={extra.roundPhase}
+          colorOf={() => ''}
+        />
+      </ConversationProvider>
+    </MemoryRouter>
+  );
+
+  it('sits under the newest reply and answers through the send box of the chat', () => {
+    render(view(asked));
+    expect(screen.getByTestId('ask-card').textContent).toBe('b from c2 answer in c1');
+    expect(screen.getByTestId('group-reply').contains(screen.getByTestId('ask-card'))).toBe(true);
+  });
+
+  it('is gone once anything follows the question', () => {
+    const answered = [
+      ...asked,
+      { kind: 'user', id: 'c', at: 3, to: claude, message: msg('c', '8080', 'right') },
+    ] as GroupItem[];
+    render(view(answered));
+    expect(screen.queryByTestId('ask-card')).toBeNull();
+  });
+
+  it('waits while a member is working or a group round is running', () => {
+    const working = render(view(asked, { workingSlotIds: ['s1'] }));
+    expect(screen.queryByTestId('ask-card')).toBeNull();
+    working.unmount();
+    render(view(asked, { roundPhase: 'review' }));
+    expect(screen.queryByTestId('ask-card')).toBeNull();
+  });
+
+  it('is not offered where no send box could send the answer', () => {
+    render(
+      <MemoryRouter>
+        <GroupTimeline items={asked} assistants={assistants} workingSlotIds={[]} colorOf={() => ''} />
+      </MemoryRouter>
+    );
+    expect(screen.queryByTestId('ask-card')).toBeNull();
   });
 });
 

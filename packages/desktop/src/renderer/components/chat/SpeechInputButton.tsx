@@ -25,7 +25,18 @@ type SpeechInputButtonProps = {
   /** Live transcript of the active streaming session; `null` clears it. */
   onLiveTranscript?: (text: string | null) => void;
   onTranscript: (transcript: string) => void;
+  /**
+   * Render nothing until dictation is set up, instead of the mic that leads to its settings. For secondary fields
+   * (e.g. a question card): the send box already carries that hint.
+   */
+  hideWhenUnavailable?: boolean;
 };
+
+/**
+ * The input a mic belongs to: the send box panel, or any wrapper marked `data-speech-scope` (a field with its own
+ * mic). The dictation shortcut goes to the mic of the scope that has the focus.
+ */
+const SPEECH_SCOPE_SELECTOR = '.sendbox-panel, [data-speech-scope]';
 
 let activeSpeechInputOwner: symbol | null = null;
 
@@ -83,7 +94,11 @@ const getTooltipKey = (availability: SpeechInputAvailability, isListening: boole
 const isSpeechShortcut = (event: KeyboardEvent) =>
   event.code === 'KeyM' && !event.shiftKey && (event.metaKey || event.ctrlKey);
 
-const SpeechInputButton: React.FC<SpeechInputButtonProps> = ({ onLiveTranscript, onTranscript }) => {
+const SpeechInputButton: React.FC<SpeechInputButtonProps> = ({
+  onLiveTranscript,
+  onTranscript,
+  hideWhenUnavailable = false,
+}) => {
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const controlRef = useRef<HTMLDivElement | null>(null);
@@ -182,9 +197,9 @@ const SpeechInputButton: React.FC<SpeechInputButtonProps> = ({ onLiveTranscript,
       if (!isSpeechShortcut(event) || event.repeat || speechStatusRef.current === 'transcribing') {
         return;
       }
-      const sendBox = controlRef.current?.closest('.sendbox-panel');
+      const sendBox = controlRef.current?.closest(SPEECH_SCOPE_SELECTOR);
       const focusedSendBox =
-        document.activeElement instanceof Element ? document.activeElement.closest('.sendbox-panel') : null;
+        document.activeElement instanceof Element ? document.activeElement.closest(SPEECH_SCOPE_SELECTOR) : null;
       if (focusedSendBox ? focusedSendBox !== sendBox : activeSpeechInputOwner !== ownerIdRef.current) {
         return;
       }
@@ -241,6 +256,7 @@ const SpeechInputButton: React.FC<SpeechInputButtonProps> = ({ onLiveTranscript,
   // Keep the mic visible before any speech engine is ready so users can
   // discover the feature; clicking explains the setup and opens its settings.
   if (!isSpeechToTextEnabled) {
+    if (hideWhenUnavailable) return null;
     const setupLabel = t('conversation.chat.speech.setupTooltip');
     return (
       <div ref={controlRef} className='speech-input-control'>

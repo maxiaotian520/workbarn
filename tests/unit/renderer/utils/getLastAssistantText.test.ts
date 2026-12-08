@@ -121,4 +121,11 @@ describe('getLastAssistantText', () => {
     const messages = [mockAssistantMessage('<think>thinking</think>Text[SKILL_SUGGEST]suggest[/SKILL_SUGGEST]')];
     expect(getLastAssistantText(messages, false)).toBe('Text');
   });
+
+  it('leaves out the hidden ask block and task status line of a reply', () => {
+    const messages = [
+      mockAssistantMessage('Which port?\n\n<!--ask\n{"questions":[{"question":"Which port?"}]}\n-->\n<!--task:done-->'),
+    ];
+    expect(getLastAssistantText(messages, false)).toBe('Which port?');
+  });
 });

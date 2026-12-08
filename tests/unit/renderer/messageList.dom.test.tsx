@@ -93,6 +93,23 @@ vi.mock('@/renderer/pages/conversation/Messages/components/MessageText', () => (
   ),
 }));
 
+// The card has its own tests; here only where the list puts it matters.
+vi.mock('@/renderer/pages/conversation/Messages/question/AskBlockCard', () => ({
+  default: ({
+    card,
+    sourceConversationId,
+    conversationId,
+  }: {
+    card: { messageId: string; questions: Array<{ question: string }> };
+    sourceConversationId: string;
+    conversationId: string;
+  }) => (
+    <div data-testid='ask-card' data-message-id={card.messageId} data-source={sourceConversationId}>
+      {conversationId}:{card.questions.map((question) => question.question).join('|')}
+    </div>
+  ),
+}));
+
 vi.mock('@/renderer/pages/conversation/Messages/components/MessageTips', () => ({
   default: () => <div>tips</div>,
 }));
@@ -832,6 +849,53 @@ describe('MessageList', () => {
     expect(screen.getByTestId('msgtext-text-a').getAttribute('data-copy-row')).toBe('true');
     // The in-progress final turn withholds its row until streaming ends.
     expect(screen.getByTestId('msgtext-text-b').getAttribute('data-copy-row')).toBe('false');
+  });
+
+  it('puts the question card of an ask block right under the latest reply', () => {
+    const ask = '<!--ask {"questions":[{"question":"Which port?","options":[{"label":"8080"}]}]} -->';
+    const messages = [
+      { id: 'user-1', type: 'text', position: 'right', content: { content: 'Start it' }, created_at: 1 },
+      { id: 'text-a', type: 'text', position: 'left', content: { content: `Which port?\n${ask}` }, created_at: 2 },
+    ] as unknown as IMessageText[];
+
+    render(<MessageList />, {
+      wrapper: ({ children }) => <Wrapper messages={messages}>{children}</Wrapper>,
+    });
+
+    const card = screen.getByTestId('ask-card');
+    expect(card.getAttribute('data-message-id')).toBe('text-a');
+    expect(card.textContent).toBe('conversation-1:Which port?');
+    // Directly after the reply's own row.
+    expect(document.getElementById('message-text-a')?.nextElementSibling).toBe(card);
+  });
+
+  it('shows no question card for an earlier reply, or once the user has sent something after it', () => {
+    const ask = '<!--ask {"questions":[{"question":"Which port?"}]} -->';
+    const asking = {
+      id: 'text-a',
+      type: 'text',
+      position: 'left',
+      content: { content: `Port?\n${ask}` },
+      created_at: 1,
+    };
+    const answered = [
+      asking,
+      { id: 'user-1', type: 'text', position: 'right', content: { content: '8080' }, created_at: 2 },
+    ] as unknown as IMessageText[];
+    const first = render(<MessageList />, {
+      wrapper: ({ children }) => <Wrapper messages={answered}>{children}</Wrapper>,
+    });
+    expect(screen.queryByTestId('ask-card')).toBeNull();
+    first.unmount();
+
+    const superseded = [
+      asking,
+      { id: 'text-b', type: 'text', position: 'left', content: { content: 'Found it myself.' }, created_at: 2 },
+    ] as unknown as IMessageText[];
+    render(<MessageList />, {
+      wrapper: ({ children }) => <Wrapper messages={superseded}>{children}</Wrapper>,
+    });
+    expect(screen.queryByTestId('ask-card')).toBeNull();
   });
 
   it('renders the empty slot when there are no messages', () => {

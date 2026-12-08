@@ -92,8 +92,13 @@
   "askDecline": "Yanıtlama",
   "askAnswered": "Yanıtlandı",
   "askDeclined": "Atlandı",
-  "askOther": "Diğer",
-  "askOtherPlaceholder": "Yanıtınızı yazın",
+  "askTextPlaceholder": "Ya da doğrudan yazın veya söyleyin…",
+  "askSelfAnswer": "Kendim yanıtlayacağım",
+  "askAnswerHeading": "[Yanıt]",
+  "askAnswerUnanswered": "(yanıtlanmadı)",
+  "askAnswerLabelSeparator": ", ",
+  "askAnswerTextSeparator": "; ",
+  "askSendUnavailable": "Buradan gönderilemedi. Lütfen mesaj kutusundan yanıtlayın.",
   "requestDetails": "İstek ayrıntıları:",
   "delivery": {
     "pending": "Okunmadı"

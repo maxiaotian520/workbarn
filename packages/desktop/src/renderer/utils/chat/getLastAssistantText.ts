@@ -1,4 +1,5 @@
 import type { IMessageText, TMessage } from '@/common/chat/chatLib';
+import { stripTaskMarker } from '@/common/platformTypes';
 import { stripThinkTags } from '@/renderer/utils/chat/thinkTagFilter';
 
 const isCopyableAssistantText = (message: TMessage): message is IMessageText => {
@@ -10,7 +11,8 @@ const stripSkillSuggestPreserveWhitespace = (content: string): string => {
 };
 
 const sanitizeAssistantText = (content: string): string => {
-  return stripSkillSuggestPreserveWhitespace(stripThinkTags(content));
+  // Workbarn's hidden task status line and ask block are not part of what the user read.
+  return stripSkillSuggestPreserveWhitespace(stripThinkTags(stripTaskMarker(content)));
 };
 
 export const getLastAssistantText = (messageList: TMessage[], loading: boolean): string | null => {

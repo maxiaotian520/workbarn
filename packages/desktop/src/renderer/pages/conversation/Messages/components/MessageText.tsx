@@ -133,7 +133,8 @@ const MessageText: React.FC<{
       if (hasSkillSuggest(content)) {
         content = stripSkillSuggest(content);
       }
-      // Workbarn's hidden parts: the context block of a sent message and the task status line of a reply.
+      // Workbarn's hidden parts: the context block of a sent message, and the task status line and ask block of
+      // a reply (the ask block is shown as a question card under the reply instead, see question/AskBlockCard).
       if (message.position === 'right') content = stripWorkbarnContext(content);
       return stripTaskMarker(content);
     }

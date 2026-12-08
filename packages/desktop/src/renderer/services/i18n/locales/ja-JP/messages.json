@@ -92,8 +92,13 @@
   "askDecline": "回答しない",
   "askAnswered": "回答済み",
   "askDeclined": "スキップ済み",
-  "askOther": "その他",
-  "askOtherPlaceholder": "回答を入力",
+  "askTextPlaceholder": "直接入力や音声でも答えられます…",
+  "askSelfAnswer": "自分で答える",
+  "askAnswerHeading": "【回答】",
+  "askAnswerUnanswered": "（未回答）",
+  "askAnswerLabelSeparator": "、",
+  "askAnswerTextSeparator": "；",
+  "askSendUnavailable": "ここからは送信できません。入力欄で回答してください。",
   "requestDetails": "リクエスト内容:",
   "delivery": {
     "pending": "未読"

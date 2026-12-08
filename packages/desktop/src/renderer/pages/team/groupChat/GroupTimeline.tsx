@@ -1,11 +1,13 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, Spin, Tag, Typography } from '@arco-design/web-react';
 import { Down, Right } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
 import type { TeamAssistant } from '@/common/types/team/teamTypes';
-import { ConversationProvider } from '@/renderer/hooks/context/ConversationContext';
+import { ConversationProvider, useConversationContextSafe } from '@/renderer/hooks/context/ConversationContext';
 import { MessageItem } from '@renderer/pages/conversation/Messages/MessageList';
 import { parseTeamContextResetNotice } from '@renderer/pages/conversation/Messages/components/MessageText';
+import AskBlockCard from '@renderer/pages/conversation/Messages/question/AskBlockCard';
+import { askCardOfMessage } from '@renderer/pages/conversation/Messages/question/askCard';
 import { getChatSurfaceWidthClass } from '@/renderer/pages/conversation/utils/chatSurfaceWidth';
 import TeamAgentIdentity from '../components/TeamAgentIdentity';
 import type { GroupItem, GroupPhase } from './timelineItems';
@@ -122,6 +124,13 @@ export default function GroupTimeline({
   }, [restoreAnchor]);
   // A message you just sent is the newest row: show it and the reply that follows, like any chat.
   const lastItem = items.at(-1);
+  // The newest row is a reply that ends with an ask block: its question card goes under it, until anything follows
+  // or someone starts working. The answer is sent through the send box of this chat (the member you talk to); a
+  // chat without a send box could not send it.
+  const chat = useConversationContextSafe();
+  const answerConversationId = chat?.hideSendBox ? undefined : chat?.conversation_id;
+  const askCard = useMemo(() => (lastItem?.kind === 'reply' ? askCardOfMessage(lastItem.message) : null), [lastItem]);
+  const showAskCard = Boolean(askCard && answerConversationId) && workingSlotIds.length === 0 && !roundPhase;
   const lastItemId = useRef(lastItem?.id);
   useLayoutEffect(() => {
     if (lastItem?.id === lastItemId.current) return;
@@ -296,6 +305,15 @@ export default function GroupTimeline({
             <ConversationProvider value={{ conversation_id: item.from.conversationId, workspace, type: 'acp' }}>
               <MessageItem message={item.message} rowWidthClass={rowWidthClass} />
             </ConversationProvider>
+            {showAskCard && askCard && answerConversationId && item.id === lastItem?.id && (
+              <AskBlockCard
+                key={`ask-${item.id}`}
+                card={askCard}
+                sourceConversationId={item.from.conversationId}
+                conversationId={answerConversationId}
+                className={`${rowWidthClass} min-w-0 px-8px m-t-10px`}
+              />
+            )}
           </div>
         );
       default:
