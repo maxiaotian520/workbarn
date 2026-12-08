@@ -897,6 +897,18 @@
       "concurrency": "並行処理",
       "largeChange": "大きな変更",
       "untested": "テストやチェックなし"
-    }
+    },
+    "defaultModel": "既定モデル",
+    "switchedFrom": "{{brand}} の上限により切替"
+  },
+  "turnSetting": {
+    "tooltip": "このターン開始時のモデルと推論強度：{{value}}",
+    "stored": "（エージェントの報告なし。会話の保存設定を使用。最新でない可能性あり）",
+    "autoReason": "Auto の理由：{{reason}}",
+    "autoChose": "Auto の選択は {{value}}",
+    "mismatch": "Auto は {{value}} を選びましたが、このターンでは使われていません（未対応または切替失敗）",
+    "typeDefault": "タイプ既定",
+    "inherited": "継承",
+    "inheritedNote": "起動時に指定のない項目はメインエージェントの設定を継承"
   }
 }

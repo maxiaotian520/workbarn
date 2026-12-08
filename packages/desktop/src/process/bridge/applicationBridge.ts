@@ -15,6 +15,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { WorkbarnService } from '@process/services/workbarn';
+import { closeMcpPool } from '@process/services/workbarn/updates/MailInboxService';
 import type { PlatformAction } from '@/common/platformTypes';
 import { ipcBridge } from '@/common';
 import { BROWSER_SESSION_PARTITION } from '@/common/config/constants';
@@ -198,6 +199,8 @@ export function initApplicationBridge(): void {
       notifyDeskInboxChanged();
     };
     service.inbox.start();
+    // The Messages page keeps its mail connectors running between reads; they end with Workbarn.
+    app.once('will-quit', () => void closeMcpPool());
     service.startMailMemory();
     // Apps marked 「随 Workbarn 启动」: their services start in the background, so opening them connects at once.
     service.apps.startMarked();
@@ -344,6 +347,9 @@ export function initApplicationBridge(): void {
         'routingStatus',
         'autoRoute',
         'autoSignal',
+        'autoAdopt',
+        'turnSettings',
+        'turnSettingsNote',
         'knowledgeStatus',
         'status',
         'memoryView',

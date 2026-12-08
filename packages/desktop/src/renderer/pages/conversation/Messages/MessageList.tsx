@@ -60,6 +60,7 @@ import { EDITED_TURNS_CHANGED_EVENT, isInEditedTurn, readEditedTurns } from '@/r
 import { planItemsFromMessage, type PlanItem } from '@renderer/pages/conversation/PlanBar/planEntries';
 import { hasRunningToolMessages } from '@/common/chat/normalizeToolCall';
 import MessageSubagentGroup from './acp/MessageSubagentGroup';
+import { useTurnSettings } from './acp/useTurnSettings';
 import {
   collectParentCallIds,
   isSubagentLaunch,
@@ -416,6 +417,8 @@ const MessageList: React.FC<{ className?: string; emptySlot?: React.ReactNode }>
 
   // Sub-agents started before the user last stopped everything are shown as stopped, not running.
   const stoppedAt = useBackgroundStoppedAt(conversationIdForEdits);
+  // The model and effort each turn ran with, for the step and sub-agent rows.
+  const { settingFor } = useTurnSettings(conversationContext?.conversation_id, isProcessing, list);
 
   // Pre-process message list to group tool outputs into summary cards
   const processedList = useMemo(() => {
@@ -954,7 +957,7 @@ const MessageList: React.FC<{ className?: string; emptySlot?: React.ReactNode }>
           className={`${rowWidthClass} min-w-0 message-item px-8px m-t-10px ${item.type}`}
           style={highlighted ? highlightStyle : undefined}
         >
-          <MessageSubagentGroup runs={item.runs} stoppedAt={stoppedAt} />
+          <MessageSubagentGroup runs={item.runs} stoppedAt={stoppedAt} parent={settingFor(item.created_at)} />
         </div>
       );
     }
@@ -967,7 +970,9 @@ const MessageList: React.FC<{ className?: string; emptySlot?: React.ReactNode }>
           style={highlighted ? highlightStyle : undefined}
         >
           {item.type === 'file_summary' && <MessageFileChanges diffsChanges={item.diffs} />}
-          {item.type === 'tool_summary' && <MessageToolGroupSummary messages={item.messages}></MessageToolGroupSummary>}
+          {item.type === 'tool_summary' && (
+            <MessageToolGroupSummary messages={item.messages} setting={settingFor(item.created_at)} />
+          )}
         </div>
       );
     }

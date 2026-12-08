@@ -249,6 +249,11 @@ export type PlatformAction =
   | 'routingSettings'
   | 'autoRoute'
   | 'autoSignal'
+  | 'autoAdopt'
+  /** The recorded turn settings of one conversation (`{ conversationId }` → `TurnSetting[]`, oldest first). */
+  | 'turnSettings'
+  /** Records the settings a turn started with (`{ conversationId, entry: TurnSetting }`). */
+  | 'turnSettingsNote'
   | 'libraryScan'
   | 'libraryRead'
   | 'librarySave'
@@ -310,7 +315,11 @@ export type AutoTaskView = {
   id: string;
   title: string;
   brand: AutoBrand;
+  /** Empty after a switch to the fallback brand (it runs on that brand's default model). */
   model: string;
+  effort?: string;
+  /** The brand the task was dispatched to before it ran out of usage. */
+  switchedFrom?: AutoBrand;
   kind: 'code' | 'other';
   state: AutoTaskState;
   waitReason?: AutoWaitReason;
@@ -450,6 +459,24 @@ export type AutoDecision = {
   latencyMs: number;
   /** A big job: the chosen agent acts as dispatcher and splits it into parallel workers (auto_dispatch). */
   parallel?: boolean;
+};
+/**
+ * The model and effort one turn of a conversation started with, recorded when the turn starts so the activity and
+ * sub-agent rows can show them later (the conversation's stored `current_model_id` is not kept up to date by manual
+ * switches). `source`: `agent` = the values the running agent itself reported, `stored` = the conversation's stored
+ * settings (used when the agent's own values were not loaded).
+ */
+export type TurnSetting = {
+  /** Turn start, ms since epoch. */
+  at: number;
+  backend?: string;
+  model?: string;
+  modelLabel?: string;
+  effort?: string;
+  effortLabel?: string;
+  source: 'agent' | 'stored';
+  /** What Auto chose for this turn, when it did; compared with the values the turn actually started with. */
+  auto?: { backend: string; model?: string; effort?: string; reason: string };
 };
 export type RoutingState = { settings: RoutingSettings; decisions: RoutingDecision[] };
 /** What the renderer may show after a session was routed. */
@@ -982,7 +1009,7 @@ export function parseTaskMarker(text: string): TaskMarker | null {
 }
 
 /**
- * Ask block: any agent can end a reply with a hidden `<!--ask {"questions":[…]} -->` block. Workbarn
+ * Ask block (提问卡片): any agent can end a reply with a hidden `<!--ask {"questions":[…]} -->` block. Workbarn
  * shows it as a question card under that reply (options to click, a field to type or dictate into) and sends the
  * answer as the user's next message. The block stays in the stored reply, so the card comes back after a reload;
  * like the task status line it is never shown as text.

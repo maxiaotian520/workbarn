@@ -6,6 +6,7 @@ import { ipcBridge } from '@/common';
 import type { TChatConversation } from '@/common/config/storage';
 import type { AppChatHandover } from '@/common/platformTypes';
 import { assistantRuntimeKey } from '@/common/types/agent/assistantTypes';
+import { adoptAutoDecision, autoStartChoice } from '@/renderer/components/agentThread/autoAgent';
 import AssistantStart, { type AssistantChoice } from '@renderer/pages/inbox/AssistantStart';
 import { replyAgents } from '@renderer/pages/inbox/MailAiChat';
 import { ConversationOpenContext } from '@/renderer/hooks/context/ConversationOpenContext';
@@ -38,6 +39,13 @@ export type EmbeddedChatProps = {
    * (its request is the first message) with the agent it names, and then reported done; the last one is opened.
    */
   handovers?: { take: () => Promise<AppChatHandover[]>; done: (key: string) => Promise<unknown> };
+  /**
+   * The start composer offers "Auto" first in its agent list: Auto picks the agent, model and effort of the first
+   * message before the conversation is created, and of every later one (the conversation is an Auto conversation).
+   */
+  withAuto?: boolean;
+  /** The start composer offers 「成员」: `create` gets the picked members (`choice.team`) and starts a group chat. */
+  withMembers?: boolean;
 };
 
 /**
@@ -57,6 +65,8 @@ export default function EmbeddedChat({
   testId,
   teamChat,
   handovers,
+  withAuto,
+  withMembers,
 }: EmbeddedChatProps): React.ReactElement {
   const { t } = useTranslation();
   const { data: assistants } = useSWR('assistants.list', () => ipcBridge.assistants.list.invoke());
@@ -69,7 +79,25 @@ export default function EmbeddedChat({
   const start = async (choice: AssistantChoice): Promise<void> => {
     setStarting(true);
     try {
-      onOpen(await create(choice));
+      if (choice.auto) {
+        const picked = await autoStartChoice({
+          agents,
+          assistant: choice.assistant,
+          text: choice.request,
+          files: choice.files,
+        });
+        const id = await create({
+          ...choice,
+          assistant: picked.assistant,
+          model: picked.model,
+          thoughtLevel: picked.thoughtLevel,
+          mode: undefined,
+          extra: { ...choice.extra, ...picked.extra },
+          note: picked.note,
+        });
+        void adoptAutoDecision(picked.decisionId, id);
+        onOpen(id);
+      } else onOpen(await create(choice));
       void reloadHistory();
     } catch (cause) {
       Message.error(t('update.embeddedChat.startFailed', { reason: (cause as Error).message }));
@@ -140,6 +168,8 @@ export default function EmbeddedChat({
       quick={[]}
       placeholder={placeholder}
       defaultPermission={defaultPermission}
+      withAuto={withAuto}
+      withMembers={withMembers}
       starting={starting}
       onStart={(choice) => void start(choice)}
     />

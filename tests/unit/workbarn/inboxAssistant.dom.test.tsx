@@ -106,6 +106,8 @@ vi.mock('@renderer/pages/conversation/platforms/acp/AcpChat', () => ({
     </div>
   ),
 }));
+// The Auto progress card reads the main process's task list; the chat window's own tests cover it.
+vi.mock('@renderer/pages/conversation/PlanBar/AutoTaskCard', () => ({ default: () => null }));
 vi.mock('@renderer/pages/team/groupChat/GroupTimeline', () => ({
   default: ({ assistants }: { assistants: Array<{ assistant_name: string }> }) => (
     <div data-testid='fake-timeline'>{assistants.map((item) => item.assistant_name).join(' > ')}</div>

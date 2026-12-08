@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useMemo, useState } from 'react';
 import { Button, Empty, Input, Select, Tag, Tooltip } from '@arco-design/web-react';
 import { Paperclip, Robot, Send, Shield } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
@@ -8,7 +8,9 @@ import { CLI_EFFORTS, type CliDefaults } from '@/common/platformTypes';
 import { assistantRuntimeKey, type Assistant } from '@/common/types/agent/assistantTypes';
 import { type ChatFileRef, chatFileRefPath, localFileRef, uploadFileRef } from '@/common/types/chatFile';
 import AgentModeSelector from '@/renderer/components/agent/AgentModeSelector';
+import { AUTO_AGENT_ID } from '@/renderer/components/agentThread/autoAgent';
 import SpeechInputButton from '@/renderer/components/chat/SpeechInputButton';
+import type { GuidTeam } from '@/renderer/components/workspace/projectMembers/GuidTeamMembers';
 import FilePreview from '@/renderer/components/media/FilePreview';
 import { useManagedAgentRuntimeCatalog } from '@/renderer/hooks/agent/useManagedAgents';
 import { useDragUpload } from '@/renderer/hooks/file/useDragUpload';
@@ -27,6 +29,10 @@ import GuidModelSelector from '@renderer/pages/guid/components/GuidModelSelector
 import type { AcpModelInfo } from '@renderer/pages/guid/types';
 import styles from './Inbox.module.css';
 
+// Loaded only where members are offered: many pages import this module (e.g. for `agentLabel`) and should not pull
+// in the team member picker.
+const GuidTeamMembers = lazy(() => import('@/renderer/components/workspace/projectMembers/GuidTeamMembers'));
+
 /** What the first message starts with: the agent, the model, effort and permission shown, and any attachments. */
 export type AssistantChoice = {
   assistant: Assistant;
@@ -37,6 +43,14 @@ export type AssistantChoice = {
   mode?: string;
   /** Pasted, dropped or picked files for the first message. */
   files: ChatFileRef[];
+  /** "Auto" was picked: Workbarn chooses the agent, model and effort of every message (`withAuto`). */
+  auto?: boolean;
+  /** Two or more members were picked: the conversation starts as a group chat, `assistant` is its Leader. */
+  team?: GuidTeam;
+  /** Stored on the new conversation (e.g. Auto's flag and reason). */
+  extra?: Record<string, unknown>;
+  /** Hidden text added to the first message (e.g. Auto's dispatcher note). */
+  note?: string;
 };
 
 /** Hands the first message (text plus attachments) to the chat that opens the new conversation. */
@@ -153,6 +167,8 @@ export default function AssistantStart({
   initialRequest,
   draftKey,
   defaultPermission = 'agent',
+  withAuto = false,
+  withMembers = false,
 }: {
   agents: Assistant[];
   hint: string;
@@ -172,6 +188,10 @@ export default function AssistantStart({
   draftKey?: string;
   /** The permission shown before one is picked: the agent's own default, or its full-auto mode. */
   defaultPermission?: 'agent' | 'full';
+  /** Offers "Auto" first in the agent list, as the chat window's agent switcher does. */
+  withAuto?: boolean;
+  /** Offers 「成员」: two or more members start the conversation as a group chat, as on the new-chat page. */
+  withMembers?: boolean;
 }): React.ReactElement {
   const { t } = useTranslation();
   const [ownAgentId, setOwnAgentId] = useState<string | undefined>(undefined);
@@ -182,6 +202,9 @@ export default function AssistantStart({
   const [request, setRequest] = usePersistentDraft(initialRequest ? undefined : draftKey, initialRequest ?? '');
   const [sending, setSending] = useState(false);
   const [mode, setMode] = useState('');
+  const [auto, setAuto] = useState(false);
+  const [team, setTeam] = useState<GuidTeam>({ members: [] });
+  const grouped = withMembers && team.members.length > 1;
   const [files, setFiles] = usePersistentDraft<ChatFileRef[]>(
     initialRequest ? undefined : draftKey && `${draftKey}.files`,
     []
@@ -228,12 +251,32 @@ export default function AssistantStart({
   const shownMode =
     mode || (defaultPermission === 'full' && fullAuto ? catalog?.yolo_id : modeState.currentMode) || undefined;
 
+  const leaderDraft = team.members.find((member) => member.selectionId === team.leaderSelectionId) ?? team.members[0];
+  const leader = grouped ? (agents.find((row) => row.id === leaderDraft?.assistant.id) ?? assistant) : undefined;
+  const chooseAgent = (id: string): void => {
+    if (onAgentChange) onAgentChange(id);
+    else setOwnAgentId(id);
+    setModel(null);
+    setEffort('');
+    setMode('');
+  };
+
   const start = (text: string): void => {
     if (!assistant || !text.trim()) return;
     // Sent: the kept draft is done with (what is on screen stays until the conversation opens).
     if (draftKey) {
       writeStoredDraft(draftKey, undefined);
       writeStoredDraft(`${draftKey}.files`, undefined);
+    }
+    if (grouped && leader) {
+      // A group chat: the Leader's own defaults; every member works with its agent's settings.
+      onStart({ assistant: leader, request: text.trim(), files, team });
+      return;
+    }
+    if (withAuto && auto) {
+      // Auto picks the agent, model and effort of the first message itself; the permission is the page's default.
+      onStart({ assistant, request: text.trim(), files, auto: true });
+      return;
     }
     onStart({
       assistant,
@@ -266,33 +309,57 @@ export default function AssistantStart({
   return (
     <div className={styles.aiChat} data-testid='inbox-ai-start'>
       <div className={styles.aiChatHeader}>
-        <Select
-          size='small'
-          className={styles.agentSelect}
-          value={assistant?.id}
-          onChange={(id: string) => {
-            if (onAgentChange) onAgentChange(id);
-            else setOwnAgentId(id);
-            setModel(null);
-            setEffort('');
-            setMode('');
-          }}
-          options={agents.map((row) => ({ label: row.name || agentLabel(assistantRuntimeKey(row)), value: row.id }))}
-          data-testid='inbox-ai-agent'
-        />
-        <span data-testid='inbox-ai-runtime'>
-          <GuidModelSelector
-            isGeminiMode={false}
-            modelList={[]}
-            current_model={undefined}
-            setCurrentModel={async () => {}}
-            currentAcpCachedModelInfo={modelInfo}
-            selectedAcpModel={model}
-            setSelectedAcpModel={setModel}
-            thoughtLevelOption={thoughtLevel}
-            onThoughtLevelSelect={setEffort}
-          />
-        </span>
+        {!grouped && (
+          <Tooltip content={t('conversation.auto.tooltip')} disabled={!(withAuto && auto)}>
+            <Select
+              size='small'
+              className={styles.agentSelect}
+              value={withAuto && auto ? AUTO_AGENT_ID : assistant?.id}
+              onChange={(id: string) => {
+                if (id === AUTO_AGENT_ID) {
+                  setAuto(true);
+                  return;
+                }
+                setAuto(false);
+                chooseAgent(id);
+              }}
+              options={[
+                ...(withAuto ? [{ label: t('conversation.auto.option'), value: AUTO_AGENT_ID }] : []),
+                ...agents.map((row) => ({ label: row.name || agentLabel(assistantRuntimeKey(row)), value: row.id })),
+              ]}
+              data-testid='inbox-ai-agent'
+            />
+          </Tooltip>
+        )}
+        {!grouped && !(withAuto && auto) && (
+          <span data-testid='inbox-ai-runtime'>
+            <GuidModelSelector
+              isGeminiMode={false}
+              modelList={[]}
+              current_model={undefined}
+              setCurrentModel={async () => {}}
+              currentAcpCachedModelInfo={modelInfo}
+              selectedAcpModel={model}
+              setSelectedAcpModel={setModel}
+              thoughtLevelOption={thoughtLevel}
+              onThoughtLevelSelect={setEffort}
+            />
+          </span>
+        )}
+        {withMembers && (
+          <span className='flex flex-wrap items-center gap-6px' data-testid='assistant-start-members'>
+            <Suspense fallback={null}>
+              <GuidTeamMembers
+                team={team}
+                onTeamChange={setTeam}
+                onSingleMember={(id) => {
+                  setAuto(false);
+                  chooseAgent(id);
+                }}
+              />
+            </Suspense>
+          </span>
+        )}
         {/* Right-aligned, also when the header wraps. */}
         {headerExtra && <span className='ml-auto flex items-center gap-8px'>{headerExtra}</span>}
       </div>
@@ -354,7 +421,7 @@ export default function AssistantStart({
               />
             </Tooltip>
           )}
-          {modeState.options.length > 0 && (
+          {modeState.options.length > 0 && !grouped && !(withAuto && auto) && (
             <span data-testid='assistant-start-permission'>
               <AgentModeSelector
                 key={`${assistant?.id ?? ''}:${shownMode ?? ''}`}

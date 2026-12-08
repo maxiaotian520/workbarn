@@ -101,6 +101,8 @@ export type SubagentInfo = {
   name: string;
   agentType?: string;
   model?: string;
+  /** The effort the launch asked for, when it named one. */
+  effort?: string;
   prompt?: string;
   /** The sub-agent's final answer, when the launch call returned one. */
   result?: string;
@@ -118,8 +120,16 @@ export function describeSubagent(run: SubagentRun): SubagentInfo {
     name: stringArg(run.launch, 'description') || content.name || '',
     agentType: stringArg(run.launch, 'subagent_type'),
     model: stringArg(run.launch, 'model'),
+    effort: stringArg(run.launch, 'effort') ?? stringArg(run.launch, 'reasoning_effort'),
     prompt: stringArg(run.launch, 'prompt'),
     result: output && !LAUNCH_NOTICE.test(output) ? output : undefined,
     durationSeconds: clockSeconds(content.description) ?? spanSeconds,
   };
 }
+
+/** Sub-agent types that run on their parent's model unless the launch names one (no model of their own). */
+const INHERITING_TYPES = new Set(['general-purpose', 'fork', 'claude', 'plan']);
+
+/** Whether a sub-agent without a model of its own runs on its parent's (true for the general types and no type). */
+export const inheritsParentModel = (agentType: string | undefined): boolean =>
+  !agentType || INHERITING_TYPES.has(agentType.toLowerCase());

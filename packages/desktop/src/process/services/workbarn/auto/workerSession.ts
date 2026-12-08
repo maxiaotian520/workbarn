@@ -2,7 +2,7 @@ import WebSocket from 'ws';
 import { WORKBARN_CONTEXT_END, WORKBARN_CONTEXT_START, isQuotaReply, stripTaskMarker } from '@/common/platformTypes';
 import { readTurn } from '@process/startup/taskLoop/rules';
 import { chooseAgent } from '../improvement/handoffs';
-import type { AutoTask } from './types';
+import { workerEffort, type AutoTask } from './types';
 
 /**
  * Worker conversations on Workbarn's conversation backend (WorkbarnCore), made like a 「改进 Workbarn」 hand-over
@@ -73,6 +73,7 @@ export async function openWorker(deps: SessionDeps, task: AutoTask, workspace: s
     true
   );
   const model = task.switchedFrom ? undefined : task.model || undefined;
+  const effort = workerEffort(task);
   const body = {
     name: `Auto · ${task.title}`,
     assistant: {
@@ -81,7 +82,7 @@ export async function openWorker(deps: SessionDeps, task: AutoTask, workspace: s
       conversation_overrides: {
         permission,
         ...(model ? { model } : {}),
-        ...(task.effort ? { thought_level: task.effort } : {}),
+        ...(effort ? { thought_level: effort } : {}),
       },
     },
     extra: {

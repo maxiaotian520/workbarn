@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { ipcBridge } from '@/common';
 import type { TChatConversation } from '@/common/config/storage';
+import type { ProjectMember } from '@/common/platformTypes';
+import type { ChatFileRef } from '@/common/types/chatFile';
 import type { TTeam } from '@/common/types/team/teamTypes';
-import { teamsForWorkspace } from '@/renderer/components/workspace/projectMembers/projectTeam';
+import { createProjectTeam, teamsForWorkspace } from '@/renderer/components/workspace/projectMembers/projectTeam';
 import { useTeamList } from '../hooks/useTeamList';
 import { readTeamSource, rememberTeamSource, teamSourceConversationId } from './teamSource';
 
@@ -79,6 +81,38 @@ export async function linkConversationTeam(
     updates: { extra: { [CONVERSATION_TEAM_KEY]: teamId } } as never,
     merge_extra: true,
   });
+}
+
+/**
+ * A conversation that starts as a group chat (members picked before its first message, e.g. in an app's 「项目对话」):
+ * the team is created in the conversation's folder and linked to it, so the conversation shows as its group chat, and
+ * the first message goes to the team's Leader as on the new-chat page. `context` is hidden text every member gets the
+ * first time it is addressed (the Leader with this first message), e.g. the page's working rules.
+ */
+export async function startConversationTeam(input: {
+  conversation: ConversationLike;
+  userId: string;
+  workspace: string;
+  members: ProjectMember[];
+  message: string;
+  files?: ChatFileRef[];
+  context?: string;
+}): Promise<TTeam> {
+  const team = await createProjectTeam({
+    userId: input.userId,
+    name: input.conversation.name,
+    workspace: input.workspace,
+    members: input.members,
+  });
+  await ipcBridge.team.ensureSession.invoke({ team_id: team.id });
+  // Loaded here: the modules that read a conversation's team (sidebar, chat) do not need the hand-off helpers.
+  const { saveTeamHandoff, withHandoff } = await import('./teamHandoff');
+  if (input.context) saveTeamHandoff(team.id, input.context);
+  await linkConversationTeam(input.conversation, team.id, [input.conversation.id]);
+  const leader = team.assistants.find((member) => member.role === 'leader') ?? team.assistants[0];
+  const message = input.context && leader ? withHandoff(team.id, leader.slot_id, input.message) : input.message;
+  await ipcBridge.team.sendMessage.invoke({ team_id: team.id, input: message, files: input.files ?? [] });
+  return team;
 }
 
 /** The conversation's team, and a one-time write of the link for teams known only from the recorded source. */

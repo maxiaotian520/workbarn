@@ -23,6 +23,11 @@ import {
 import { DEFAULT_AUTO_PROFILES, loadAutoProfiles } from '@/process/services/workbarn/updates/routing/autoProfiles';
 import { TaskRouter } from '@/process/services/workbarn/updates/routing/TaskRouter';
 import { SessionRouter, sessionOptions } from '@/process/services/workbarn/updates/routing/targets';
+import {
+  MAX_TURN_SETTINGS,
+  TurnSettingsStore,
+  cleanTurnSetting,
+} from '@/process/services/workbarn/updates/routing/turnSettings';
 
 const request = (overrides: Partial<BrainRequest> = {}): BrainRequest => ({
   kind: 'chat',
@@ -672,6 +677,24 @@ describe('TaskRouter.autoPrepare (speculative triage)', () => {
   });
 });
 
+describe('TaskRouter.autoAdopt', () => {
+  it('moves a start composer decision to the created conversation, so its next message is not the first', async () => {
+    const instance = router();
+    await instance.autoRoute({ rootId: 'auto-start-1', backend: 'claude', text: '继续', hasImage: false });
+    expect(instance.autoAdopt('auto-start-1', 'conv-1')).toBe(1);
+    expect(instance.status().decisions[0].rootId).toBe('conv-1');
+    expect(instance.autoSignal('conv-1', 'stop')).toBe(true);
+  });
+  it('ignores empty, equal and unknown ids', async () => {
+    const instance = router();
+    await instance.autoRoute({ rootId: 'root-1', backend: 'claude', text: '继续', hasImage: false });
+    expect(instance.autoAdopt('', 'conv-1')).toBe(0);
+    expect(instance.autoAdopt('root-1', 'root-1')).toBe(0);
+    expect(instance.autoAdopt('root-x', 'conv-1')).toBe(0);
+    expect(instance.status().decisions[0].rootId).toBe('root-1');
+  });
+});
+
 describe('TaskRouter.autoSignal', () => {
   it('annotates the latest Auto decision of the conversation once per signal', async () => {
     const instance = router();
@@ -688,5 +711,68 @@ describe('TaskRouter.autoSignal', () => {
     expect(instance.autoSignal('root-1', 'liked' as never)).toBe(false);
     now = new Date(now.getTime() + 2 * 60 * 60 * 1000);
     expect(instance.autoSignal('root-1', 'stop')).toBe(false);
+  });
+});
+
+describe('TurnSettingsStore', () => {
+  it('keeps the turns of a conversation sorted, one per start time', () => {
+    const store = new TurnSettingsStore(dir);
+    store.note('conv-1', { at: 2000, model: 'opus', effort: 'high', source: 'agent' });
+    store.note('conv-1', { at: 1000, model: 'sonnet', effort: 'low', source: 'stored' });
+    store.note('conv-1', { at: 2000, model: 'fable', effort: 'max', source: 'agent' });
+
+    expect(store.read('conv-1').map((row) => [row.at, row.model, row.source])).toEqual([
+      [1000, 'sonnet', 'stored'],
+      [2000, 'fable', 'agent'],
+    ]);
+    expect(store.read('conv-2')).toEqual([]);
+  });
+
+  it('keeps the Auto choice with the turn and drops what is not a turn', () => {
+    const store = new TurnSettingsStore(dir);
+    store.note('conv-1', {
+      at: 5,
+      model: 'opus',
+      auto: { backend: 'claude', model: 'sonnet', effort: 'low', reason: 'short' },
+    });
+    store.note('conv-1', { model: 'opus' });
+
+    expect(store.read('conv-1')).toEqual([
+      {
+        at: 5,
+        backend: undefined,
+        model: 'opus',
+        modelLabel: undefined,
+        effort: undefined,
+        effortLabel: undefined,
+        source: 'agent',
+        auto: { backend: 'claude', model: 'sonnet', effort: 'low', reason: 'short' },
+      },
+    ]);
+  });
+
+  it('refuses ids that are not plain conversation ids and caps the history', () => {
+    const store = new TurnSettingsStore(dir);
+    expect(store.note('../escape', { at: 1, model: 'opus' })).toEqual([]);
+    expect(fs.readdirSync(dir)).toEqual([]);
+
+    for (let at = 1; at <= MAX_TURN_SETTINGS + 5; at++) store.note('conv-1', { at, model: 'opus' });
+    const rows = store.read('conv-1');
+    expect(rows).toHaveLength(MAX_TURN_SETTINGS);
+    expect(rows[0].at).toBe(6);
+  });
+
+  it('reads a damaged file as no turns', () => {
+    fs.writeFileSync(path.join(dir, 'conv-1.json'), '{not json');
+    expect(new TurnSettingsStore(dir).read('conv-1')).toEqual([]);
+  });
+
+  it('cleans untrusted values', () => {
+    expect(cleanTurnSetting({ at: -1 })).toBeNull();
+    expect(cleanTurnSetting({ at: 3, model: 'x'.repeat(500), auto: { model: 'opus' } })).toMatchObject({
+      at: 3,
+      model: 'x'.repeat(120),
+    });
+    expect(cleanTurnSetting({ at: 3, auto: { model: 'opus' } })?.auto).toBeUndefined();
   });
 });

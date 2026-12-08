@@ -1,3 +1,4 @@
+import { CLI_EFFORTS } from '@/common/platformTypes';
 import type {
   AutoBrand,
   AutoPendingView,
@@ -131,13 +132,26 @@ export type AutoSettings = {
 
 export const DEFAULT_SETTINGS: AutoSettings = { maxWorkers: 4, memoryFloorGb: 6, quotaLimit: 90, keepDays: 7 };
 
+/**
+ * The effort a worker starts with: the dispatcher's, unless the task moved to its fallback brand and that brand has no
+ * such effort (Claude has no `minimal`, Codex no `max` on every model): then the brand's default.
+ */
+export function workerEffort(task: Pick<AutoTask, 'brand' | 'effort' | 'switchedFrom'>): string | undefined {
+  if (!task.effort) return undefined;
+  if (!task.switchedFrom) return task.effort;
+  return (CLI_EFFORTS[task.brand] as readonly string[]).includes(task.effort) ? task.effort : undefined;
+}
+
 /** What the progress card shows of a task. */
 export function taskView(task: AutoTask): AutoTaskView {
   return {
     id: task.id,
     title: task.title,
     brand: task.brand,
-    model: task.model,
+    // After a switch to the fallback brand the worker runs on that brand's default model.
+    model: task.switchedFrom ? '' : task.model,
+    ...(workerEffort(task) ? { effort: workerEffort(task) } : {}),
+    ...(task.switchedFrom ? { switchedFrom: task.switchedFrom } : {}),
     kind: task.kind,
     state: task.state,
     ...(task.waitReason && task.state === 'queued' ? { waitReason: task.waitReason } : {}),

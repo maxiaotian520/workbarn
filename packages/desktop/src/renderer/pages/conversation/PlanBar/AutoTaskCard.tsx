@@ -69,8 +69,14 @@ const TaskHeader: React.FC<{ task: AutoTaskView; now: number }> = ({ task, now }
     <div className='flex items-center gap-8px min-w-0 w-full text-13px' data-testid='auto-task-row'>
       <span className='truncate text-t-primary'>{task.title}</span>
       <span className='shrink-0 text-12px text-t-secondary'>
-        {task.brand}
-        {task.model ? ` · ${task.model}` : ''}
+        {[
+          task.brand,
+          task.model || (task.switchedFrom ? t('conversation.autoTasks.defaultModel') : ''),
+          task.effort,
+          task.switchedFrom ? t('conversation.autoTasks.switchedFrom', { brand: task.switchedFrom }) : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')}
       </span>
       <span className='flex-1' />
       {task.state === 'queued' && task.waitReason && (

@@ -2,10 +2,13 @@ import React, { useCallback, useContext, useMemo, useRef } from 'react';
 import { Button, ConfigProvider, Message, Tooltip } from '@arco-design/web-react';
 import { Close } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
-import useSWR from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import { ipcBridge } from '@/common';
 import type { AppChatContext, AppChatHandover, InstalledApp } from '@/common/platformTypes';
 import { useManagedAgentRuntimeCatalog } from '@/renderer/hooks/agent/useManagedAgents';
+import { toProjectMembers } from '@/renderer/components/workspace/projectMembers/projectTeam';
+import { useAuth } from '@renderer/hooks/context/AuthContext';
+import { startConversationTeam } from '@renderer/pages/team/groupChat/conversationTeam';
 import { ensureBackendMcpCatalog } from '@/renderer/hooks/mcp/catalog';
 import { emitter } from '@/renderer/utils/emitter';
 import { saveFirstMessage } from '@renderer/pages/inbox/AssistantStart';
@@ -20,7 +23,8 @@ import styles from './Apps.module.css';
  * context, permission) and the agent and model chosen here. They belong to this app alone: the main sidebar does not
  * list them, and opening one elsewhere (a notification, search) brings it back here. 「添加成员」 turns one into a group
  * chat in place, as in the chat window; a conversation handed over to the app (e.g. from a chat panel the app used
- * to have) starts here the next time the panel opens.
+ * to have) starts here the next time the panel opens. The start composer also offers "Auto" (Workbarn picks the
+ * agent, model and effort of every message) and 「成员」 (two or more members start the conversation as a group chat).
  */
 export default function AppChatDock({
   app,
@@ -39,6 +43,8 @@ export default function AppChatDock({
 }): React.ReactElement {
   const { t, i18n } = useTranslation();
   const catalogs = useManagedAgentRuntimeCatalog();
+  const { mutate } = useSWRConfig();
+  const { user } = useAuth();
   const panel = useRef<HTMLElement>(null);
   const config = useContext(ConfigProvider.ConfigContext);
   // The app is a native view drawn over the window: popups opened here stay inside the panel, never under the app.
@@ -75,7 +81,20 @@ export default function AppChatDock({
         fallbackName: t('update.apps.chat.untitled', { name: app.name }),
       })
     );
-    saveFirstMessage(created.id, appFirstMessage(choice.request, context), choice.files);
+    if (choice.team) {
+      // A group chat from the start: the members join this conversation and the Leader gets the first message.
+      const userId = user?.id ?? 'system_default_user';
+      await startConversationTeam({
+        conversation: created,
+        userId,
+        workspace: app.workspace,
+        members: toProjectMembers(choice.team.members, choice.team.leaderSelectionId),
+        message: choice.request,
+        files: choice.files,
+        context: context.context || undefined,
+      });
+      await mutate(`teams/${userId}`);
+    } else saveFirstMessage(created.id, appFirstMessage(choice.request, context, choice.note), choice.files);
     // The shared conversation list knows about it (project of the window), though the sidebar does not show it.
     emitter.emit('chat.history.refresh');
     return created.id;
@@ -118,6 +137,8 @@ export default function AppChatDock({
             testId='app-dock'
             teamChat={{ context: () => chatContext?.context || undefined }}
             handovers={handovers}
+            withAuto
+            withMembers
           />
         </div>
       </ConfigProvider>

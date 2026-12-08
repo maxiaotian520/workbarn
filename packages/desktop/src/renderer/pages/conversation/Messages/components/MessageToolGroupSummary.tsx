@@ -7,11 +7,13 @@ import { useTranslation } from 'react-i18next';
 import { ipcBridge } from '@/common';
 import { getAcpImageFileName } from '@/common/chat/acpToolCallOutput';
 import type { IMessageThinking } from '@/common/chat/chatLib';
+import type { TurnSetting } from '@/common/platformTypes';
 import type { NormalizedToolCall, NormalizedToolStatus, ToolMessage } from '@/common/chat/normalizeToolCall';
 import { normalizeToolMessages, hasRunningToolMessages } from '@/common/chat/normalizeToolCall';
 import LocalImageView from '@/renderer/components/media/LocalImageView';
 import { downloadFileFromPath } from '@/renderer/utils/file/download';
 import MessageThinking from './MessageThinking';
+import { autoMismatch, formatSetting, thinkingBrief } from '../acp/turnSettings';
 import './MessageToolGroupSummary.css';
 
 const statusToBadge = (status: NormalizedToolStatus): BadgeProps['status'] => {
@@ -143,6 +145,49 @@ export const ToolItemDetail: React.FC<{ item: NormalizedToolCall }> = ({ item })
   );
 };
 
+/**
+ * The model and effort a row ran with, as a small tag after its text. `fallback` stands in when the run named none
+ * (a sub-agent started without a model: it runs on its parent's). Warns when Auto chose something else.
+ */
+export const TurnSettingTag: React.FC<{
+  setting?: TurnSetting;
+  /** Shown instead of the recorded settings (a sub-agent's own model and effort). */
+  text?: string;
+  /** Extra line for the tooltip. */
+  note?: string;
+}> = ({ setting, text, note }) => {
+  const { t } = useTranslation();
+  const value = text || (setting ? formatSetting(setting) : '');
+  if (!value) return null;
+  const mismatch = !text && setting ? autoMismatch(setting) : undefined;
+  const auto = !text && setting?.auto;
+  const shown = [
+    auto ? 'Auto' : '',
+    value,
+    mismatch ? t('conversation.turnSetting.autoChose', { value: mismatch }) : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const tooltip = [
+    t('conversation.turnSetting.tooltip', { value }),
+    !text && setting?.source === 'stored' ? t('conversation.turnSetting.stored') : '',
+    auto && setting?.auto?.reason ? t('conversation.turnSetting.autoReason', { reason: setting.auto.reason }) : '',
+    mismatch ? t('conversation.turnSetting.mismatch', { value: mismatch }) : '',
+    note ?? '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+  return (
+    <span
+      className={`tool-group-summary__setting${mismatch ? ' tool-group-summary__setting--warning' : ''}`}
+      data-testid='turn-setting-tag'
+      title={tooltip}
+    >
+      {shown}
+    </span>
+  );
+};
+
 export type ActivityMessage = ToolMessage | IMessageThinking;
 
 type ActivityEntry =
@@ -165,7 +210,10 @@ const getThinkingDurationMs = (message: IMessageThinking): number =>
  * while working it shows only the latest step, each new step replacing the
  * previous one; when finished it shows a short summary. Details expand on click.
  */
-const MessageToolGroupSummary: React.FC<{ messages: ActivityMessage[] }> = ({ messages }) => {
+const MessageToolGroupSummary: React.FC<{ messages: ActivityMessage[]; setting?: TurnSetting }> = ({
+  messages,
+  setting,
+}) => {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
 
@@ -209,7 +257,7 @@ const MessageToolGroupSummary: React.FC<{ messages: ActivityMessage[] }> = ({ me
       const latest = entries.at(-1);
       const latestText =
         latest?.kind === 'thinking'
-          ? latest.message.content.subject || t('conversation.thinking.label', { defaultValue: 'Thinking...' })
+          ? thinkingBrief(latest.message) || t('conversation.thinking.label', { defaultValue: 'Thinking...' })
           : latest?.kind === 'tool'
             ? [latest.item.name, latest.item.description !== latest.item.name ? latest.item.description : '']
                 .filter(Boolean)
@@ -222,6 +270,9 @@ const MessageToolGroupSummary: React.FC<{ messages: ActivityMessage[] }> = ({ me
       0
     );
     const hasThinking = messages.some(isThinkingMessage);
+    // What the run was about: the newest thinking step's subject or first line.
+    const lastThinking = messages.findLast(isThinkingMessage);
+    const brief = lastThinking ? thinkingBrief(lastThinking) : '';
     return [
       hasThinking
         ? t('conversation.activity.thoughtFor', {
@@ -230,6 +281,7 @@ const MessageToolGroupSummary: React.FC<{ messages: ActivityMessage[] }> = ({ me
           })
         : '',
       tools.length > 0 ? t('conversation.activity.steps', { num: tools.length, defaultValue: '{{num}} steps' }) : '',
+      brief,
     ]
       .filter(Boolean)
       .join(' · ');
@@ -247,6 +299,7 @@ const MessageToolGroupSummary: React.FC<{ messages: ActivityMessage[] }> = ({ me
           {hasRunning ? <Spin size={12} /> : <Checklist theme='outline' size='14' />}
         </span>
         <span className='tool-group-summary__label'>{label}</span>
+        <TurnSettingTag setting={setting} />
         <span className={`tool-group-summary__arrow${expanded ? ' tool-group-summary__arrow--open' : ''}`}>
           <Right theme='outline' size='12' />
         </span>

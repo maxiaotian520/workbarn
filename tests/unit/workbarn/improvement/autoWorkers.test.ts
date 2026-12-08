@@ -8,7 +8,13 @@ import { AutoWorkers, type AutoWorkersDeps, type DispatchInput } from '@process/
 import { handleAutoRequest, type AutoApiDeps } from '@process/services/workbarn/auto/api';
 import { brandQuota, readSettings } from '@process/services/workbarn/auto';
 import { AUTO_FINAL_STATES, autoTools, autoWaitMax, waitMet } from '@process/services/workbarn/auto/tools';
-import { DEFAULT_SETTINGS, type AutoSettings, type AutoTask } from '@process/services/workbarn/auto/types';
+import {
+  DEFAULT_SETTINGS,
+  taskView,
+  workerEffort,
+  type AutoSettings,
+  type AutoTask,
+} from '@process/services/workbarn/auto/types';
 import { workerMessage, type WorkerTurn } from '@process/services/workbarn/auto/workerSession';
 import { otherBrand, parseVerdict, reviewPrompt } from '@process/services/workbarn/auto/review';
 import type { MergeOptions } from '@process/services/workbarn/auto/worktrees';
@@ -584,5 +590,39 @@ describe('AutoWorkers: cross-brand review and the user’s decision', () => {
     };
     await handleAutoRequest(deps, '/auto/merge', { caller: 'c', id: task.id, reviewed: true, userConfirmed: true });
     expect(h.deps.merge).toHaveBeenLastCalledWith(expect.objectContaining({ id: task.id }), {});
+  });
+});
+
+const switchTask = (patch: Partial<AutoTask>): AutoTask =>
+  ({
+    id: 't1',
+    rootId: 'root',
+    scope: 'platform',
+    project: 'D:/project',
+    title: 'Part',
+    brand: 'claude',
+    model: 'claude-haiku-5-5',
+    effort: 'low',
+    kind: 'other',
+    dependsOn: [],
+    state: 'running',
+    createdAt: 1,
+    prompt: 'Do it',
+    ...patch,
+  }) as AutoTask;
+
+describe('Auto worker settings after a switch to the fallback brand', () => {
+  it('keeps the effort the fallback brand also has and drops one it does not', () => {
+    expect(workerEffort(switchTask({}))).toBe('low');
+    expect(workerEffort(switchTask({ brand: 'codex', switchedFrom: 'claude', effort: 'low' }))).toBe('low');
+    expect(workerEffort(switchTask({ brand: 'claude', switchedFrom: 'codex', effort: 'minimal' }))).toBeUndefined();
+    expect(workerEffort(switchTask({ effort: undefined }))).toBeUndefined();
+  });
+
+  it('shows the fallback brand without the old brand model', () => {
+    const view = taskView(switchTask({ brand: 'codex', switchedFrom: 'claude' }));
+    expect(view).toMatchObject({ brand: 'codex', model: '', effort: 'low', switchedFrom: 'claude' });
+    expect(taskView(switchTask({}))).toMatchObject({ brand: 'claude', model: 'claude-haiku-5-5', effort: 'low' });
+    expect(taskView(switchTask({})).switchedFrom).toBeUndefined();
   });
 });

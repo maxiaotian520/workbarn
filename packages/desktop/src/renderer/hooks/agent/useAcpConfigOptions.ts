@@ -116,6 +116,13 @@ export function classifyConfigSetError(error: unknown): AcpConfigSetErrorKind {
 
 type AcpConfigOptionsKey = readonly ['acp-config-options', string];
 
+/**
+ * The latest config options each conversation's agent reported, kept outside React so code that runs per message
+ * (Auto's routing request, the turn settings recorder) can read the agent-confirmed model and effort without starting
+ * a runtime. Only filled while some view of the conversation uses this hook.
+ */
+const latestConfigOptions = new Map<string, AcpConfigOptionDto[]>();
+
 const getRuntimeConfigOptionsKey = (conversation_id: string): AcpConfigOptionsKey =>
   ['acp-config-options', conversation_id] as const;
 
@@ -221,6 +228,23 @@ function resolvePendingFromSnapshot(conversation_id: string, options: AcpConfigO
   if (changed) setConversationPending(conversation_id, next);
 }
 
+/**
+ * The config options a conversation's agent last reported, with values it accepted for the next turn put in as
+ * current (the next turn runs with them); undefined when no view of the conversation has loaded them.
+ */
+export function getLatestConfigOptions(conversation_id: string): AcpConfigOptionDto[] | undefined {
+  const options = latestConfigOptions.get(conversation_id);
+  if (!options) return undefined;
+  const pending = getConversationPending(conversation_id);
+  if (Object.keys(pending).length === 0) return options;
+  return options.map((option) => (pending[option.id] ? { ...option, current_value: pending[option.id] } : option));
+}
+
+/** Records a value the agent accepted for its next turn (a change made outside the pickers, e.g. by Auto). */
+export function noteAcceptedConfigValue(conversation_id: string, option_id: string, value: string): void {
+  markPending(conversation_id, option_id, value);
+}
+
 function subscribeConversationPending(
   conversation_id: string,
   listener: (pending: Record<string, string>) => void
@@ -306,7 +330,8 @@ export function useAcpConfigOptions({
 
   useEffect(() => {
     optionsRef.current = configOptions;
-  }, [configOptions]);
+    if (configOptions?.length) latestConfigOptions.set(conversation_id, configOptions);
+  }, [configOptions, conversation_id]);
 
   useEffect(() => {
     setSetStatus(getConversationSetStatus(conversation_id));
@@ -321,9 +346,10 @@ export function useAcpConfigOptions({
   const replaceSnapshot = useCallback(
     (next: AcpConfigOptionDto[]) => {
       optionsRef.current = next;
+      if (next.length) latestConfigOptions.set(conversation_id, next);
       void mutate(next, false);
     },
-    [mutate]
+    [conversation_id, mutate]
   );
 
   const isConfigOptionBlocked = useCallback(

@@ -15,6 +15,7 @@ const hooks = vi.hoisted(() => ({
   emit: vi.fn(),
   team: vi.fn(),
   getTeam: vi.fn(),
+  startTeam: vi.fn(),
   message: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }));
 
@@ -33,8 +34,31 @@ vi.mock('@/common', () => ({
     team: { get: { invoke: hooks.getTeam } },
   },
 }));
+// The Auto progress card reads the main process's task list; the chat window's own tests cover it.
+vi.mock('@renderer/pages/conversation/PlanBar/AutoTaskCard', () => ({ default: () => null }));
+vi.mock('@renderer/hooks/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 // The group chat has its own tests; here: which conversation has teammates, and what the dock hands over.
-vi.mock('@renderer/pages/team/groupChat/conversationTeam', () => ({ useConversationTeam: hooks.team }));
+vi.mock('@renderer/pages/team/groupChat/conversationTeam', () => ({
+  useConversationTeam: hooks.team,
+  startConversationTeam: hooks.startTeam,
+}));
+// The new-chat page's member picker: picks Claude and Codex, Codex leading.
+vi.mock('@/renderer/components/workspace/projectMembers/GuidTeamMembers', () => ({
+  default: ({ onTeamChange }: { onTeamChange: (team: unknown) => void }) => (
+    <span
+      data-testid='fake-pick-members'
+      onClick={() =>
+        onTeamChange({
+          members: [
+            { selectionId: 's1', assistant: { id: 'a-claude', name: 'Claude Code', backend: 'claude' } },
+            { selectionId: 's2', assistant: { id: 'a-codex', name: 'Codex', backend: 'codex' } },
+          ],
+          leaderSelectionId: 's1',
+        })
+      }
+    />
+  ),
+}));
 vi.mock('@/renderer/components/workspace/projectMembers/ConversationTeamButton', () => ({
   default: ({ conversation, context }: { conversation: { id: string }; context?: string }) => (
     <span data-testid='fake-add-members' data-conversation={conversation.id}>
@@ -495,5 +519,53 @@ describe('app view under a window dialog', () => {
     dialog.style.display = 'none';
     await waitFor(() => expect(shown()).toBe(2));
     dialog.remove();
+  });
+});
+
+describe('app chat dock: Auto and group chat from the start', () => {
+  it('starts a group chat: the conversation in the app folder, the team with the app rules, no solo first message', async () => {
+    hooks.startTeam.mockResolvedValue({ id: 'team-1' });
+    render(<Dock />);
+    fireEvent.click(await screen.findByTestId('fake-pick-members'));
+    await startWith('Review my resume together');
+    await waitFor(() => expect(hooks.startTeam).toHaveBeenCalled());
+    expect(hooks.create.mock.calls[0][0]).toMatchObject({
+      assistant: { id: 'a-claude' },
+      extra: { workspace: APP.workspace, workbarn_app: APP.id },
+    });
+    expect(hooks.startTeam.mock.calls[0][0]).toMatchObject({
+      conversation: { id: 'new-conv' },
+      userId: 'u1',
+      workspace: APP.workspace,
+      message: 'Review my resume together',
+      context: 'Never place orders.',
+    });
+    expect(hooks.startTeam.mock.calls[0][0].members.map((row: { leader: boolean }) => row.leader)).toEqual([
+      true,
+      false,
+    ]);
+    expect(sessionStorage.getItem('acp_initial_message_new-conv')).toBeNull();
+  });
+
+  it('starts an Auto conversation with the agent Auto picked and moves the decision to it', async () => {
+    hooks.request.mockImplementation(async (action: string) => {
+      if (action === 'appChatContext') return context;
+      if (action === 'autoRoute')
+        return { backend: 'claude', model: 'sonnet', effort: 'low', reason: 'short', ruleHit: null };
+      return null;
+    });
+    render(<Dock />);
+    fireEvent.click((await screen.findByTestId('inbox-ai-agent')).querySelector('.arco-select-view') as Element);
+    fireEvent.click(await screen.findByText('conversation.auto.option'));
+    await startWith('Polish my resume');
+    await waitFor(() => expect(hooks.create).toHaveBeenCalled());
+    expect(hooks.create.mock.calls[0][0]).toMatchObject({
+      assistant: { id: 'a-claude', conversation_overrides: { model: 'sonnet', thought_level: 'low' } },
+      extra: { workbarn_auto: true, workbarn_auto_reason: 'short' },
+    });
+    const route = hooks.request.mock.calls.find(([action]) => action === 'autoRoute')?.[1] as { rootId: string };
+    await waitFor(() =>
+      expect(hooks.request).toHaveBeenCalledWith('autoAdopt', { from: route.rootId, to: 'new-conv' })
+    );
   });
 });

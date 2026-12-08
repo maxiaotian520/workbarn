@@ -6,6 +6,7 @@ import useSWR from 'swr';
 import type { TChatConversation } from '@/common/config/storage';
 import AcpModelSelector from '@/renderer/components/agent/AcpModelSelector';
 import AcpChat from '@renderer/pages/conversation/platforms/acp/AcpChat';
+import AutoTaskCard from '@renderer/pages/conversation/PlanBar/AutoTaskCard';
 import { useActiveLease } from '@renderer/pages/conversation/hooks/useActiveLease';
 import { getConversationOrNull } from '@renderer/pages/conversation/utils/conversationCache';
 import { agentLabel } from '@renderer/pages/inbox/AssistantStart';
@@ -118,6 +119,8 @@ function Loaded({
       </div>
       {/* Continues on another login of the same CLI when this one runs out of usage. */}
       <AccountFailover thread={thread} />
+      {/* Auto: the background worker tasks this conversation dispatched, as in the chat window. */}
+      <AutoTaskCard rootId={conversation.id} />
       <div className={styles.chatBody}>
         {/* The outside chat itself: send/stop, permission, voice, attachments and the message list. */}
         <ThreadRerunContext.Provider value={thread.parts ? thread.rerunFrom : undefined}>

@@ -42,6 +42,8 @@ vi.mock('@/common', () => ({
   },
 }));
 // The group chat has its own tests; here: which conversation has teammates, and what the workbench hands over.
+// The Auto progress card reads the main process's task list; the chat window's own tests cover it.
+vi.mock('@renderer/pages/conversation/PlanBar/AutoTaskCard', () => ({ default: () => null }));
 vi.mock('@renderer/pages/team/groupChat/conversationTeam', () => ({ useConversationTeam: hooks.team }));
 vi.mock('@/renderer/components/workspace/projectMembers/ConversationTeamButton', () => ({
   default: ({

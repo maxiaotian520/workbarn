@@ -443,6 +443,28 @@ export class TaskRouter {
     }
     return true;
   }
+  /**
+   * A start composer asks Auto before the conversation exists (under a provisional id); once it is created, its
+   * decisions move to the real conversation, so the next message is not taken for the first one again.
+   * Returns how many decisions moved.
+   */
+  autoAdopt(from: string, to: string): number {
+    if (!from || !to || from === to) return 0;
+    const rows = this.decisions();
+    let moved = 0;
+    const next = rows.map((row) => {
+      if (row.kind !== 'auto' || row.rootId !== from) return row;
+      moved += 1;
+      return { ...row, rootId: to };
+    });
+    if (!moved) return 0;
+    try {
+      atomicWrite(this.file('decisions.json'), next);
+    } catch {
+      return 0;
+    }
+    return moved;
+  }
   /** Catalog of one CLI, empty when the CLI state cannot be read. */
   private safeCatalog(engine: CliEngine): BrainChoice[] {
     try {

@@ -15,6 +15,7 @@ import type {
 import { imageDataUri, inlineTeamsImages, parseTeamsChats, teamsAccountId, teamsTranscript } from './chats/teamsChats';
 import { isWhatsAppConnection, parseWhatsAppChats, whatsappTranscript } from './chats/whatsappChats';
 import { teamsChatFacts, whatsappChatFacts, type ChatFact } from './inbox/chatFacts';
+import { connectStdio, createMcpPool } from './inbox/mcpPool';
 
 /** How often the inboxes are checked while Workbarn runs; overlapping checks share one run (see `check`). */
 export const CHECK_MS = 30_000;
@@ -72,6 +73,11 @@ type Deps = {
   onFresh?: (rows: InboxMessage[]) => void;
   /** Keys of mail that left the inbox: archived, deleted or moved, here or in the mail service itself. */
   onLeft?: (keys: string[]) => void;
+  /**
+   * After each check, read the newest mail and the chats with new messages ahead of time (see `prefetch`), so opening
+   * them shows them at once.
+   */
+  prefetch?: boolean;
 };
 
 /** Whether the mailbox owner answered a mail: yes, not yet, or the mail itself is gone. */
@@ -308,6 +314,17 @@ const MAX_CACHED_CHAT_CHARS = 200 * 1024 * 1024;
 /** Size of the Teams chat images kept in memory while Workbarn runs (characters of their data URIs, ~100 MB). */
 const MAX_CACHED_IMAGE_CHARS = 100 * 1024 * 1024;
 
+/** Mail kept in memory while Workbarn runs (a mail never changes; most recently read stay). */
+const MAX_CACHED_MAILS = 300;
+/** Size of that mail with its formatted bodies (characters, ~60 MB). */
+const MAX_CACHED_MAIL_CHARS = 60 * 1024 * 1024;
+/** Newest mail read ahead after each check (ads left out). */
+export const PREFETCH_MAILS = 30;
+/** Newest chats read ahead after each check, when they have a message newer than the one read. */
+export const PREFETCH_CHATS = 10;
+/** Reads running at once while reading ahead (opening a message is never queued behind them). */
+const PREFETCH_PARALLEL = 2;
+
 /** Chat sources: one row per chat, no ads, no archive or delete, read state kept per newest message. */
 export const isChatProvider = (provider: InboxProvider): boolean => provider === 'teams' || provider === 'whatsapp';
 
@@ -513,6 +530,15 @@ export class MailInboxService {
     { fingerprint: string; detail: InboxMessageDetail; chars: number }
   >();
   private chatTranscriptChars = 0;
+  /**
+   * Mail already read while Workbarn runs (opened, or read ahead after a check). Memory only: message bodies are
+   * never written to disk here, so a restart reads them again (the first check after it reads the newest ahead).
+   */
+  private readonly mailDetails = new Map<string, { detail: InboxMessageDetail; chars: number }>();
+  private mailDetailChars = 0;
+  /** Formatted reads in progress, so opening a message being read ahead waits for that read instead of a second one. */
+  private readonly reading = new Map<string, Promise<InboxMessageDetail>>();
+  private prefetching: Promise<void> | null = null;
   /** Teams chat images already downloaded while Workbarn runs (they never change). */
   private readonly teamsImages = new Map<string, string>();
   private teamsImageChars = 0;
@@ -869,7 +895,9 @@ export class MailInboxService {
     for (const id of Object.keys(stored.known)) if (!live.has(id)) delete stored.known[id];
     this.save(stored);
     for (const key of this.chatFacts.keys()) if (!byKey.has(key)) this.chatFacts.delete(key);
+    for (const key of left) this.dropMail(key);
     if (left.length) this.deps.onLeft?.(left);
+    if (this.deps.prefetch) void this.prefetch();
     if (fresh.length) {
       const newest = fresh.toSorted((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt))[0];
       this.deps.notify(fresh.length, newest);
@@ -985,8 +1013,23 @@ export class MailInboxService {
    * reader shows the text.
    */
   async readMessage(key: string, options: { html?: boolean } = {}): Promise<InboxMessageDetail> {
+    const mail = this.mailDetails.get(key);
+    if (mail) {
+      // Most recently read last, so it is the last to be dropped.
+      this.mailDetails.delete(key);
+      this.mailDetails.set(key, mail);
+      return options.html ? mail.detail : { ...mail.detail, html: undefined };
+    }
     const { box, id } = this.mailbox(key, findMailboxes(await this.deps.connections()));
-    if (!isChatProvider(box.provider)) return this.readFresh(key, box, id, options);
+    if (!isChatProvider(box.provider)) {
+      if (!options.html) return this.readFresh(key, box, id, options);
+      return this.readOnce(key, async () => {
+        const detail = await this.readFresh(key, box, id, { html: true });
+        // Without its formatted body (it could not be read this time) the next opening tries again.
+        if (detail.html) this.keepMail(key, detail);
+        return detail;
+      });
+    }
     // A chat read before in this run, with no newer message since, is shown as it was read.
     const fingerprint = this.chatFingerprint(key);
     const cached = this.chatTranscripts.get(key);
@@ -996,9 +1039,73 @@ export class MailInboxService {
     }
     // The AI's text alone needs no images; only what the reader shows is kept.
     if (!options.html) return this.readFresh(key, box, id, options);
-    const detail = await this.readFresh(key, box, id, { html: true });
-    if (fingerprint) this.keepTranscript(key, fingerprint, detail);
-    return detail;
+    return this.readOnce(key, async () => {
+      const detail = await this.readFresh(key, box, id, { html: true });
+      if (fingerprint) this.keepTranscript(key, fingerprint, detail);
+      return detail;
+    });
+  }
+
+  /** One formatted read of a message at a time: a second request (opening it while it is read ahead) waits for it. */
+  private readOnce(key: string, read: () => Promise<InboxMessageDetail>): Promise<InboxMessageDetail> {
+    const running = this.reading.get(key);
+    if (running) return running;
+    const started = read().finally(() => {
+      if (this.reading.get(key) === started) this.reading.delete(key);
+    });
+    this.reading.set(key, started);
+    return started;
+  }
+
+  /** Saves a mail as the most recently read one, dropping the oldest beyond the memory budget. */
+  private keepMail(key: string, detail: InboxMessageDetail): void {
+    this.dropMail(key);
+    const chars = detail.body.length + (detail.html?.length ?? 0);
+    this.mailDetails.set(key, { detail, chars });
+    this.mailDetailChars += chars;
+    for (const oldest of this.mailDetails.keys()) {
+      if (this.mailDetails.size <= MAX_CACHED_MAILS && this.mailDetailChars <= MAX_CACHED_MAIL_CHARS) break;
+      this.dropMail(oldest);
+    }
+  }
+
+  private dropMail(key: string): void {
+    const saved = this.mailDetails.get(key);
+    if (!saved) return;
+    this.mailDetails.delete(key);
+    this.mailDetailChars -= saved.chars;
+  }
+
+  /**
+   * Reads ahead what is likely to be opened next: the newest mail not read yet (ads left out) and the newest chats
+   * that have a message newer than the transcript kept. At most `PREFETCH_PARALLEL` reads at once; a read that fails
+   * is simply tried again after the next check. Resolves when done (one round at a time).
+   */
+  prefetch(): Promise<void> {
+    this.prefetching ??= (async () => {
+      const stored = this.load();
+      const rows = this.applyRules(stored.messages, stored).toSorted(
+        (a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt)
+      );
+      const mails = rows
+        .filter((row) => !isChatProvider(row.provider) && !row.isAd && !this.mailDetails.has(row.key))
+        .slice(0, PREFETCH_MAILS);
+      const chats = rows
+        .filter((row) => isChatProvider(row.provider))
+        .slice(0, PREFETCH_CHATS)
+        .filter((row) => this.chatTranscripts.get(row.key)?.fingerprint !== this.chatFingerprint(row.key));
+      const queue = [...chats, ...mails].map((row) => row.key);
+      const worker = async (): Promise<void> => {
+        for (let key = queue.shift(); key !== undefined; key = queue.shift())
+          // One read after another per worker, so the connectors are not flooded.
+          // oxlint-disable-next-line no-await-in-loop
+          await this.readMessage(key, { html: true }).catch((): undefined => undefined);
+      };
+      await Promise.all(Array.from({ length: PREFETCH_PARALLEL }, worker));
+    })().finally(() => {
+      this.prefetching = null;
+    });
+    return this.prefetching;
   }
 
   /** Saves a chat transcript as the most recently opened one, dropping the oldest beyond the memory budget. */
@@ -1187,7 +1294,11 @@ export class MailInboxService {
   }
 }
 
-/** Calls one tool on a stdio MCP connection with the official MCP client, then closes it. */
+const INBOX_POOL = createMcpPool({
+  connect: (connection) => connectStdio(connection, CALL_TIMEOUT_MS),
+  callTimeoutMs: CALL_TIMEOUT_MS,
+});
+
 /** Starts a connector's sign-in (`--login`) and waits up to 11 minutes for it to finish. */
 export async function connectionLogin(connection: MailConnection): Promise<void> {
   const { spawn } = await import('node:child_process');
@@ -1195,6 +1306,8 @@ export async function connectionLogin(connection: MailConnection): Promise<void>
   for (const [key, value] of Object.entries(process.env)) if (typeof value === 'string') env[key] = value;
   delete env.ELECTRON_RUN_AS_NODE;
   Object.assign(env, connection.env);
+  // A running connection still holds the old sign-in.
+  await INBOX_POOL.drop(connection);
   await new Promise<void>((resolve, reject) => {
     const child = spawn(connection.command, [...connection.args, '--login'], { env, windowsHide: true });
     let output = '';
@@ -1228,37 +1341,16 @@ export async function connectionLogin(connection: MailConnection): Promise<void>
   });
 }
 
-export async function callMcpTool(
-  connection: MailConnection,
-  tool: string,
-  args: Record<string, unknown>
-): Promise<string> {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-  const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
-  const client = new Client({ name: 'workbarn-inbox', version: '1' });
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) if (typeof value === 'string') env[key] = value;
-  delete env.ELECTRON_RUN_AS_NODE;
-  Object.assign(env, connection.env);
-  const transport = new StdioClientTransport({
-    command: connection.command,
-    args: connection.args,
-    env,
-    stderr: 'ignore',
-  });
-  try {
-    await client.connect(transport, { timeout: CALL_TIMEOUT_MS });
-    const result = await client.callTool({ name: tool, arguments: args }, undefined, { timeout: CALL_TIMEOUT_MS });
-    const content = Array.isArray(result.content) ? result.content : [];
-    const output = content
-      .map((part) => (part && typeof part === 'object' && 'text' in part ? String(part.text) : ''))
-      .join('\n');
-    if (result.isError) throw new Error(output.slice(0, 300) || `${tool} failed.`);
-    return output;
-  } finally {
-    await client.close().catch((): undefined => undefined);
-  }
+/**
+ * Calls one tool on a stdio MCP connection. Connections stay running between calls (see `mcpPool.ts`): starting a
+ * connector takes seconds, a call on a running one about a tenth of a second.
+ */
+export function callMcpTool(connection: MailConnection, tool: string, args: Record<string, unknown>): Promise<string> {
+  return INBOX_POOL.call(connection, tool, args);
 }
+
+/** Closes the Messages page's running connections (Workbarn quits). */
+export const closeMcpPool = (): Promise<void> => INBOX_POOL.closeAll();
 
 /** Reads Workbarn's stdio MCP connections from its backend. */
 export async function backendMailConnections(port: number | undefined): Promise<MailConnection[]> {

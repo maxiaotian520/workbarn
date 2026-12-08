@@ -11,6 +11,7 @@ import {
   parseOutlookHtml,
   parseOutlookRead,
   plainTextToHtml,
+  PREFETCH_MAILS,
   replyAddress,
   type MailConnection,
 } from '@/process/services/workbarn/updates/MailInboxService';
@@ -192,6 +193,47 @@ describe('MailInboxService reader', () => {
     expect(detail.subject).toBe('Lunch & plans');
   });
 
+  it('keeps a read mail for the next opening, also for the AI text', async () => {
+    const { service, callTool } = setup();
+    await service.readMessage('gmail-me:1', { html: true });
+    const calls = callTool.mock.calls.length;
+    expect((await service.readMessage('gmail-me:1', { html: true })).html).toBe('<table><tr><td>Hi</td></tr></table>');
+    const text = await service.readMessage('gmail-me:1');
+    expect([text.body, text.html]).toEqual(['Tomorrow at noon?\n\nThe usual place.', undefined]);
+    expect(callTool.mock.calls.length).toBe(calls);
+  });
+
+  it('does not keep a mail whose formatted body could not be read, so the next opening tries again', async () => {
+    let fail = true;
+    const { service, callTool } = setup({
+      gmail_read_html: () => {
+        if (fail) throw new Error('busy');
+        return JSON.stringify({ html: '<p>Hi</p>', inline: [] });
+      },
+    });
+    expect((await service.readMessage('gmail-me:1', { html: true })).html).toBeUndefined();
+    fail = false;
+    expect((await service.readMessage('gmail-me:1', { html: true })).html).toBe('<p>Hi</p>');
+    expect(callTool.mock.calls.filter(([, tool]) => tool === 'gmail_read_html')).toHaveLength(2);
+  });
+
+  it('opening a mail while it is read ahead waits for that read instead of a second one', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { service, callTool } = setup();
+    callTool.mockImplementationOnce(async () => {
+      await gate;
+      return GMAIL_READ;
+    });
+    const first = service.readMessage('gmail-me:1', { html: true });
+    const second = service.readMessage('gmail-me:1', { html: true });
+    release();
+    expect(await second).toEqual(await first);
+    expect(callTool.mock.calls.filter(([, tool]) => tool === 'gmail_read')).toHaveLength(1);
+  });
+
   it('saves a Gmail reply draft in the thread and reports a declined send without throwing', async () => {
     const { service, callTool } = setup({
       gmail_create_draft: () => 'Draft created (draft_id: d1)',
@@ -230,5 +272,94 @@ describe('MailInboxService reader', () => {
   it('refuses a mailbox that is no longer connected', async () => {
     const { service } = setup();
     await expect(service.readMessage('gone:1')).rejects.toThrow('no longer connected');
+  });
+});
+
+describe('MailInboxService reading ahead', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbarn-ahead-'));
+  });
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const row = (id: string, minute: number, extra: Record<string, unknown> = {}) => ({
+    key: `gmail-me:${id}`,
+    accountId: 'gmail-me',
+    provider: 'gmail',
+    from: 'Alice <a@x.com>',
+    subject: 'Lunch ' + id,
+    preview: '',
+    receivedAt: new Date(Date.UTC(2026, 9, 28, 0, minute)).toISOString(),
+    unread: true,
+    isAd: false,
+    link: null,
+    ...extra,
+  });
+  const store = (messages: unknown[]): void =>
+    fs.writeFileSync(
+      path.join(dir, 'inbox.json'),
+      JSON.stringify({
+        seenAt: null,
+        accounts: [{ id: 'gmail-me', provider: 'gmail', email: 'me@gmail.com', checkedAt: null, error: null }],
+        messages,
+        known: {},
+        adRules: {},
+        marks: {},
+      })
+    );
+  const service = () => {
+    let running = 0;
+    let most = 0;
+    const callTool = vi.fn(async (_connection: MailConnection, tool: string, args: Record<string, unknown>) => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      running -= 1;
+      if (tool === 'gmail_read') return GMAIL_READ.replace('Lunch &amp; plans', String(args.message_id));
+      if (tool === 'gmail_read_html') return JSON.stringify({ html: `<p>${String(args.message_id)}</p>`, inline: [] });
+      throw new Error('unexpected ' + tool);
+    });
+    const inbox = new MailInboxService(dir, {
+      connections: async () => [gmail],
+      callTool,
+      notify: vi.fn(),
+      now: () => new Date('2026-10-28T01:00:00Z'),
+    });
+    return { inbox, callTool, most: () => most };
+  };
+
+  it('reads the newest mail ahead, leaves ads out, two reads at a time, and opening is then immediate', async () => {
+    store([
+      row('ad', 50, { isAd: true }),
+      ...Array.from({ length: PREFETCH_MAILS + 5 }, (_, index) => row(String(index), index)),
+    ]);
+    const { inbox, callTool, most } = service();
+    await inbox.prefetch();
+    const read = callTool.mock.calls.filter(([, tool]) => tool === 'gmail_read').map(([, , args]) => args.message_id);
+    expect(read).toHaveLength(PREFETCH_MAILS);
+    expect(read).not.toContain('ad');
+    // Newest first: the oldest five are left for later.
+    expect(read).toContain(String(PREFETCH_MAILS + 4));
+    expect(read).not.toContain('0');
+    expect(most()).toBeLessThanOrEqual(4);
+    callTool.mockClear();
+    expect((await inbox.readMessage(`gmail-me:${PREFETCH_MAILS + 4}`, { html: true })).html).toBe(
+      `<p>${PREFETCH_MAILS + 4}</p>`
+    );
+    expect(callTool).not.toHaveBeenCalled();
+    // A second round reads only what was not read yet.
+    await inbox.prefetch();
+    expect(callTool.mock.calls.filter(([, tool]) => tool === 'gmail_read')).toHaveLength(5);
+  });
+
+  it('a failed read ahead is tried again in the next round', async () => {
+    store([row('1', 1)]);
+    const { inbox, callTool } = service();
+    callTool.mockRejectedValueOnce(new Error('offline'));
+    await inbox.prefetch();
+    await inbox.prefetch();
+    expect((await inbox.readMessage('gmail-me:1', { html: true })).html).toBe('<p>1</p>');
   });
 });

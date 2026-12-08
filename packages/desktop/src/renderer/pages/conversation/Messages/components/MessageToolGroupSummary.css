@@ -53,6 +53,24 @@
   text-overflow: ellipsis;
 }
 
+.tool-group-summary__setting {
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--color-text-3);
+  background: var(--color-fill-2);
+}
+
+.tool-group-summary__setting--warning {
+  color: rgb(var(--warning-6));
+  background: rgb(var(--warning-1));
+}
+
 .tool-group-summary__arrow {
   display: inline-flex;
   align-items: center;

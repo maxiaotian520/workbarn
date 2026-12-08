@@ -73,6 +73,7 @@ import { mailCompressor } from './updates/inbox/mailEngine';
 import type { AutoSignal, InboxAction, InboxInsightsState, InboxMessage, InboxReminder } from '@/common/platformTypes';
 import { ACCOUNT_ENV, CliAccountService } from './updates/CliAccountService';
 import { TaskRouter } from './updates/routing/TaskRouter';
+import { TurnSettingsStore } from './updates/routing/turnSettings';
 import { SessionRouter } from './updates/routing/targets';
 import { LocalSpeechService } from '../speech/LocalSpeechService';
 import { nativeSessions, readWorkspaceFile, workspaceView } from './workspace';
@@ -119,6 +120,7 @@ export class WorkbarnService {
   onNewMail: ((count: number, first: InboxMessage) => void) | null = null;
   readonly accounts: CliAccountService;
   readonly router: TaskRouter;
+  readonly turns: TurnSettingsStore;
   readonly sessions: SessionRouter;
   readonly speech: LocalSpeechService;
   readonly allowedWorkspaces = new Set<string>();
@@ -148,6 +150,8 @@ export class WorkbarnService {
       annotate: (rows) => this.insights.annotate(rows),
       onFresh: (rows) => this.insights.fresh(rows),
       onLeft: (keys) => this.insights.left(keys),
+      // Opening a message shows it at once when it was read ahead after the last check.
+      prefetch: true,
     });
     const embeddings = this.knowledge.intelligence.embeddings;
     this.mailMemory = new MailMemory(this.knowledge.store, {
@@ -175,6 +179,7 @@ export class WorkbarnService {
     });
     this.accounts = new CliAccountService(this.store.root);
     this.router = new TaskRouter(this.store.root);
+    this.turns = new TurnSettingsStore(path.join(this.store.root, 'turns'));
     this.sessions = new SessionRouter(this.router);
     this.speech = new LocalSpeechService(root);
     this.integration = new IntegrationService(root, this.store, this.knowledge.store.dataRoot);
@@ -547,6 +552,12 @@ export class WorkbarnService {
       }
       case 'autoSignal':
         return this.router.autoSignal(String(payload.rootId || ''), String(payload.signal) as AutoSignal);
+      case 'autoAdopt':
+        return this.router.autoAdopt(String(payload.from || ''), String(payload.to || ''));
+      case 'turnSettings':
+        return this.turns.read(String(payload.conversationId || ''));
+      case 'turnSettingsNote':
+        return this.turns.note(String(payload.conversationId || ''), payload.entry);
       case 'knowledgePrepare':
         return this.knowledge.prepare(String(payload.method), String(payload.path), payload.body);
       case 'knowledgeObserve':

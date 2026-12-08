@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   ensureSession: vi.fn(),
   update: vi.fn(),
   messages: vi.fn(),
+  sendTeam: vi.fn(),
 }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -21,7 +22,7 @@ vi.mock('@renderer/hooks/context/AuthContext', () => ({ useAuth: () => ({ user: 
 vi.mock('@/common', () => ({
   ipcBridge: {
     database: { getConversationMessages: { invoke: mocks.messages } },
-    team: { ensureSession: { invoke: mocks.ensureSession } },
+    team: { ensureSession: { invoke: mocks.ensureSession }, sendMessage: { invoke: mocks.sendTeam } },
     conversation: { update: { invoke: mocks.update } },
   },
 }));
@@ -58,6 +59,7 @@ vi.mock('@/renderer/components/workspace/projectMembers/ProjectMemberPicker', ()
 import { Message } from '@arco-design/web-react';
 import ConversationTeamButton from '@/renderer/components/workspace/projectMembers/ConversationTeamButton';
 import { readTeamSource } from '@/renderer/pages/team/groupChat/teamSource';
+import { startConversationTeam } from '@/renderer/pages/team/groupChat/conversationTeam';
 import { withHandoff } from '@/renderer/pages/team/groupChat/teamHandoff';
 
 const conversation = {
@@ -215,5 +217,62 @@ describe('add members to an existing conversation', () => {
     await waitFor(() => expect(notice).toHaveBeenCalledWith('update.workbarn.projectTeamFailed'));
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('a conversation that starts as a group chat', () => {
+  const team = {
+    id: 'team-9',
+    assistants: [
+      { slot_id: 'slot-codex', role: 'teammate' },
+      { slot_id: 'slot-claude', role: 'leader' },
+    ],
+  };
+  const members = [
+    { assistantId: 'claude', name: 'Claude', backend: 'claude', leader: true },
+    { assistantId: 'codex', name: 'Codex', backend: 'codex', leader: false },
+  ];
+
+  it('creates the team in the folder, links it to the conversation and gives the Leader the first message', async () => {
+    mocks.createTeam.mockResolvedValue(team);
+    mocks.ensureSession.mockResolvedValue(undefined);
+    mocks.update.mockResolvedValue(true);
+    mocks.sendTeam.mockResolvedValue(undefined);
+    const files = [{ kind: 'upload', path: 'C:/a.png' }] as never;
+    await startConversationTeam({
+      conversation,
+      userId: 'u1',
+      workspace: 'D:/Workbarn/Job-Seeking',
+      members,
+      message: 'Polish my resume',
+      files,
+      context: 'App rules: ask before saving.',
+    });
+    expect(mocks.createTeam).toHaveBeenCalledWith({
+      userId: 'u1',
+      name: 'Login bug',
+      workspace: 'D:/Workbarn/Job-Seeking',
+      members,
+    });
+    expect(mocks.ensureSession).toHaveBeenCalledWith({ team_id: 'team-9' });
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'c1', updates: { extra: { workbarn_team_id: 'team-9' } } })
+    );
+    expect(readTeamSource('team-9')?.conversationId).toBe('c1');
+    // The Leader gets the app's rules with the first message, once; the others get them when first addressed.
+    const sent = mocks.sendTeam.mock.calls[0][0] as { team_id: string; input: string; files: unknown };
+    expect(sent.team_id).toBe('team-9');
+    expect(sent.files).toBe(files);
+    expect(sent.input.startsWith('Polish my resume')).toBe(true);
+    expect(sent.input).toContain('App rules: ask before saving.');
+    expect(withHandoff('team-9', 'slot-claude', 'Next')).toBe('Next');
+    expect(withHandoff('team-9', 'slot-codex', 'Hi')).toContain('App rules: ask before saving.');
+  });
+
+  it('sends the message as typed when the page has no rules', async () => {
+    mocks.createTeam.mockResolvedValue(team);
+    mocks.update.mockResolvedValue(true);
+    await startConversationTeam({ conversation, userId: 'u1', workspace: 'D:/w', members, message: 'Hello' });
+    expect(mocks.sendTeam).toHaveBeenCalledWith({ team_id: 'team-9', input: 'Hello', files: [] });
   });
 });

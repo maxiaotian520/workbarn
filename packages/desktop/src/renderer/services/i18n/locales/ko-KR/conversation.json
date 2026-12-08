@@ -897,6 +897,18 @@
       "concurrency": "동시성",
       "largeChange": "큰 변경",
       "untested": "테스트나 검사 없음"
-    }
+    },
+    "defaultModel": "기본 모델",
+    "switchedFrom": "{{brand}} 사용량 초과로 전환"
+  },
+  "turnSetting": {
+    "tooltip": "이번 턴 시작 시 모델과 추론 강도: {{value}}",
+    "stored": "(에이전트 보고 없음, 대화에 저장된 설정 사용, 최신이 아닐 수 있음)",
+    "autoReason": "Auto 이유: {{reason}}",
+    "autoChose": "Auto 선택: {{value}}",
+    "mismatch": "Auto가 {{value}}를 골랐지만 이번 턴에 적용되지 않음 (미지원 또는 전환 실패)",
+    "typeDefault": "유형 기본값",
+    "inherited": "상속",
+    "inheritedNote": "시작 시 지정하지 않은 항목은 메인 에이전트 설정을 상속"
   }
 }

@@ -897,6 +897,18 @@
       "concurrency": "concurrence",
       "largeChange": "changement important",
       "untested": "ni tests ni vérifications"
-    }
+    },
+    "defaultModel": "default model",
+    "switchedFrom": "switched from {{brand}} (usage full)"
+  },
+  "turnSetting": {
+    "tooltip": "Model and effort this turn started with: {{value}}",
+    "stored": "(not reported by the agent; taken from the conversation's stored settings, may be out of date)",
+    "autoReason": "Auto's reason: {{reason}}",
+    "autoChose": "Auto chose {{value}}",
+    "mismatch": "Auto chose {{value}}, but this turn did not use it (the agent does not offer it or the switch failed)",
+    "typeDefault": "type default",
+    "inherited": "inherited",
+    "inheritedNote": "What the launch did not name is inherited from the main agent's turn"
   }
 }

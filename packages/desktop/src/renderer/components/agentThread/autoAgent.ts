@@ -3,7 +3,13 @@ import { ipcBridge } from '@/common';
 import type { AutoDecision, AutoRouteRequest, AutoRuleHit, AutoSignal } from '@/common/platformTypes';
 import { assistantRuntimeKey, type Assistant } from '@/common/types/agent/assistantTypes';
 import type { ChatFileRef } from '@/common/types/chatFile';
-import { deriveSelectOption, revalidateAcpConfigOptions } from '@/renderer/hooks/agent/useAcpConfigOptions';
+import {
+  deriveSelectOption,
+  getLatestConfigOptions,
+  noteAcceptedConfigValue,
+  revalidateAcpConfigOptions,
+} from '@/renderer/hooks/agent/useAcpConfigOptions';
+import { noteAutoPick } from '@/renderer/pages/conversation/Messages/acp/turnSettings';
 import type { Part } from './agentThread';
 import type { HandOffSettings } from './NextAgentSettings';
 
@@ -179,6 +185,69 @@ export function sendAutoSignal(rootId: string, signal: AutoSignal): void {
   void window.workbarnAPI?.request('autoSignal', { rootId, signal }).catch((): undefined => undefined);
 }
 
+/** What Auto picked for the first message of a conversation that does not exist yet (a start composer). */
+export type AutoStart = {
+  /** The agent that answers: Auto's brand when this page offers it, else the one shown. */
+  assistant: Assistant;
+  model?: string;
+  thoughtLevel?: string;
+  /** Stored on the new conversation: Auto on, and why it chose this agent. */
+  extra: AutoExtra;
+  /** Hidden text for the first message (a big job: the dispatcher note). */
+  note?: string;
+  /** The provisional id the decision was logged under; `adoptAutoDecision` moves it to the real conversation. */
+  decisionId: string;
+};
+
+/**
+ * Auto for a start composer: asks the main process which agent, model and effort answer the first message, before
+ * the conversation is created (so it is created with them, without an empty first part). Without an answer the agent
+ * shown starts with its own defaults; the conversation is an Auto conversation either way.
+ */
+export async function autoStartChoice({
+  agents,
+  assistant,
+  text,
+  files,
+  decisionId = `auto-start-${crypto.randomUUID()}`,
+}: {
+  agents: Assistant[];
+  assistant: Assistant;
+  text: string;
+  files: ChatFileRef[];
+  decisionId?: string;
+}): Promise<AutoStart> {
+  const decision = await requestAutoDecision({
+    rootId: decisionId,
+    backend: assistantRuntimeKey(assistant),
+    text,
+    hasImage: hasImageFile(files),
+  });
+  if (!decision) return { assistant, extra: { workbarn_auto: true }, decisionId };
+  const target = agentForBackend(agents, decision.backend, assistant) ?? assistant;
+  // A model or effort only means something to the brand it was chosen for.
+  const same = assistantRuntimeKey(target) === decision.backend;
+  // The conversation does not exist yet: its first turn takes this choice (matched by agent).
+  if (same) noteAutoPick(pickOf(decision));
+  return {
+    assistant: target,
+    model: same ? decision.model : undefined,
+    thoughtLevel: same ? decision.effort : undefined,
+    extra: {
+      workbarn_auto: true,
+      workbarn_auto_reason: decision.reason,
+      workbarn_auto_rule: decision.ruleHit,
+    },
+    note: decision.parallel ? AUTO_DISPATCH_NOTE : undefined,
+    decisionId,
+  };
+}
+
+/** Moves the decision logged under a start composer's provisional id to the conversation it created (best effort). */
+export async function adoptAutoDecision(from: string, to: string): Promise<void> {
+  await window.workbarnAPI?.request('autoAdopt', { from, to }).catch((): undefined => undefined);
+}
+
 /** A question asked again within this time counts as a re-ask of the previous answer. */
 export const REASK_WINDOW_MS = 10 * 60 * 1000;
 const lastAsked = new Map<string, { text: string; at: number }>();
@@ -257,7 +326,7 @@ export async function applyAutoSettings(
 ): Promise<void> {
   if (!decision.model && !decision.effort) return;
   const ensured = await ipcBridge.conversation.ensureRuntime.invoke({ conversation_id: conversationId });
-  const options = ensured?.config_options ?? [];
+  const options = getLatestConfigOptions(conversationId) ?? ensured?.config_options ?? [];
   const model = deriveSelectOption(options, 'model', ['model']);
   const effort = deriveSelectOption(options, 'thought_level', ['thought_level', 'reasoning_effort', 'effort']);
   const changes: Array<{ id: string; value: string }> = [];
@@ -267,14 +336,18 @@ export async function applyAutoSettings(
   if (effort && decision.effort && decision.effort !== effort.currentValue)
     if (effort.options.some((choice) => choice.value === decision.effort))
       changes.push({ id: effort.id, value: decision.effort });
-  for (const change of changes)
+  for (const change of changes) {
     // One after the other: the agent applies one option change at a time.
     // oxlint-disable-next-line no-await-in-loop
-    await ipcBridge.acpConversation.setConfigOption.invoke({
+    const response = await ipcBridge.acpConversation.setConfigOption.invoke({
       conversation_id: conversationId,
       option_id: change.id,
       value: change.value,
     });
+    // Accepted for the next turn (the one about to start): the pickers and the turn record show it as chosen.
+    if (response?.confirmation === 'pending_next_turn')
+      noteAcceptedConfigValue(conversationId, change.id, change.value);
+  }
   if (changes.length) void revalidateAcpConfigOptions(conversationId);
 }
 
@@ -293,14 +366,31 @@ export type AutoTurn = {
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
 
+/** What a decision chose, for the record of the turn it was made for. */
+const pickOf = (decision: AutoDecision) => ({
+  backend: decision.backend,
+  model: decision.model,
+  effort: decision.effort,
+  reason: decision.reason,
+  at: Date.now(),
+});
+
 /** The Auto request for a message of the part answering now (the same for a prepared draft and the real send). */
 export function autoRequestOf(rootId: string, part: Part, input: string, files: ChatFileRef[]): AutoRouteRequest {
   const extra = (part.conversation.extra ?? {}) as { current_model_id?: unknown; thought_level?: unknown };
+  // The values the agent itself reports come first: the stored ones miss manual switches.
+  const live = getLatestConfigOptions(part.id);
+  const liveModel = deriveSelectOption(live, 'model', ['model'])?.currentValue;
+  const liveEffort = deriveSelectOption(live, 'thought_level', [
+    'thought_level',
+    'reasoning_effort',
+    'effort',
+  ])?.currentValue;
   return {
     rootId,
     backend: part.backend,
-    model: text(extra.current_model_id),
-    effort: text(extra.thought_level),
+    model: text(liveModel) ?? text(extra.current_model_id),
+    effort: text(liveEffort) ?? text(extra.thought_level),
     text: input,
     hasImage: hasImageFile(files),
   };
@@ -336,6 +426,7 @@ export async function runAutoTurn(turn: AutoTurn): Promise<boolean | string> {
     const target = agentForBackend(agents, decision.backend);
     // The chosen brand has no usable agent here: the current one answers.
     if (!target) return false;
+    noteAutoPick({ ...pickOf(decision), rootId });
     const settings =
       decision.model || decision.effort ? { model: decision.model, thoughtLevel: decision.effort } : undefined;
     await turn.handOff(
@@ -347,6 +438,7 @@ export async function runAutoTurn(turn: AutoTurn): Promise<boolean | string> {
     return true;
   }
   await applyAutoSettings(part.id, decision).catch((): undefined => undefined);
+  noteAutoPick({ ...pickOf(decision), rootId, conversationId: part.id });
   if (note)
     void noteAutoPart(part.id, note)
       .then(() => turn.onNoted?.())

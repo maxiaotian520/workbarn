@@ -897,6 +897,18 @@
       "concurrency": "並行",
       "largeChange": "改動較大",
       "untested": "沒有測試或檢查"
-    }
+    },
+    "defaultModel": "預設模型",
+    "switchedFrom": "{{brand}} 額度滿已切換"
+  },
+  "turnSetting": {
+    "tooltip": "本輪開始時的模型和推理強度：{{value}}",
+    "stored": "（agent 沒回報，取的是對話儲存的設定，可能不是最新）",
+    "autoReason": "Auto 的理由：{{reason}}",
+    "autoChose": "Auto 選的是 {{value}}",
+    "mismatch": "Auto 選了 {{value}}，但這一輪沒有用上（agent 不支援該選項或切換沒成功）",
+    "typeDefault": "依類型預設",
+    "inherited": "沿用",
+    "inheritedNote": "啟動時沒寫明的部分沿用主 agent 本輪的設定"
   }
 }

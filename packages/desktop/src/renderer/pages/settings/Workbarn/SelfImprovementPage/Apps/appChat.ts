@@ -85,13 +85,20 @@ export function appConversationRequest({
       selected_session_mcp_servers: servers.map(toSessionMcpServer),
       // Shown in the header when the agent does not report its model itself (Codex).
       ...(choice.model ? { current_model_id: choice.model } : {}),
+      // Set by the start composer, e.g. Auto on and why it chose this agent.
+      ...choice.extra,
     },
   };
 }
 
-/** The first message: the user's words visible, the app context hidden (see `buildEditedInput`). */
-export const appFirstMessage = (request: string, context: AppChatContext): string =>
-  context.context ? buildEditedInput(request, context.context) : request;
+/**
+ * The first message: the user's words visible, the app context hidden (see `buildEditedInput`), followed by any
+ * hidden note of the start composer (Auto's dispatcher note for a big job).
+ */
+export function appFirstMessage(request: string, context: AppChatContext, note?: string): string {
+  const hidden = [context.context, note].filter(Boolean).join('\n\n');
+  return hidden ? buildEditedInput(request, hidden) : request;
+}
 
 /** What the dock remembers per app on this computer: whether it is open, and the conversation it shows. */
 export type AppDockState = { open: boolean; conversation: string | null };
