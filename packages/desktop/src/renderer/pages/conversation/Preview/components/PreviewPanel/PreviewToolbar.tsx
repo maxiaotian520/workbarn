@@ -207,7 +207,8 @@ const PreviewToolbar: React.FC<PreviewToolbarProps> = ({
 
   const toolbarBtn =
     'flex items-center gap-2px px-8px py-3px rd-4px cursor-pointer transition-colors duration-150 text-12px font-medium text-t-secondary hover:text-t-primary hover:bg-bg-3';
-  const toolbarBtnActive = '!text-white bg-brand hover:!text-white hover:bg-brand-hover';
+  const toolbarBtnActive =
+    '!text-[color:var(--text-on-brand)] bg-brand hover:!text-[color:var(--text-on-brand)] hover:bg-brand-hover';
   const toolbarIconSize = 12;
 
   return (

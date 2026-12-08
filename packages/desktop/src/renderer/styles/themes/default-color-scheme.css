@@ -1,146 +1,215 @@
-/* Default Color Scheme - AOU Purple Theme */
+/* Default Color Scheme - Workbarn "Forge W" (blue accent; dark mode is near-black with blue and cyan) */
 
 /* Light Mode */
 :root,
 [data-color-scheme='default'] {
-  /* AOU Brand Colors - Light Mode */
-  --aou-1: #eff0f6;
-  --aou-2: #e5e7f0;
-  --aou-3: #d1d5e5;
-  --aou-4: #b5bcd6;
-  --aou-5: #97a0c5;
-  --aou-6: #7583b2;
-  --aou-7: #596590;
-  --aou-8: #3f4868;
-  --aou-9: #262c41;
-  --aou-10: #0d101c;
+  /* Accent scale - Light Mode (light tints to deep blue) */
+  --aou-1: #eef6fb;
+  --aou-2: #e2eff8;
+  --aou-3: #c9e1f1;
+  --aou-4: #a6cde8;
+  --aou-5: #6fb0dc;
+  --aou-6: #0a72b5;
+  --aou-7: #085e96;
+  --aou-8: #064a76;
+  --aou-9: #043656;
+  --aou-10: #022236;
 
   /* Background Colors - Light Mode */
-  --bg-base: #ffffff; /* bg-0 - 主背景 */
-  --bg-1: #f9fafb; /* 次级背景 */
-  --bg-2: #f2f3f5; /* 三级背景 */
-  --bg-3: #e5e6eb; /* 边框/分隔 */
+  --bg-base: #ffffff; /* bg-0 - 涓昏儗鏅?*/
+  --bg-1: #f9fafb; /* 娆＄骇鑳屾櫙 */
+  --bg-2: #f2f3f5; /* 涓夌骇鑳屾櫙 */
+  --bg-3: #e5e6eb; /* 杈规/鍒嗛殧 */
   --bg-4: #c9cdd4;
   --bg-5: #adb4c1;
-  --bg-6: #86909c; /* 禁用/次要文字 */
+  --bg-6: #86909c; /* 绂佺敤/娆¤鏂囧瓧 */
   --bg-8: #4e5969;
   --bg-9: #1d2129;
   --bg-10: #0c0e12;
 
   /* Interactive State Colors - Light Mode */
-  --bg-hover: #f3f4f6; /* 悬停背景 - 在 bg-1 和 bg-2 之间 */
-  --bg-active: #e5e6eb; /* 激活/按下背景 */
+  --bg-hover: #f3f4f6; /* 鎮仠鑳屾櫙 - 鍦?bg-1 鍜?bg-2 涔嬮棿 */
+  --bg-active: #e5e6eb; /* 婵€娲?鎸変笅鑳屾櫙 */
 
   /* Text Colors - Light Mode */
-  --text-primary: #000000; /* 主要文字 */
-  --color-text-1: #000000; /* Arco 主文字 — 与 --text-primary 对齐 */
-  --text-secondary: #454d5f; /* 次要文字 — 加深至 ~7.5:1 对比度 */
-  --text-disabled: #c9cdd4; /* 禁用文字 */
+  --text-primary: #000000; /* 涓昏鏂囧瓧 */
+  --color-text-1: #000000; /* Arco 涓绘枃瀛?鈥?涓?--text-primary 瀵归綈 */
+  --text-secondary: #454d5f; /* 娆¤鏂囧瓧 鈥?鍔犳繁鑷?~7.5:1 瀵规瘮搴?*/
+  --text-disabled: #c9cdd4; /* 绂佺敤鏂囧瓧 */
 
   /* Semantic Colors - Light Mode */
-  --primary: #165dff;
+  --primary: #0a72b5; /* white text on it: 5.2:1 */
   --success: #00b42a;
   --warning: #ff7d00;
   --danger: #f53f3f;
-  --info: #165dff;
+  --info: #0a72b5;
 
   /* Border Colors - Light Mode */
-  --border-base: #e5e6eb; /* 基础边框 */
-  --border-light: #f2f3f5; /* 浅色边框 */
+  --border-base: #e5e6eb; /* 鍩虹杈规 */
+  --border-light: #f2f3f5; /* 娴呰壊杈规 */
 
   /* Brand Colors - Light Mode */
-  --brand: #7583b2; /* 品牌色 */
-  --brand-light: #eff0f6; /* 品牌浅色背景 */
-  --brand-hover: #b5bcd6; /* 品牌色悬停 */
+  --brand: #0a72b5; /* 鍝佺墝鑹?*/
+  --brand-light: #eef6fb; /* 鍝佺墝娴呰壊鑳屾櫙 */
+  --brand-hover: #085e96; /* 鍝佺墝鑹叉偓鍋?*/
+  --text-on-brand: #ffffff; /* 鍝佺墝鑹插簳涓婄殑鏂囧瓧 */
 
   /* Message & UI Component Colors - Light Mode */
-  --message-user-bg: #e9efff; /* 用户消息背景（浅蓝） */
-  --message-tips-bg: #f0f4ff; /* 提示信息背景（浅蓝） */
-  --workspace-btn-bg: #eff0f1; /* 工作区按钮背景 */
-  --thought-gradient: linear-gradient(90deg, #f0f3ff 0%, #f2f2f2 100%); /* 思考面板背景渐变 */
+  --message-user-bg: #e6f2fb; /* 鐢ㄦ埛娑堟伅鑳屾櫙锛堟祬钃濓級 */
+  --message-tips-bg: #eef6fb; /* 鎻愮ず淇℃伅鑳屾櫙锛堟祬钃濓級 */
+  --workspace-btn-bg: #eff0f1; /* 宸ヤ綔鍖烘寜閽儗鏅?*/
+  --thought-gradient: linear-gradient(90deg, #eef6fb 0%, #f2f2f2 100%); /* 鎬濊€冮潰鏉胯儗鏅笎鍙?*/
 
   /* Special Colors - Light Mode */
-  --fill: #f7f8fa; /* 填充色 */
-  --inverse: #ffffff; /* 反色（黑白切换）*/
+  --fill: #f7f8fa; /* 濉厖鑹?*/
+  --inverse: #ffffff; /* 鍙嶈壊锛堥粦鐧藉垏鎹級*/
 
   /* Custom Colors - Light Mode */
-  --dialog-fill-0: #ffffff; /* 对话框填充色 */
-  --text-0: #000000; /* 纯黑文字色 */
-  --text-white: #ffffff; /* 纯白文字色 */
-  --fill-0: #ffffff; /* 填充色 0 */
-  --fill-white-to-black: #ffffff; /* 白到黑填充色 */
-  --border-special: var(--bg-3); /* 特殊边框色 */
-  --color-guid-agent-bar: #eaecf7; /* 首页 Agent 选择条背景 - 亮色 */
+  --dialog-fill-0: #ffffff; /* 瀵硅瘽妗嗗～鍏呰壊 */
+  --text-0: #000000; /* 绾粦鏂囧瓧鑹?*/
+  --text-white: #ffffff; /* 绾櫧鏂囧瓧鑹?*/
+  --fill-0: #ffffff; /* 濉厖鑹?0 */
+  --fill-white-to-black: #ffffff; /* 鐧藉埌榛戝～鍏呰壊 */
+  --border-special: var(--bg-3); /* 鐗规畩杈规鑹?*/
+  --color-guid-agent-bar: #e6f0f8; /* 棣栭〉 Agent 閫夋嫨鏉¤儗鏅?- 浜壊 */
+}
+
+/* Arco's own blue scale (buttons, switches, links, focus), light mode: same blue as --primary. */
+[data-color-scheme='default'] body:not([arco-theme='dark']) {
+  --arcoblue-1: 232, 244, 251;
+  --arcoblue-2: 197, 227, 245;
+  --arcoblue-3: 156, 205, 237;
+  --arcoblue-4: 108, 178, 224;
+  --arcoblue-5: 58, 149, 208;
+  --arcoblue-6: 10, 114, 181;
+  --arcoblue-7: 8, 94, 150;
+  --arcoblue-8: 6, 74, 118;
+  --arcoblue-9: 4, 54, 86;
+  --arcoblue-10: 2, 34, 54;
 }
 
 /* Dark Mode */
 [data-color-scheme='default'][data-theme='dark'] {
-  /* AOU Brand Colors - Dark Mode */
-  --aou-1: #2a2a2a;
-  --aou-2: #3d4150;
-  --color-guid-agent-bar: var(--aou-2); /* 首页 Agent 选择条背景 - 暗色沿用 aou-2 */
-  --aou-3: #525a77;
-  --aou-4: #6a749b;
-  --aou-5: #838fba;
-  --aou-6: #a1aacb;
-  --aou-7: #b5bcd6;
-  --aou-8: #d1d5e5;
-  --aou-9: #e5e7f0;
-  --aou-10: #eff0f6;
+  /* Accent scale - Dark Mode (dark blue tints to neon blue to near white) */
+  --aou-1: #0f1a24;
+  --aou-2: #16283a;
+  --color-guid-agent-bar: var(--aou-2); /* 棣栭〉 Agent 閫夋嫨鏉¤儗鏅?- 鏆楄壊娌跨敤 aou-2 */
+  --aou-3: #1c3a56;
+  --aou-4: #24557d;
+  --aou-5: #3a86bf;
+  --aou-6: #54bfff;
+  --aou-7: #7fd0ff;
+  --aou-8: #a9e0ff;
+  --aou-9: #d3f0ff;
+  --aou-10: #eaf8ff;
 
-  /* Background Colors - Dark Mode */
-  --bg-base: #0e0e0e; /* 主背景 */
-  --bg-1: #1a1a1a; /* 次级背景 */
-  --bg-2: #262626; /* 三级背景 */
-  --bg-3: #333333; /* 边框/分隔 */
-  --bg-4: #404040;
-  --bg-5: #4d4d4d;
-  --bg-6: #5a5a5a; /* 禁用/次要文字 */
-  --bg-8: #737373;
-  --bg-9: #a6a6a6;
-  --bg-10: #d9d9d9;
+  /* Background Colors - Dark Mode (near black with a blue cast) */
+  --bg-base: #080d12; /* 涓昏儗鏅?*/
+  --bg-1: #0e161e; /* 娆＄骇鑳屾櫙 */
+  --bg-2: #131d27; /* 涓夌骇鑳屾櫙 */
+  --bg-3: #20303f; /* 杈规/鍒嗛殧 */
+  --bg-4: #2a3d50;
+  --bg-5: #3a4f63;
+  --bg-6: #5a6f82; /* 绂佺敤/娆¤鏂囧瓧 */
+  --bg-8: #7e93a6;
+  --bg-9: #b0c0cf;
+  --bg-10: #dce5ee;
 
   /* Interactive State Colors - Dark Mode */
-  --bg-hover: #1f1f1f; /* 悬停背景 */
-  --bg-active: #2d2d2d; /* 激活/按下背景 */
+  --bg-hover: #111b24; /* 鎮仠鑳屾櫙 */
+  --bg-active: #1a2733; /* 婵€娲?鎸変笅鑳屾櫙 */
 
   /* Text Colors - Dark Mode */
-  --text-primary: #ffffff; /* 主要文字 */
-  --color-text-1: #ffffff; /* Arco 主文字 — 与 --text-primary 对齐 */
-  --text-secondary: #ced3da; /* 次要文字 — 提亮至 ~11:1 对比度 */
-  --text-disabled: #737373; /* 禁用文字 */
+  --text-primary: #f2f7fc; /* 涓昏鏂囧瓧 */
+  --color-text-1: #f2f7fc; /* Arco 涓绘枃瀛?鈥?涓?--text-primary 瀵归綈 */
+  --text-secondary: #b0c0cf; /* 娆¤鏂囧瓧 鈥?10:1 */
+  --text-disabled: #6c8498; /* 绂佺敤鏂囧瓧 */
 
   /* Semantic Colors - Dark Mode */
-  --primary: #4d9fff;
+  --primary: #1679c9; /* filled with white text: 4.6:1 */
   --success: #23c343;
   --warning: #ff9a2e;
   --danger: #f76560;
-  --info: #4d9fff;
+  --info: #1679c9;
 
   /* Border Colors - Dark Mode */
-  --border-base: #333333; /* 基础边框 */
-  --border-light: #262626; /* 浅色边框 */
+  --border-base: #20303f; /* 鍩虹杈规 */
+  --border-light: #131d27; /* 娴呰壊杈规 */
 
   /* Brand Colors - Dark Mode */
-  --brand: #a1aacb; /* 品牌色 */
-  --brand-light: #3d4150; /* 品牌深色背景 */
-  --brand-hover: #6a749b; /* 品牌色悬停 */
+  --brand: #54bfff; /* 鍝佺墝鑹诧紙闇撹櫣钃濓紝娣卞簳涓?9.5:1锛?*/
+  --brand-light: #12324a; /* 鍝佺墝娣辫壊鑳屾櫙 */
+  --brand-hover: #7fd0ff; /* 鍝佺墝鑹叉偓鍋?*/
+  --text-on-brand: #080d12; /* 鍝佺墝鑹插簳涓婄殑鏂囧瓧 */
 
   /* Message & UI Component Colors - Dark Mode */
-  --message-user-bg: #1e2a3a; /* 用户消息背景（深蓝灰） */
-  --message-tips-bg: #1a2333; /* 提示信息背景（深蓝灰） */
-  --workspace-btn-bg: #1f1f1f; /* 工作区按钮背景 */
-  --thought-gradient: linear-gradient(135deg, #464767 0%, #323232 100%); /* 思考面板背景渐变 */
+  --message-user-bg: #12263a; /* 鐢ㄦ埛娑堟伅鑳屾櫙锛堟繁钃濓級 */
+  --message-tips-bg: #0f2030; /* 鎻愮ず淇℃伅鑳屾櫙锛堟繁钃濓級 */
+  --workspace-btn-bg: #111b24; /* 宸ヤ綔鍖烘寜閽儗鏅?*/
+  --thought-gradient: linear-gradient(135deg, #16283a 0%, #131d27 100%); /* 鎬濊€冮潰鏉胯儗鏅笎鍙?*/
 
   /* Special Colors - Dark Mode */
-  --fill: #1a1a1a; /* 填充色 */
-  --inverse: #ffffff; /* 反色（黑白切换）*/
+  --fill: #0e161e; /* 濉厖鑹?*/
+  --inverse: #ffffff; /* 鍙嶈壊锛堥粦鐧藉垏鎹級*/
 
   /* Custom Colors - Dark Mode */
-  --dialog-fill-0: #333333; /* 对话框填充色 */
-  --text-0: #ffffff; /* 纯黑文字色（暗色模式下为白色） */
-  --text-white: #ffffff; /* 纯白文字色 */
-  --fill-0: rgba(255, 255, 255, 0.08); /* 填充色 0 - 暗色模式下为半透明白色 */
-  --fill-white-to-black: #000000; /* 白到黑填充色（暗色模式下为黑色） */
-  --border-special: #60677e; /* 特殊边框色 */
+  --dialog-fill-0: #17222e; /* 瀵硅瘽妗嗗～鍏呰壊 */
+  --text-0: #f2f7fc; /* 绾粦鏂囧瓧鑹诧紙鏆楄壊妯″紡涓嬩负娴呰壊锛?*/
+  --text-white: #ffffff; /* 绾櫧鏂囧瓧鑹?*/
+  --fill-0: rgba(255, 255, 255, 0.08); /* 濉厖鑹?0 - 鏆楄壊妯″紡涓嬩负鍗婇€忔槑鐧借壊 */
+  --fill-white-to-black: #000000; /* 鐧藉埌榛戝～鍏呰壊锛堟殫鑹叉ā寮忎笅涓洪粦鑹诧級 */
+  --border-special: #6c8498; /* 鐗规畩杈规鑹?*/
+}
+
+/*
+ * Arco's own variables, dark mode. Arco defines them on body, so they are overridden on body as well.
+ * Filled blue (buttons, switches): #1679C9, white text 4.6:1. Links: neon #54BFFF.
+ * Surfaces, borders and text: the same blue-black family as above instead of Arco's neutral greys.
+ */
+[data-color-scheme='default'] body[arco-theme='dark'] {
+  --arcoblue-1: 8, 30, 48;
+  --arcoblue-2: 11, 46, 74;
+  --arcoblue-3: 14, 66, 106;
+  --arcoblue-4: 17, 86, 140;
+  --arcoblue-5: 19, 104, 172;
+  --arcoblue-6: 22, 121, 201;
+  --arcoblue-7: 64, 152, 222;
+  --arcoblue-8: 110, 182, 236;
+  --arcoblue-9: 160, 212, 246;
+  --arcoblue-10: 214, 238, 252;
+  --link-5: 122, 206, 255;
+  --link-6: 84, 191, 255;
+  --link-7: 160, 221, 255;
+
+  --color-neutral-1: #17222e;
+  --color-neutral-2: #20303f;
+  --color-neutral-3: #2a3d50;
+  --color-neutral-4: #34495e;
+  --color-neutral-5: #4a6075;
+  --color-neutral-6: #6c8498;
+  --color-neutral-7: #8fa3b5;
+  --color-neutral-8: #b0c0cf;
+  --color-neutral-9: #d3dde7;
+  --color-neutral-10: #f2f7fc;
+
+  --color-bg-1: #0e161e;
+  --color-bg-2: #131d27;
+  --color-bg-3: #17222e;
+  --color-bg-4: #1d2a37;
+  --color-bg-5: #22303f;
+  --color-bg-white: #f2f7fc;
+
+  --color-text-1: #f2f7fc;
+  --color-text-2: #b0c0cf;
+  --color-text-3: #8a9fb2;
+  --color-text-4: #5f7387;
+
+  --color-border: #20303f;
+  --color-border-1: #20303f;
+  --color-border-2: #2a3d50;
+  --color-border-3: #34495e;
+  --color-border-4: #4a6075;
+
+  --color-menu-dark-bg: #131d27;
+  --color-menu-light-bg: #131d27;
 }

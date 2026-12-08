@@ -79,6 +79,7 @@ export const THEME_TOKENS: readonly ThemeTokenDescriptor[] = [
   { key: '--brand', group: 'brand', scope: 'appearance-scoped', description: 'Brand color' },
   { key: '--brand-light', group: 'brand', scope: 'appearance-scoped', description: 'Brand light background' },
   { key: '--brand-hover', group: 'brand', scope: 'appearance-scoped', description: 'Brand hover color' },
+  { key: '--text-on-brand', group: 'brand', scope: 'appearance-scoped', description: 'Text on a brand-colored fill' },
 
   // Component
   {

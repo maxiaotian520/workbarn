@@ -81,7 +81,7 @@ describe('every badge class actually produces a CSS rule', () => {
   it('routes the ordinary filename through --text-primary, which flips per theme', () => {
     // The dark-mode bug this guards: a filename with no colour class inherited a
     // value that does not follow the theme (real-browser check: it stayed rgb(0,0,0)
-    // under the dark scheme). `--text-primary` is #000 light / #fff dark, so the token
+    // under the dark scheme). `--text-primary` is #000 light / near white dark, so the token
     // is what makes the name legible in both.
     //
     // Two halves make the title true, not just plausible:
@@ -89,7 +89,7 @@ describe('every badge class actually produces a CSS rule', () => {
     expect(ruleFor('text-t-primary')).toBe('color:var(--text-primary);');
     expect(ruleFor('text-t-primary')).not.toMatch(/#[0-9a-f]{3,8}/i);
 
-    //  2. the token itself actually flips: #000 under the light selector, #fff under
+    //  2. the token itself actually flips: #000 under the light selector, near white under
     //     the dark one. Without this the token could be defined once (no flip) and the
     //     name would be legible in one theme only — the exact bug, one level down.
     const scheme = readFileSync(
@@ -101,7 +101,11 @@ describe('every badge class actually produces a CSS rule', () => {
     const light = scheme.slice(0, darkAt); // everything before the dark block = the :root/light scope
     const dark = scheme.slice(darkAt);
     expect(light).toMatch(/--text-primary:\s*#000000/i); // light → black
-    expect(dark).toMatch(/--text-primary:\s*#ffffff/i); //  dark  → white
+    // dark → near white (the palette may tint it, e.g. #f2f7fc): every channel at least 0xe0
+    const darkText = /--text-primary:\s*#([0-9a-f]{6})/i.exec(dark)?.[1] ?? '';
+    expect(darkText, 'dark --text-primary must be a hex colour').toHaveLength(6);
+    const channels = [0, 2, 4].map((at) => parseInt(darkText.slice(at, at + 2), 16));
+    expect(Math.min(...channels)).toBeGreaterThanOrEqual(0xe0);
   });
 
   it('resolves the conflicted chip variables down to real RGB components', () => {
