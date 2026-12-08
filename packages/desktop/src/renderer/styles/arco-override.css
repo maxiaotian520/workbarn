@@ -75,9 +75,9 @@
 
 html[data-theme='dark'],
 body[arco-theme='dark'] {
-  --workbarn-overlay-bg: #0e0e0e;
-  --workbarn-overlay-text: #f2f3f5;
-  --workbarn-overlay-border: #333333;
+  --workbarn-overlay-bg: #17222e;
+  --workbarn-overlay-text: #f2f7fc;
+  --workbarn-overlay-border: #2a3d50;
   --workbarn-overlay-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 

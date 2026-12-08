@@ -11,8 +11,8 @@ describe('arco tooltip and popover overlay styles', () => {
     expect(css).toContain('--workbarn-overlay-bg: #ffffff;');
     expect(css).toContain('--workbarn-overlay-text: #1d2129;');
     expect(css).toContain("body[arco-theme='dark'] {");
-    expect(css).toContain('--workbarn-overlay-bg: #0e0e0e;');
-    expect(css).toContain('--workbarn-overlay-text: #f2f3f5;');
+    expect(css).toContain('--workbarn-overlay-bg: #17222e;');
+    expect(css).toContain('--workbarn-overlay-text: #f2f7fc;');
   });
 
   it('applies the shared overlay tokens to tooltip, popover, and popconfirm surfaces', () => {

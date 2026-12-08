@@ -348,7 +348,9 @@ const Config: React.FC<PropsWithChildren> = ({ children }) => {
 
   return React.createElement(
     ConfigProvider,
-    { theme: { primaryColor: '#4E5969' }, locale: arcoLocale, rtl: isRtlLanguage(language) },
+    // No `theme.primaryColor`: it writes --arcoblue-5/6/7 inline on <body>, which would override the
+    // per-appearance blue scale in styles/themes/default-color-scheme.css.
+    { locale: arcoLocale, rtl: isRtlLanguage(language) },
     children
   );
 };

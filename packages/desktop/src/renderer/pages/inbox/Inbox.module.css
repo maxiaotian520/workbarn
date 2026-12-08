@@ -148,7 +148,7 @@
 }
 
 .outlook {
-  /* `--arcoblue-*` follows Workbarn's grey primary colour; `--blue-*` stays blue. */
+  /* `--arcoblue-*` follows Workbarn's primary colour; `--blue-*` is Arco's fixed blue. */
   background: rgb(var(--blue-1));
   color: rgb(var(--blue-6));
 }
