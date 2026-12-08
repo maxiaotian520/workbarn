@@ -11,7 +11,7 @@ import type {
   MemoryStatus,
 } from '@/common/platformTypes';
 import { atomicWrite, canonical, hash, identity, locked, readJson, redact, safePath } from './io';
-import { idleQuery, memoryContext, textContent, type ContextEntry } from './context';
+import { idleQuery, memoryContext, PLATFORM_RULES_FILE, textContent, type ContextEntry } from './context';
 import { HybridIndex } from './intelligence/HybridIndex';
 import { coexistVerdict, memoryTime } from './intelligence/coexist';
 import { strongElsewhere } from './intelligence/retrieval';
@@ -797,6 +797,9 @@ export class MemoryStore {
     const notes = fs.readFileSync(safePath(this.directory(id), 'notes.md'), 'utf8');
     const preferencesFile = safePath(this.base, 'preferences.md');
     const preferences = fs.existsSync(preferencesFile) ? fs.readFileSync(preferencesFile, 'utf8') : '';
+    // Rules that only make sense inside Workbarn (they are kept out of the CLIs' own rule files).
+    const platformRulesFile = safePath(this.base, PLATFORM_RULES_FILE);
+    const platformRules = fs.existsSync(platformRulesFile) ? fs.readFileSync(platformRulesFile, 'utf8') : '';
     const artifactsDirectory = safePath(this.dataRoot, 'artifacts', id);
     fs.mkdirSync(artifactsDirectory, { recursive: true });
     const seen = new Map<string, number>();
@@ -849,6 +852,7 @@ export class MemoryStore {
       notes,
       notesFile: safePath(this.directory(id), 'notes.md'),
       preferences,
+      platformRules,
       entries: found,
       hints,
       map: full ? this.mapBlock(id) : '',

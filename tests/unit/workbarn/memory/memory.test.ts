@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { MemoryStore } from '@/process/services/workbarn/memory/MemoryStore';
-import { idleQuery, textContent } from '@/process/services/workbarn/memory/context';
+import { idleQuery, textContent, THINKING_CORE } from '@/process/services/workbarn/memory/context';
 import { redact } from '@/process/services/workbarn/memory/io';
 import {
   MAP_QUICK_MAX,
@@ -199,6 +199,28 @@ describe('model-independent project memory', () => {
   });
 });
 
+describe('Workbarn-only rules', () => {
+  it('sends workbarn-rules.md whole in the full block only, after the thinking core', async () => {
+    const { store, a, root } = fixture();
+    const project = await store.register(a);
+    // Longer than the preferences budget, so a clip would show.
+    const rules = 'PLATFORM_ONLY_RULE_5512 ' + 'y'.repeat(2000) + ' PLATFORM_RULE_END_5513';
+    fs.mkdirSync(path.join(root, 'data', 'knowledge'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'data', 'knowledge', 'workbarn-rules.md'), rules);
+    const first = store.context(project.id, 'anything', 'chat-rules');
+    expect(first).toContain('PLATFORM_ONLY_RULE_5512');
+    expect(first).toContain('PLATFORM_RULE_END_5513');
+    expect(first.indexOf(THINKING_CORE)).toBeLessThan(first.indexOf('PLATFORM_ONLY_RULE_5512'));
+    expect(store.context(project.id, 'anything else', 'chat-rules')).not.toContain('PLATFORM_ONLY_RULE_5512');
+  });
+
+  it('builds the block without the file', async () => {
+    const { store, a } = fixture();
+    const project = await store.register(a);
+    expect(store.context(project.id, 'anything', 'chat-none')).toContain('Persistent user preferences');
+  });
+});
+
 describe('shared, tiered memory', () => {
   it('sends a memory once per conversation, then only what is new, and the full block again on schedule', async () => {
     const { store, a } = fixture();
@@ -210,10 +232,19 @@ describe('shared, tiered memory', () => {
     const first = store.context(project.id, 'release rule', 'chat-x');
     expect(first).toContain('ALWAYS_REBUILD_7720');
     expect(first).toContain('Persistent user preferences');
+    // The thinking core (first principles, leading, how to ask) is part of every full block, ahead of the
+    // preferences, so no rule file can clip it away.
+    expect(first).toContain(THINKING_CORE);
+    expect(first.indexOf(THINKING_CORE)).toBeLessThan(first.indexOf('Persistent user preferences'));
+    // The skills are also named by folder, for an agent whose own skill list does not have them.
+    expect(first).toMatch(/cli-home[\\/]claude[\\/]skills/);
     const second = store.context(project.id, 'release rule', 'chat-x');
     expect(second).toContain('(incremental)');
     expect(second).not.toContain('ALWAYS_REBUILD_7720');
     expect(second).not.toContain('Persistent user preferences');
+    // Between full blocks only a one-line reminder of the core is carried.
+    expect(second).toContain('思考内核照旧');
+    expect(second).not.toContain(THINKING_CORE);
     // A changed memory is new again.
     await store.remember(project.id, { title: 'Release rule', text: 'ALWAYS_REBUILD_7721', key: saved.id });
     expect(store.context(project.id, 'release rule', 'chat-x')).toContain('ALWAYS_REBUILD_7721');
