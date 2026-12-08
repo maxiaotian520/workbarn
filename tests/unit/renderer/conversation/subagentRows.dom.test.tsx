@@ -435,3 +435,10 @@ describe('Auto routing request', () => {
     expect(autoRequestOf('root', part, 'hi', [])).toMatchObject({ model: 'opus', effort: 'low' });
   });
 });
+
+describe('useTurnSettings outside a conversation', () => {
+  it('shows nothing and does not fail when the list has no conversation', () => {
+    const { result } = renderHook(() => useTurnSettings(undefined, true, []));
+    expect(result.current.settingFor(1000)).toBeUndefined();
+  });
+});

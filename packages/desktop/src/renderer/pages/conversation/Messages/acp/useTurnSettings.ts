@@ -60,10 +60,10 @@ export function useTurnSettings(
   const latest = useRef({ isProcessing, turns, newestTurnAt });
   latest.current = { isProcessing, turns, newestTurnAt };
 
-  const infoOf = useCallback(
-    (): ConversationInfo | undefined => (info.current?.id === conversationId ? info.current.value : undefined),
-    [conversationId]
-  );
+  const infoOf = useCallback((): ConversationInfo | undefined => {
+    const row = info.current;
+    return row && conversationId && row.id === conversationId ? row.value : undefined;
+  }, [conversationId]);
 
   const current = useCallback(
     (at: number): TurnSetting | null =>
