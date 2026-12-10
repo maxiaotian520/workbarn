@@ -366,7 +366,10 @@ export class KnowledgeService {
     // A conversation moved in from another app: its first new message carries the earlier conversation.
     const handoff = takeHandoff(this.store, match[1]);
     // Memory is searched for what the user wrote, not for a hidden block the message already carries.
-    const context = await this.memoryBlock(project.id, stripWorkbarnContext(body.content), match[1]);
+    // Claude Code and Codex read the general rules from their own CLI homes; any other agent gets them in the block.
+    const engine = String(conversationExtra.backend || conversationExtra.workbarn_engine || conversation.type || '');
+    const generalRules = Boolean(engine) && !/claude|codex/i.test(engine);
+    const context = await this.memoryBlock(project.id, stripWorkbarnContext(body.content), match[1], generalRules);
     // Code projects: the standing rules ride with every message, so they survive context compaction.
     const rules = project.code
       ? 'Workbarn Code mode rules for this conversation (standing user rules):\n' + readCodeRules(this.store.base)
@@ -384,7 +387,7 @@ export class KnowledgeService {
    * embedding still finishes in the background and is cached for the same text). Either way the block belongs to this
    * message and is recorded as sent, so the full-every-N counter and the "already given" marks stay exact.
    */
-  private async memoryBlock(scope: string, query: string, conversation: string): Promise<string> {
+  private async memoryBlock(scope: string, query: string, conversation: string, generalRules = false): Promise<string> {
     // Nothing is searched for a follow-up prompt or a one-word reply (see idleQuery), so nothing is embedded either.
     const embedding: Promise<'hybrid' | 'full-text'> = idleQuery(query)
       ? Promise.resolve('full-text')
@@ -409,7 +412,7 @@ export class KnowledgeService {
     }
     if (outcome === 'late')
       this.store.audit({ action: 'memory-budget-exceeded', scope, conversation, budgetMs: this.memoryBudgetMs });
-    const block = this.compose(scope, query, conversation, outcome === 'late' ? 'full-text' : outcome);
+    const block = this.compose(scope, query, conversation, outcome === 'late' ? 'full-text' : outcome, generalRules);
     this.store.recordInjection(conversation, block.used);
     return block.text;
   }
@@ -417,7 +420,8 @@ export class KnowledgeService {
     scope: string,
     query: string,
     conversation: string,
-    mode: string
+    mode: string,
+    generalRules = false
   ): { text: string; used: ContextEntry[] } {
     const block = this.store.composeContext(
       scope,
@@ -426,7 +430,8 @@ export class KnowledgeService {
       scope === 'platform' && this.platformCheckpoint
         ? 'Current platform task checkpoints (use these over stale task memories):\n' +
             JSON.stringify(this.platformCheckpoint())
-        : ''
+        : '',
+      { generalRules }
     );
     // One shared search serves both the block and the settings page's retrieval trace.
     this.intelligence.trace(scope, query, mode, block.results, true);

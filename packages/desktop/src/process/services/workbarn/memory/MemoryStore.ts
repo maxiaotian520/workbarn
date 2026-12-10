@@ -790,7 +790,8 @@ export class MemoryStore {
     id: string,
     query: string,
     conversation?: string,
-    extra = ''
+    extra = '',
+    options: { generalRules?: boolean } = {}
   ): { text: string; used: ContextEntry[]; full: boolean; results: ProjectMemoryEntry[] } {
     // Only the notes, preferences and artifacts folder are needed here; `view` would also page through entries.
     this.project(id);
@@ -853,6 +854,7 @@ export class MemoryStore {
       notesFile: safePath(this.directory(id), 'notes.md'),
       preferences,
       platformRules,
+      generalRules: full && options.generalRules ? this.generalRules() : '',
       entries: found,
       hints,
       map: full ? this.mapBlock(id) : '',
@@ -867,6 +869,32 @@ export class MemoryStore {
       extra: full ? extra : '',
     });
     return { text, used, full, results };
+  }
+  /**
+   * The general rules and skills catalog for an agent that reads no rule file of its own (anything but Claude Code
+   * and Codex, whose CLI homes carry CLAUDE.md / AGENTS.md and the skills). The source is the Codex home's copy: the
+   * compact version of the same rules, synced from ~/.codex at every start.
+   */
+  generalRules(): string {
+    const home = safePath(this.dataRoot, 'cli-home', 'codex');
+    const rulesFile = path.join(home, 'AGENTS.md');
+    const rules = fs.existsSync(rulesFile) ? fs.readFileSync(rulesFile, 'utf8').trim() : '';
+    const skillsDirectory = path.join(home, 'skills');
+    const skills = fs.existsSync(skillsDirectory)
+      ? fs
+          .readdirSync(skillsDirectory, { withFileTypes: true })
+          .filter((item) => item.isDirectory())
+          .flatMap((item) => {
+            const file = path.join(skillsDirectory, item.name, 'SKILL.md');
+            if (!fs.existsSync(file)) return [];
+            const found = /^description:[ \t]*(.+)$/m.exec(fs.readFileSync(file, 'utf8'));
+            const description = (found?.[1] || '').trim().replace(/^["']|["']$/g, '');
+            return [`- ${item.name}：${description.slice(0, 240)}（${file}）`];
+          })
+      : [];
+    return [rules, skills.length ? '技能目录（用到时先读对应的 SKILL.md 全文再做）：\n' + skills.join('\n') : '']
+      .filter(Boolean)
+      .join('\n\n');
   }
   /** Marks a sent block's memories as given to the conversation and counts the message (see `context`). */
   recordInjection(conversation: string, used: ContextEntry[]): void {

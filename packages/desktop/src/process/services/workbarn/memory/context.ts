@@ -11,6 +11,11 @@ const ENTRY_LIMIT = 600;
 const PREFERENCES_LIMIT = 1500;
 /** The Workbarn-only rules are short by design; the cap only guards against a runaway file. */
 const PLATFORM_RULES_LIMIT = 3000;
+/**
+ * General rules and skills catalog for agents without a rule file of their own (see MemoryStore.generalRules). The
+ * compact Codex copy is about 20 KB; the cap only guards against a runaway file.
+ */
+const GENERAL_RULES_LIMIT = 40_000;
 /** Workbarn-only rules, next to preferences.md in the knowledge folder. */
 export const PLATFORM_RULES_FILE = 'workbarn-rules.md';
 const NOTES_LIMIT = 1500;
@@ -137,6 +142,8 @@ export function memoryContext(input: {
   preferences: string;
   /** Workbarn-only rules (`workbarn-rules.md`), sent whole in the full block. */
   platformRules?: string;
+  /** Only for agents other than Claude Code and Codex: they read no CLAUDE.md / AGENTS.md of their own. */
+  generalRules?: string;
   /** Retrieved memories of this scope, best first. */
   entries: ContextEntry[];
   /** Strong matches in other scopes, best first; listed by title only. */
@@ -235,6 +242,10 @@ export function memoryContext(input: {
       THINKING_CORE +
         `\n技能列表里没有 first-principles、lead、deep-search（查资料的做法）时，到这个文件夹找：${skillsFolder(input.artifacts)}（每个技能一个文件夹，里面是 SKILL.md；没装这几个技能就按上面的要点做）。`,
       input.platformRules?.trim() ? clip(input.platformRules.trim(), PLATFORM_RULES_LIMIT) : '',
+      input.generalRules?.trim()
+        ? '通用规则（你没有自己的规则文件，Workbarn 把 Claude Code / Codex 用的同一套全局规则整份带上，照它做）：\n' +
+          clip(input.generalRules.trim(), GENERAL_RULES_LIMIT)
+        : '',
       'Persistent user preferences:\n' + clip(input.preferences, PREFERENCES_LIMIT),
       notesExcerpt(input.notes, input.notesFile),
       core.length

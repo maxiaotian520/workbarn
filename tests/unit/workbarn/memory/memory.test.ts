@@ -221,6 +221,43 @@ describe('Workbarn-only rules', () => {
   });
 });
 
+describe('general rules for agents without a rule file', () => {
+  const seed = (root: string): void => {
+    const home = path.join(root, 'data', 'cli-home', 'codex');
+    fs.mkdirSync(path.join(home, 'skills', 'demo-skill'), { recursive: true });
+    fs.writeFileSync(
+      path.join(home, 'AGENTS.md'),
+      '# rules\nGENERAL_RULE_8841 ' + 'z'.repeat(25_000) + ' GENERAL_END_8842'
+    );
+    fs.writeFileSync(
+      path.join(home, 'skills', 'demo-skill', 'SKILL.md'),
+      '---\nname: demo-skill\ndescription: DEMO_SKILL_DESC_8843\n---\nbody'
+    );
+  };
+
+  it('carries the whole rules file and the skills catalog in the full block when asked', async () => {
+    const { store, a, root } = fixture();
+    seed(root);
+    const project = await store.register(a);
+    const first = store.composeContext(project.id, 'anything', 'chat-gemini', '', { generalRules: true }).text;
+    expect(first).toContain('GENERAL_RULE_8841');
+    expect(first).toContain('GENERAL_END_8842');
+    expect(first).toContain('demo-skill：DEMO_SKILL_DESC_8843');
+    expect(first).toMatch(/demo-skill[\\/]SKILL\.md/);
+  });
+
+  it('leaves them out for Claude Code / Codex and from incremental blocks', async () => {
+    const { store, a, root } = fixture();
+    seed(root);
+    const project = await store.register(a);
+    expect(store.context(project.id, 'anything', 'chat-claude')).not.toContain('GENERAL_RULE_8841');
+    store.context(project.id, 'anything', 'chat-other');
+    const second = store.composeContext(project.id, 'anything else', 'chat-other', '', { generalRules: true }).text;
+    expect(second).toContain('(incremental)');
+    expect(second).not.toContain('GENERAL_RULE_8841');
+  });
+});
+
 describe('shared, tiered memory', () => {
   it('sends a memory once per conversation, then only what is new, and the full block again on schedule', async () => {
     const { store, a } = fixture();
