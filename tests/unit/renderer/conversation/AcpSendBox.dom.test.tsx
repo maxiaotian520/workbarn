@@ -251,6 +251,8 @@ vi.mock('@/renderer/hooks/agent/useAcpModelInfo', () => ({
 }));
 vi.mock('@/renderer/hooks/agent/useAcpConfigOptions', () => ({
   classifyConfigSetError: () => 'unknown',
+  findConfigOption: () => undefined,
+  getLatestConfigOptions: () => undefined,
   useAcpConfigOptions: useAcpConfigOptionsMock,
 }));
 vi.mock('@/renderer/hooks/chat/useSendBoxDraft', () => ({

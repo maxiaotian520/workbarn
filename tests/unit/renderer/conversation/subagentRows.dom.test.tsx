@@ -8,6 +8,7 @@ import MessageToolGroupSummary from '@/renderer/pages/conversation/Messages/comp
 import {
   autoMismatch,
   choiceLabel,
+  combineSettings,
   formatSetting,
   noteAutoPick,
   settingAt,
@@ -16,7 +17,13 @@ import {
   takeAutoPick,
   thinkingBrief,
 } from '@/renderer/pages/conversation/Messages/acp/turnSettings';
-import { useTurnSettings } from '@/renderer/pages/conversation/Messages/acp/useTurnSettings';
+import {
+  resetTurnStore,
+  useLatestTurnSetting,
+  useTurnRecorder,
+  useTurnSettings,
+} from '@/renderer/pages/conversation/Messages/acp/useTurnSettings';
+import BackgroundStepList from '@/renderer/components/layout/Navigation/BackgroundActivity/BackgroundStepList';
 import { autoRequestOf } from '@/renderer/components/agentThread/autoAgent';
 import MessageSubagentGroup from '@/renderer/pages/conversation/Messages/acp/MessageSubagentGroup';
 import {
@@ -366,6 +373,7 @@ describe('useTurnSettings', () => {
     ({ id: `u${created_at}`, type: 'text', position: 'right', created_at, content: { content: 'hi' } }) as TMessage;
 
   beforeEach(() => {
+    resetTurnStore();
     request.mockReset();
     request.mockImplementation(async (action: string) => (action === 'turnSettings' ? [] : null));
     (window as unknown as { workbarnAPI: unknown }).workbarnAPI = { request };
@@ -420,6 +428,72 @@ describe('useTurnSettings', () => {
     liveOptions.value = undefined;
     expect(result.current.settingFor(60_000)).toBeUndefined();
   });
+
+  it('records a turn once when both the message list and the send box watch the conversation', async () => {
+    const list = [user(Date.now() - 60_000)];
+    const { rerender } = renderHook(
+      ({ processing }: { processing: boolean }) => {
+        useTurnRecorder('part-3', processing);
+        return useTurnSettings('part-3', processing, list);
+      },
+      { initialProps: { processing: false } }
+    );
+    await waitFor(() => expect(conversationGet).toHaveBeenCalled());
+    await act(async () => {});
+    rerender({ processing: true });
+    await waitFor(() => expect(request).toHaveBeenCalledWith('turnSettingsNote', expect.anything()));
+    await act(async () => {});
+    expect(request.mock.calls.filter(([action]) => action === 'turnSettingsNote')).toHaveLength(1);
+  });
+
+  it('gives the newest turn to what runs now, and the sub-agent line above the send box shows it', async () => {
+    request.mockImplementation(async (action: string) =>
+      action === 'turnSettings'
+        ? [{ at: 5000, model: 'gpt-6.1-sol', modelLabel: 'GPT-6.1-Sol', effort: 'xhigh', source: 'agent' }]
+        : null
+    );
+    const { result } = renderHook(() => useLatestTurnSetting('part-4'));
+    await waitFor(() => expect(result.current?.modelLabel).toBe('GPT-6.1-Sol'));
+
+    const steps = [
+      {
+        key: 'S1',
+        kind: 'subagent' as const,
+        title: 'Check the margin',
+        agentType: 'general-purpose',
+        startedAt: Date.now() - 1000,
+        detached: false,
+      },
+      {
+        key: 'S2',
+        kind: 'subagent' as const,
+        title: 'Search',
+        agentType: 'Explore',
+        model: 'haiku',
+        startedAt: Date.now() - 1000,
+        detached: false,
+      },
+      { key: 'C1', kind: 'command' as const, title: 'Build', startedAt: Date.now(), detached: true },
+    ];
+    render(<BackgroundStepList steps={steps} conversationId='part-4' />);
+    await waitFor(() =>
+      expect(screen.getAllByTestId('turn-setting-tag').map((tag) => tag.textContent)).toEqual([
+        'GPT-6.1-Sol · xhigh · conversation.turnSetting.inherited',
+        'haiku · xhigh · conversation.turnSetting.inherited',
+      ])
+    );
+  });
+
+  it('shows no setting on background lines when the conversation is not given', () => {
+    render(
+      <BackgroundStepList
+        steps={[
+          { key: 'S1', kind: 'subagent', title: 'Check', agentType: 'general-purpose', startedAt: 1, detached: false },
+        ]}
+      />
+    );
+    expect(screen.queryByTestId('turn-setting-tag')).not.toBeInTheDocument();
+  });
 });
 
 describe('Auto routing request', () => {
@@ -440,5 +514,20 @@ describe('useTurnSettings outside a conversation', () => {
   it('shows nothing and does not fail when the list has no conversation', () => {
     const { result } = renderHook(() => useTurnSettings(undefined, true, []));
     expect(result.current.settingFor(1000)).toBeUndefined();
+  });
+});
+
+describe('combineSettings', () => {
+  it('fills what the agent leaves out from the stored settings and says so', () => {
+    const live = turn({ effort: undefined, effortLabel: undefined, model: 'gpt-6.1-sol', modelLabel: 'GPT-6.1-Sol' });
+    const stored = settingFromExtra({ current_model_id: 'gpt-6.1-sol', thought_level: 'high' }, 1000);
+    expect(combineSettings(live, stored)).toMatchObject({
+      modelLabel: 'GPT-6.1-Sol',
+      effort: 'high',
+      source: 'stored',
+    });
+    expect(combineSettings(turn({}), stored)).toMatchObject({ effort: 'high', source: 'agent' });
+    expect(combineSettings(null, stored)).toBe(stored);
+    expect(combineSettings(turn({}), null)?.source).toBe('agent');
   });
 });

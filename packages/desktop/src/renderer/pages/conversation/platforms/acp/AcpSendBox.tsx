@@ -61,6 +61,7 @@ import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conve
 import { useAcpInitialMessage } from './useAcpInitialMessage';
 import BackgroundStepList from '@/renderer/components/layout/Navigation/BackgroundActivity/BackgroundStepList';
 import { useBackgroundSteps } from './useBackgroundSteps';
+import { useTurnRecorder } from '@/renderer/pages/conversation/Messages/acp/useTurnSettings';
 import TaskStatusChip, { stopTaskFollowUp } from './TaskStatusChip';
 import type { UseAcpMessageReturn } from './useAcpMessage';
 
@@ -314,6 +315,9 @@ const AcpSendBox: React.FC<{
   const isAnsweringRef = useLatestRef(commandQueueRuntimeGate.isProcessing && !isCancelling);
   // Sub-agents and background commands outlive the reply that started them; while any runs, the conversation is not
   // finished: the send box keeps showing it as running (stop button, count) but still accepts new messages.
+  // Every view of the conversation has a send box (the multi-part timeline has no message list of its own): the
+  // model and effort each turn starts with are recorded here too.
+  useTurnRecorder(conversation_id, runtimeView.isProcessing);
   const background = useBackgroundSteps(
     conversation_id,
     !runtimeView.view.hydrated || runtimeView.view.hasBackendRuntime,
@@ -949,7 +953,7 @@ Please check your local CLI tool authentication status`,
       {/* The call that started it may be far up and folded away, so what still runs is always listed here. */}
       {!teamRuntime && background.steps.length > 0 && (
         <div className='mb-8px max-h-200px overflow-y-auto shrink-0' data-testid='background-steps'>
-          <BackgroundStepList steps={background.steps} />
+          <BackgroundStepList steps={background.steps} conversationId={conversation_id} />
         </div>
       )}
       <CommandQueuePanel

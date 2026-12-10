@@ -53,7 +53,18 @@ function describeStep(message: ToolMessage, list: TMessage[], parentIds: Set<str
     const latest = last
       ? [last.name, last.description !== last.name ? last.description : ''].filter(Boolean).join(' ')
       : undefined;
-    return { key, kind: 'subagent', title: info.name, text: info.prompt, latest, startedAt, detached };
+    return {
+      key,
+      kind: 'subagent',
+      title: info.name,
+      text: info.prompt,
+      latest,
+      agentType: info.agentType,
+      model: info.model,
+      effort: info.effort,
+      startedAt,
+      detached,
+    };
   }
   const tools = normalizeToolMessages([message]);
   const tool = tools.find((item) => item.status === 'running') ?? tools[0];

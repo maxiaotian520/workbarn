@@ -2,6 +2,7 @@ import type { IMessageThinking } from '@/common/chat/chatLib';
 import type { TurnSetting } from '@/common/platformTypes';
 import type { AcpConfigOptionDto } from '@/common/types/platform/acpTypes';
 import { findConfigOption } from '@/renderer/hooks/agent/useAcpConfigOptions';
+import { inheritsParentModel } from './subagentRuns';
 
 /**
  * Which model and effort a turn ran with, for the activity and sub-agent rows.
@@ -103,6 +104,19 @@ export function settingFromExtra(extra: Record<string, unknown> | undefined, at:
   return { at, backend: text(extra?.backend), model, effort, source: 'stored' };
 }
 
+/**
+ * The settings a turn starts with: what the agent reports, with what it leaves out (Codex reports no effort until one
+ * is picked in the session) taken from the conversation's stored settings, then marked as `stored`.
+ */
+export function combineSettings(live: TurnSetting | null, stored: TurnSetting | null): TurnSetting | null {
+  if (!live) return stored;
+  if (!stored) return live;
+  const model = live.model ? {} : { model: stored.model };
+  const effort = live.effort ? {} : { effort: stored.effort };
+  const filled = Boolean(('model' in model && model.model) || ('effort' in effort && effort.effort));
+  return filled ? { ...live, ...model, ...effort, source: 'stored' } : live;
+}
+
 /** The settings of the turn a row created at `createdAt` belongs to. `turns` is sorted oldest first. */
 export function settingAt(turns: TurnSetting[], createdAt: number): TurnSetting | undefined {
   let found: TurnSetting | undefined;
@@ -116,6 +130,31 @@ export function settingAt(turns: TurnSetting[], createdAt: number): TurnSetting 
 /** "Opus 5.5 · high" (or what of it is known). */
 export function formatSetting(setting: Pick<TurnSetting, 'model' | 'modelLabel' | 'effort' | 'effortLabel'>): string {
   return [setting.modelLabel || setting.model, setting.effortLabel || setting.effort].filter(Boolean).join(' · ');
+}
+
+/** What a sub-agent's launch named, as far as its settings go. */
+export type SubagentSettingSource = { model?: string; effort?: string; agentType?: string };
+/** The translated words the sub-agent setting line uses. */
+export type SubagentSettingWords = { typeDefault: string; inherited: string; inheritedNote: string };
+
+/**
+ * The model and effort a sub-agent runs with: what its launch named, the rest from its parent's turn (a type with
+ * settings of its own, such as Explore, is marked as using its type's default model).
+ */
+export function subagentSettingText(
+  info: SubagentSettingSource,
+  parent: TurnSetting | undefined,
+  words: SubagentSettingWords
+): { text: string; note?: string } {
+  const parentModel = parent?.modelLabel || parent?.model;
+  const parentEffort = parent?.effortLabel || parent?.effort;
+  const inheritsModel = !info.model && inheritsParentModel(info.agentType);
+  const model = info.model || (inheritsModel ? parentModel : words.typeDefault);
+  const effort = info.effort || parentEffort;
+  const inherited = (inheritsModel && Boolean(parentModel)) || (!info.effort && Boolean(effort));
+  const text = [model, effort].filter(Boolean).join(' · ');
+  if (!text) return { text: '' };
+  return inherited ? { text: `${text} · ${words.inherited}`, note: words.inheritedNote } : { text };
 }
 
 /** What Auto chose, when the turn did not start with it (a model or effort Auto named that the turn does not have). */

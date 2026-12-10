@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { Button, Spin, Tag, Typography } from '@arco-design/web-react';
 import { Down, Right } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
+import type { TurnSetting } from '@/common/platformTypes';
 import type { TeamAssistant } from '@/common/types/team/teamTypes';
 import { ConversationProvider, useConversationContextSafe } from '@/renderer/hooks/context/ConversationContext';
 import { MessageItem } from '@renderer/pages/conversation/Messages/MessageList';
 import { parseTeamContextResetNotice } from '@renderer/pages/conversation/Messages/components/MessageText';
+import { TurnSettingTag } from '@renderer/pages/conversation/Messages/components/MessageToolGroupSummary';
 import AskBlockCard from '@renderer/pages/conversation/Messages/question/AskBlockCard';
 import { askCardOfMessage } from '@renderer/pages/conversation/Messages/question/askCard';
 import { getChatSurfaceWidthClass } from '@/renderer/pages/conversation/utils/chatSurfaceWidth';
@@ -27,6 +29,8 @@ type Props = {
   canLoadEarlier?: boolean;
   loadingEarlier?: boolean;
   onLoadEarlier?: () => Promise<void>;
+  /** The model and effort the turn a reply belongs to ran with, shown next to the agent's name. */
+  settingOf?: (conversationId: string, createdAt: number) => TurnSetting | undefined;
 };
 
 const PHASE_COLOR: Record<GroupPhase, string> = { draft: 'gray', review: 'arcoblue', final: 'green' };
@@ -52,6 +56,7 @@ export default function GroupTimeline({
   canLoadEarlier,
   loadingEarlier,
   onLoadEarlier,
+  settingOf,
 }: Props): React.ReactElement {
   const { t } = useTranslation();
   const scroller = useRef<HTMLDivElement>(null);
@@ -299,6 +304,9 @@ export default function GroupTimeline({
                   <Tag size='small' color={PHASE_COLOR[item.phase]} data-testid={'group-phase-' + item.phase}>
                     {t(`update.workbarn.groupPhase_${item.phase}`)}
                   </Tag>
+                )}
+                {settingOf && (
+                  <TurnSettingTag setting={settingOf(item.from.conversationId, item.message.created_at ?? 0)} />
                 )}
               </div>
             )}

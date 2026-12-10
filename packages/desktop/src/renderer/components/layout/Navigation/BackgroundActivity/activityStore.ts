@@ -18,6 +18,10 @@ export type BackgroundStep = {
   text?: string;
   /** What a sub-agent is doing right now (its latest step). */
   latest?: string;
+  /** A sub-agent's type and the model and effort its launch named (the rest comes from its parent's turn). */
+  agentType?: string;
+  model?: string;
+  effort?: string;
   /** What the tool answered when it started, e.g. where a background command writes its output. */
   notice?: string;
   startedAt: number;

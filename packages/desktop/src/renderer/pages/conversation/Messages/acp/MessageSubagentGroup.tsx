@@ -8,12 +8,12 @@ import { ToolItemDetail, TurnSettingTag, formatSeconds } from '../components/Mes
 import '../components/MessageToolGroupSummary.css';
 import {
   describeSubagent,
-  inheritsParentModel,
   subagentStatus,
   type SubagentInfo,
   type SubagentRun,
   type SubagentStatus,
 } from './subagentRuns';
+import { subagentSettingText, type SubagentSettingSource } from './turnSettings';
 
 const StatusIcon: React.FC<{ status: SubagentStatus }> = ({ status }) => {
   if (status === 'running') return <Spin size={12} />;
@@ -22,26 +22,22 @@ const StatusIcon: React.FC<{ status: SubagentStatus }> = ({ status }) => {
   return <CheckOne theme='outline' size='14' style={{ color: 'rgb(var(--success-6))' }} />;
 };
 
-/**
- * The model and effort a sub-agent runs with: what its launch named, the rest from its parent's turn (a type with
- * settings of its own, such as Explore, is marked as using its type's default model).
- */
-function useSubagentSetting(info: SubagentInfo, parent: TurnSetting | undefined): { text: string; note?: string } {
+/** The model and effort a sub-agent runs with (see `subagentSettingText`). */
+export function useSubagentSetting(
+  info: SubagentSettingSource,
+  parent: TurnSetting | undefined
+): { text: string; note?: string } {
   const { t } = useTranslation();
-  return useMemo(() => {
-    const parentModel = parent?.modelLabel || parent?.model;
-    const parentEffort = parent?.effortLabel || parent?.effort;
-    const model =
-      info.model || (inheritsParentModel(info.agentType) ? parentModel : t('conversation.turnSetting.typeDefault'));
-    const effort = info.effort || parentEffort;
-    const inherited = (!info.model && inheritsParentModel(info.agentType) && parentModel) || (!info.effort && effort);
-    const text = [model, effort].filter(Boolean).join(' · ');
-    if (!text) return { text: '' };
-    return {
-      text: inherited ? `${text} · ${t('conversation.turnSetting.inherited')}` : text,
-      note: inherited ? t('conversation.turnSetting.inheritedNote') : undefined,
-    };
-  }, [info.agentType, info.effort, info.model, parent, t]);
+  const { agentType, effort, model } = info;
+  return useMemo(
+    () =>
+      subagentSettingText({ agentType, effort, model }, parent, {
+        typeDefault: t('conversation.turnSetting.typeDefault'),
+        inherited: t('conversation.turnSetting.inherited'),
+        inheritedNote: t('conversation.turnSetting.inheritedNote'),
+      }),
+    [agentType, effort, model, parent, t]
+  );
 }
 
 /**

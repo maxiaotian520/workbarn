@@ -1,11 +1,48 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ipcBridge } from '@/common';
 import type { TMessage } from '@/common/chat/chatLib';
 import type { TurnSetting } from '@/common/platformTypes';
 import { getLatestConfigOptions } from '@/renderer/hooks/agent/useAcpConfigOptions';
-import { TURN_SLACK_MS, settingAt, settingFromExtra, settingFromOptions, takeAutoPick } from './turnSettings';
+import {
+  TURN_SLACK_MS,
+  combineSettings,
+  settingAt,
+  settingFromExtra,
+  settingFromOptions,
+  takeAutoPick,
+} from './turnSettings';
+
+/**
+ * The model and effort each turn of a conversation started with, shared by every view of it. Whatever shows the
+ * conversation records a turn when it starts (`useTurnRecorder`: the message list and the send box, so the multi-part
+ * view is covered too); the message list, the multi-part timeline and the background step list read them
+ * (`useTurnLookup`, `useLatestTurnSetting`). Kept in Workbarn's own store (`data\platform\turns`).
+ */
 
 type ConversationInfo = { rootId: string; backend?: string; extra: Record<string, unknown> };
+type Entry = { turns: TurnSetting[]; info?: ConversationInfo; loading: Promise<void> };
+
+const NO_TURNS: TurnSetting[] = [];
+const NO_STARTS: number[] = [];
+/** A conversation opened while it answers is recorded then only when its last record is older than this. */
+export const MID_TURN_GAP_MS = 30 * 60 * 1000;
+/** Two recorders of one conversation (list and send box) see the same start: the second one within this is skipped. */
+const SAME_START_MS = 5000;
+
+const entries = new Map<string, Entry>();
+const versions = new Map<string, number>();
+const listeners = new Set<() => void>();
+
+const notify = (conversationId: string): void => {
+  versions.set(conversationId, (versions.get(conversationId) ?? 0) + 1);
+  listeners.forEach((listener) => listener());
+};
+const subscribe = (listener: () => void): (() => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
 
 const readTurns = async (conversationId: string): Promise<TurnSetting[]> => {
   const rows = await window.workbarnAPI?.request('turnSettings', { conversationId }).catch((): undefined => undefined);
@@ -24,98 +61,89 @@ const readInfo = async (conversationId: string): Promise<ConversationInfo> => {
   }
 };
 
-/** When each user message was created (the start of each turn), oldest first. */
-const userMessageTimes = (list: TMessage[]): number[] =>
-  list
-    .filter((message) => message.position === 'right' && message.type === 'text')
-    .map((message) => message.created_at ?? 0)
-    .filter((at) => at > 0)
-    .toSorted((a, b) => a - b);
+const sorted = (rows: TurnSetting[]): TurnSetting[] => rows.toSorted((a, b) => a.at - b.at);
 
-const NO_TURNS: TurnSetting[] = [];
+/** Starts loading a conversation's recorded turns and details once; later calls return the same entry. */
+function ensureLoaded(conversationId: string): Entry {
+  const known = entries.get(conversationId);
+  if (known) return known;
+  const entry: Entry = { turns: NO_TURNS, loading: Promise.resolve() };
+  entries.set(conversationId, entry);
+  entry.loading = Promise.all([readTurns(conversationId), readInfo(conversationId)]).then(([rows, info]) => {
+    entry.info = info;
+    // Nothing to show changes when the conversation has no recorded turns: no re-render (lists are costly).
+    if (!rows.length) return;
+    const atKnown = new Set(entry.turns.map((row) => row.at));
+    entry.turns = sorted([...entry.turns, ...rows.filter((row) => !atKnown.has(row.at))]);
+    notify(conversationId);
+  });
+  return entry;
+}
 
-export type TurnSettingsView = {
-  /** The settings of the turn a row created at `createdAt` belongs to. */
-  settingFor: (createdAt: number) => TurnSetting | undefined;
-};
+const turnsOf = (conversationId: string): TurnSetting[] => entries.get(conversationId)?.turns ?? NO_TURNS;
+
+/** The settings the conversation has now: what its agent reports, the stored ones filling the gaps. */
+export function currentTurnSetting(conversationId: string, at: number): TurnSetting | null {
+  const info = entries.get(conversationId)?.info;
+  return combineSettings(
+    settingFromOptions(getLatestConfigOptions(conversationId), at, info?.backend),
+    settingFromExtra(info?.extra, at)
+  );
+}
+
+function recordTurn(conversationId: string, entry: TurnSetting): void {
+  const known = ensureLoaded(conversationId);
+  known.turns = sorted([...known.turns.filter((row) => row.at !== entry.at), entry]);
+  notify(conversationId);
+  void window.workbarnAPI
+    ?.request('turnSettingsNote', { conversationId, entry: entry as unknown as Record<string, unknown> })
+    .catch((): undefined => undefined);
+}
+
+/** Test helper: forgets everything loaded. */
+export function resetTurnStore(): void {
+  entries.clear();
+  versions.clear();
+}
 
 /**
- * Records the model and effort each turn of a conversation starts with (and what Auto chose for it) when the turn
- * starts while the conversation is on screen, and finds them again for the rows of that turn. Rows of the newest
- * turn without a record (a turn started elsewhere, or before this was recorded) show the current settings.
+ * Records the model and effort (and what Auto chose) when a turn of the conversation starts. A conversation opened
+ * while it answers is recorded at once unless it has a recent record. Safe to mount more than once per conversation.
  */
-export function useTurnSettings(
-  conversationId: string | undefined,
-  isProcessing: boolean,
-  list: TMessage[]
-): TurnSettingsView {
-  // Turns are state (rows re-render when one is added); the conversation info lives in a ref. Nothing re-renders
-  // while loading unless the conversation has recorded turns: the message list is expensive to regroup.
-  const [stored, setStored] = useState<{ id: string; rows: TurnSetting[] }>({ id: '', rows: [] });
-  const turns = useMemo(() => (stored.id === conversationId ? stored.rows : NO_TURNS), [conversationId, stored]);
-  const info = useRef<{ id: string; value: ConversationInfo } | null>(null);
-  const wasProcessing = useRef<boolean | null>(null);
-  const turnStarts = useMemo(() => userMessageTimes(list), [list]);
-  const newestTurnAt = turnStarts.at(-1) ?? 0;
-  const latest = useRef({ isProcessing, turns, newestTurnAt });
-  latest.current = { isProcessing, turns, newestTurnAt };
+export function useTurnRecorder(conversationId: string | undefined, isProcessing: boolean): void {
+  const processing = useRef(isProcessing);
+  processing.current = isProcessing;
+  const was = useRef<boolean | null>(null);
 
-  const infoOf = useCallback((): ConversationInfo | undefined => {
-    const row = info.current;
-    return row && conversationId && row.id === conversationId ? row.value : undefined;
+  const observe = useCallback(() => {
+    if (!conversationId) return;
+    const info = entries.get(conversationId)?.info;
+    if (!info) return;
+    const now = processing.current;
+    const previous = was.current;
+    if (previous === now) return;
+    was.current = now;
+    if (!now) return;
+    const at = Date.now();
+    const lastAt = turnsOf(conversationId).at(-1)?.at ?? 0;
+    if (at - lastAt < (previous === null ? MID_TURN_GAP_MS : SAME_START_MS)) return;
+    const setting = currentTurnSetting(conversationId, at);
+    if (!setting) return;
+    const pick = takeAutoPick(conversationId, info.rootId, info.backend, at);
+    recordTurn(
+      conversationId,
+      pick
+        ? { ...setting, auto: { backend: pick.backend, model: pick.model, effort: pick.effort, reason: pick.reason } }
+        : setting
+    );
   }, [conversationId]);
 
-  const current = useCallback(
-    (at: number): TurnSetting | null =>
-      conversationId
-        ? (settingFromOptions(getLatestConfigOptions(conversationId), at, infoOf()?.backend) ??
-          settingFromExtra(infoOf()?.extra, at))
-        : null,
-    [conversationId, infoOf]
-  );
-
-  /** Handles a change of the running state once the conversation is loaded: records a turn that starts. */
-  const observe = useCallback(() => {
-    const conversation = infoOf();
-    if (!conversationId || !conversation) return;
-    const { isProcessing: processing, turns: rows, newestTurnAt: newest } = latest.current;
-    const previous = wasProcessing.current;
-    wasProcessing.current = processing;
-    if (!processing) return;
-    // A turn starts now, or was already running when the conversation was opened and has no record yet.
-    const startedNow = previous === false;
-    const unrecorded = previous === null && !rows.some((turn) => turn.at >= newest - TURN_SLACK_MS);
-    if (!startedNow && !unrecorded) return;
-    const at = startedNow ? Date.now() : newest || Date.now();
-    const setting = current(at);
-    if (!setting) return;
-    const pick = takeAutoPick(conversationId, conversation.rootId, conversation.backend, Date.now());
-    const entry: TurnSetting = pick
-      ? { ...setting, auto: { backend: pick.backend, model: pick.model, effort: pick.effort, reason: pick.reason } }
-      : setting;
-    setStored((state) => ({
-      id: conversationId,
-      rows: [...(state.id === conversationId ? state.rows : []).filter((row) => row.at !== entry.at), entry].toSorted(
-        (a, b) => a.at - b.at
-      ),
-    }));
-    void window.workbarnAPI
-      ?.request('turnSettingsNote', { conversationId, entry: entry as unknown as Record<string, unknown> })
-      .catch((): undefined => undefined);
-  }, [conversationId, current, infoOf]);
-
   useEffect(() => {
-    wasProcessing.current = null;
+    was.current = null;
     if (!conversationId) return undefined;
     let live = true;
-    void Promise.all([readTurns(conversationId), readInfo(conversationId)]).then(([rows, value]) => {
-      if (!live) return;
-      info.current = { id: conversationId, value };
-      if (rows.length) {
-        latest.current = { ...latest.current, turns: rows };
-        setStored({ id: conversationId, rows });
-      }
-      observe();
+    void ensureLoaded(conversationId).loading.then(() => {
+      if (live) observe();
     });
     return () => {
       live = false;
@@ -125,17 +153,98 @@ export function useTurnSettings(
   useEffect(() => {
     observe();
   }, [isProcessing, observe]);
+}
 
-  const settingFor = useCallback(
-    (createdAt: number): TurnSetting | undefined => {
-      const turnStart = turnStarts.findLast((at) => at <= createdAt + TURN_SLACK_MS) ?? 0;
-      const recorded = settingAt(turns, createdAt);
-      // A record made before this row's turn started belongs to an earlier turn.
-      if (recorded && recorded.at >= turnStart - TURN_SLACK_MS) return recorded;
-      return turnStart >= newestTurnAt ? (current(createdAt) ?? undefined) : undefined;
-    },
-    [current, newestTurnAt, turnStarts, turns]
+/** When each user message was created (the start of each turn), oldest first. */
+const userMessageTimes = (list: TMessage[]): number[] =>
+  list
+    .filter((message) => message.position === 'right' && message.type === 'text')
+    .map((message) => message.created_at ?? 0)
+    .filter((at) => at > 0)
+    .toSorted((a, b) => a - b);
+
+/** The settings of the turn a row created at `createdAt` belongs to, given the conversation's turn starts. */
+export function settingForRow(
+  conversationId: string,
+  turnStarts: number[],
+  createdAt: number
+): TurnSetting | undefined {
+  const newest = turnStarts.at(-1) ?? 0;
+  const turnStart = turnStarts.findLast((at) => at <= createdAt + TURN_SLACK_MS) ?? 0;
+  const recorded = settingAt(turnsOf(conversationId), createdAt);
+  // A record made before this row's turn started belongs to an earlier turn.
+  if (recorded && recorded.at >= turnStart - TURN_SLACK_MS) return recorded;
+  return turnStart >= newest ? (currentTurnSetting(conversationId, createdAt) ?? undefined) : undefined;
+}
+
+export type TurnLookup = (conversationId: string, createdAt: number) => TurnSetting | undefined;
+
+/**
+ * Finds the settings of the turn a row belongs to, for the conversations whose messages are given (conversation id →
+ * its loaded messages). Re-renders when one of them gets a turn recorded.
+ */
+export function useTurnLookup(lists: Record<string, TMessage[]>): TurnLookup {
+  const ids = useMemo(() => Object.keys(lists).toSorted(), [lists]);
+  useEffect(() => {
+    // Loads each conversation once; later calls only look it up.
+    for (const id of ids) ensureLoaded(id);
+  }, [ids]);
+  const snapshot = useCallback(() => ids.map((id) => versions.get(id) ?? 0).join(','), [ids]);
+  const version = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const starts = useMemo(
+    () => Object.fromEntries(Object.entries(lists).map(([id, list]) => [id, userMessageTimes(list)])),
+    [lists]
   );
+  return useCallback(
+    (conversationId: string, createdAt: number) => {
+      void version;
+      return settingForRow(conversationId, starts[conversationId] ?? NO_STARTS, createdAt);
+    },
+    [starts, version]
+  );
+}
 
+export type TurnSettingsView = {
+  /** The settings of the turn a row created at `createdAt` belongs to. */
+  settingFor: (createdAt: number) => TurnSetting | undefined;
+};
+
+/** Records the turns of one conversation and finds the settings of the turn each of its rows belongs to. */
+export function useTurnSettings(
+  conversationId: string | undefined,
+  isProcessing: boolean,
+  list: TMessage[]
+): TurnSettingsView {
+  useTurnRecorder(conversationId, isProcessing);
+  const lists = useMemo(() => (conversationId ? { [conversationId]: list } : {}), [conversationId, list]);
+  const lookup = useTurnLookup(lists);
+  const settingFor = useCallback(
+    (createdAt: number) => (conversationId ? lookup(conversationId, createdAt) : undefined),
+    [conversationId, lookup]
+  );
   return useMemo(() => ({ settingFor }), [settingFor]);
+}
+
+/** The settings of a conversation's newest turn (for what runs now, e.g. its background sub-agents). */
+export function useLatestTurnSetting(conversationId: string | undefined): TurnSetting | undefined {
+  // Re-reads once the conversation's details are loaded (the store notifies only when it has recorded turns).
+  const [loaded, setLoaded] = useState('');
+  useEffect(() => {
+    if (!conversationId) return undefined;
+    let live = true;
+    void ensureLoaded(conversationId).loading.then(() => {
+      if (live) setLoaded(conversationId);
+    });
+    return () => {
+      live = false;
+    };
+  }, [conversationId]);
+  const snapshot = useCallback(() => (conversationId ? (versions.get(conversationId) ?? 0) : -1), [conversationId]);
+  const version = useSyncExternalStore(subscribe, snapshot, snapshot);
+  return useMemo(() => {
+    void version;
+    void loaded;
+    if (!conversationId) return undefined;
+    return turnsOf(conversationId).at(-1) ?? currentTurnSetting(conversationId, Date.now()) ?? undefined;
+  }, [conversationId, loaded, version]);
 }

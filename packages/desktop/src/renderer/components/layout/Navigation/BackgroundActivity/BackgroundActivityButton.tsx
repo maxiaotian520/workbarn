@@ -99,7 +99,7 @@ function ActivityPanel({
               <ActivityRowView row={row} now={now} onOpen={onOpen} />
               {row.backgroundSteps.length > 0 && (
                 <div className={styles.rowSteps}>
-                  <BackgroundStepList steps={row.backgroundSteps} />
+                  <BackgroundStepList steps={row.backgroundSteps} conversationId={row.conversationId} />
                 </div>
               )}
             </div>

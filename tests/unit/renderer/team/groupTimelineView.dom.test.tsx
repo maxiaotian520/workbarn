@@ -49,6 +49,32 @@ afterEach(() => {
 });
 
 describe('the group chat timeline', () => {
+  it('shows the model and effort each reply ran with next to the agent, when told how to find them', () => {
+    const items: GroupItem[] = [
+      { kind: 'user', id: 'a', at: 1, to: claude, message: msg('a', 'Fix it', 'right') },
+      { kind: 'reply', id: 'b', at: 2, from: claude, message: msg('b', 'Done', 'left') },
+      { kind: 'reply', id: 'd', at: 4, from: codex, message: msg('d', 'Checked', 'left') },
+    ];
+    const settingOf = vi.fn((conversationId: string) =>
+      conversationId === 'c1'
+        ? { at: 1, model: 'default', modelLabel: 'Opus 5.5', effort: 'high', source: 'agent' as const }
+        : undefined
+    );
+    render(
+      <MemoryRouter>
+        <GroupTimeline
+          items={items}
+          assistants={assistants}
+          workingSlotIds={[]}
+          colorOf={() => ''}
+          settingOf={settingOf}
+        />
+      </MemoryRouter>
+    );
+    expect(screen.getAllByTestId('turn-setting-tag').map((tag) => tag.textContent)).toEqual(['Opus 5.5 · high']);
+    expect(settingOf).toHaveBeenCalledWith('c2', 1);
+  });
+
   it('shows who each message went to or came from, with the round phase', () => {
     const items: GroupItem[] = [
       { kind: 'user', id: 'a', at: 1, to: claude, message: msg('a', 'Fix the race', 'right') },

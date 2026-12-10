@@ -12,6 +12,7 @@ import {
 } from '@renderer/pages/team/groupChat/timelineItems';
 import type { Part } from './agentThread';
 import { autoNoteOf } from './autoAgent';
+import { useTurnLookup } from '@renderer/pages/conversation/Messages/acp/useTurnSettings';
 
 /** Every part of a conversation as one timeline, each reply labelled with the agent that wrote it. */
 export default function ThreadTimeline({ parts }: { parts: Part[] }): React.ReactElement {
@@ -51,6 +52,8 @@ export default function ThreadTimeline({ parts }: { parts: Part[] }): React.Reac
       })
     );
   }, [feeds, editsVersion]);
+  // The model and effort each part's turns ran with, shown next to the agent's name on its replies.
+  const settingOf = useTurnLookup(visible);
   const items = useMemo(
     () =>
       buildGroupTimeline(
@@ -113,6 +116,7 @@ export default function ThreadTimeline({ parts }: { parts: Part[] }): React.Reac
         canLoadEarlier={list.some((pager) => pager.hasMoreBefore)}
         loadingEarlier={list.some((pager) => pager.isLoadingBefore)}
         onLoadEarlier={loadEarlier}
+        settingOf={settingOf}
       />
     </>
   );

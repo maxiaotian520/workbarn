@@ -146,8 +146,8 @@ export const ToolItemDetail: React.FC<{ item: NormalizedToolCall }> = ({ item })
 };
 
 /**
- * The model and effort a row ran with, as a small tag after its text. `fallback` stands in when the run named none
- * (a sub-agent started without a model: it runs on its parent's). Warns when Auto chose something else.
+ * The model and effort a row ran with, as a small tag after its text: the recorded turn settings, or a ready-made
+ * `text` (a sub-agent's own). Warns when Auto chose something else than the turn ran with.
  */
 export const TurnSettingTag: React.FC<{
   setting?: TurnSetting;
