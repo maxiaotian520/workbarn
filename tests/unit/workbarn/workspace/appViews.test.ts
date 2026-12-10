@@ -23,6 +23,7 @@ const { FakeView, created } = vi.hoisted(() => {
       session: {
         setPermissionRequestHandler: vi.fn(),
         setPermissionCheckHandler: vi.fn(),
+        protocol: { isProtocolHandled: vi.fn(() => false), handle: vi.fn() },
         on: vi.fn(),
         removeListener: vi.fn(),
       },
@@ -62,9 +63,14 @@ const fakeWindow = {
     send: vi.fn(),
   },
 };
+const microphone: Record<string, boolean> = {};
 const apps = {
   directory: 'D:/tmp/apps',
-  get: (id: string) => ({ id, url: `http://127.0.0.1:${id === 'a' ? 5001 : 5002}/`, microphone: false }),
+  get: (id: string) => ({
+    id,
+    url: `http://127.0.0.1:${id === 'a' ? 5001 : 5002}/`,
+    microphone: microphone[id] === true,
+  }),
 };
 const rect = { x: 10, y: 20, width: 300, height: 200 };
 const views = () => new AppViews(apps as never);
@@ -127,5 +133,42 @@ describe('app views follow their tabs', () => {
     target.hide();
     expect(attached).toEqual([]);
     expect(created[0].webContents.close).toHaveBeenCalled();
+  });
+});
+
+describe('voice input for apps', () => {
+  const speech = {
+    transcribe: vi.fn(async () => ({ text: '你好', model: 'qwen3-asr-0.6b' })),
+    hold: vi.fn(),
+    keep: vi.fn(),
+    release: vi.fn(),
+  };
+  const ask = (handler: (request: Request) => Promise<Response>, origin: string) =>
+    handler(
+      new Request('workbarn-speech://app/transcribe', {
+        method: 'POST',
+        headers: { origin },
+        body: new Uint8Array([1]),
+      })
+    );
+
+  it('answers only the app’s own page, and only while the app may use the microphone', async () => {
+    const target = new AppViews(apps as never, speech as never);
+    await show(target, 'a');
+    const { handle } = created[0].webContents.session.protocol;
+    expect(handle).toHaveBeenCalledWith('workbarn-speech', expect.any(Function));
+    const handler = handle.mock.calls[0][1] as (request: Request) => Promise<Response>;
+
+    microphone.a = false;
+    expect((await ask(handler, 'http://127.0.0.1:5001')).status).toBe(403);
+    microphone.a = true;
+    expect((await ask(handler, 'http://127.0.0.1:5002')).status).toBe(403);
+    expect(await (await ask(handler, 'http://127.0.0.1:5001')).json()).toEqual({ text: '你好' });
+    delete microphone.a;
+  });
+
+  it('adds nothing to an app session without a speech engine', async () => {
+    await show(views(), 'b');
+    expect(created[0].webContents.session.protocol.handle).not.toHaveBeenCalled();
   });
 });

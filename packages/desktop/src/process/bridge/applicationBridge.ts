@@ -144,7 +144,12 @@ export function initApplicationBridge(): void {
     };
   };
   service.knowledge.browserCallerLinked = (key, conversationId) => browserService()?.linkCaller(key, conversationId);
-  const appViews = new AppViews(service.apps);
+  const appViews = new AppViews(service.apps, {
+    transcribe: (payload) => service.speech.transcribe(payload),
+    hold: () => service.speech.mic.hold(),
+    keep: (lease) => service.speech.mic.keep(lease),
+    release: (lease) => service.speech.mic.release(lease),
+  });
   // 桌面小助手 (desk assistant): what it lists comes from the task follow-up and the Messages module.
   const projectNames = new Map<string, string>();
   initDeskAssistant({

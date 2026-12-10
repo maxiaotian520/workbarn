@@ -22,7 +22,7 @@ import { captureBackendStartupFailure, initSentry, scheduleStartupLogReport, set
 initSentry();
 
 import './process/utils/configureConsoleLog';
-import { app, BrowserWindow, ipcMain, nativeImage, powerMonitor, session } from 'electron';
+import { app, BrowserWindow, ipcMain, nativeImage, powerMonitor, protocol, session } from 'electron';
 import fixPath from 'fix-path';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -38,6 +38,7 @@ import { startTaskLoop, stopTaskLoop } from './process/startup/taskLoop';
 import { startMcpHub, stopMcpHub } from './process/services/workbarn/workspace/mcpHub';
 import { setInstallerCloseTarget } from './process/services/workbarn/workspace/browser/host/frameWindows';
 import { applyCliHomes, conversationSessions } from './process/services/workbarn/workspace/cliHomes';
+import { APP_SPEECH_SCHEME } from './process/services/speech/appSpeech';
 import { notifyTask } from './process/startup/taskLoop/notify';
 import { destroyDeskAssistant, setDeskAssistantMainWindow, startDeskAssistant } from './process/deskAssistant';
 import { shouldRegisterBackendStartup } from './process/startup/singleInstanceGating';
@@ -1237,6 +1238,12 @@ app.on('open-url', (event, url) => {
 
 // 监听 GPU 子进程崩溃，连续多次后下次启动自动关闭硬件加速（参见 ELECTRON-9A / ELECTRON-9D）。
 installGpuCrashHandler();
+
+// Voice input for installed apps (`workbarn-speech://`): a scheme pages may fetch with a body. Electron only
+// accepts this before the app is ready; each app's own session decides whether it answers.
+protocol.registerSchemesAsPrivileged([
+  { scheme: APP_SPEECH_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+]);
 
 // Register the backend startup flow only when this process owns the single
 // instance lock. A lock-losing instance must NOT spawn a competing workbarncore

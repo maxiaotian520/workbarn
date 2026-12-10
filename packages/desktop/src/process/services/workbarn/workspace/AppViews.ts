@@ -4,15 +4,22 @@ import { WebContentsView } from 'electron';
 import type { AppsService } from './AppsService';
 import { appBounds, appNavigation, localAppUrl } from './policy';
 import { safePath } from '../memory/io';
+import { APP_SPEECH_SCHEME, appSpeechHandler, type AppSpeechEngine } from '../../speech/appSpeech';
 
 type MountedApp = { view: WebContentsView; id: string; window: BrowserWindow };
 
-/** Native child views respect each app's own CSP, with no Node access or Workbarn IPC/preload. */
+/**
+ * Native child views respect each app's own CSP, with no Node access or Workbarn IPC/preload. The one exception is
+ * voice input: an app allowed to use the microphone can have a recording transcribed (see `speech/appSpeech.ts`).
+ */
 export class AppViews {
   private active?: MountedApp;
   /** Apps whose tab is in the background: off the window but still running, so their state survives. */
   private readonly parked = new Map<string, MountedApp>();
-  constructor(readonly apps: AppsService) {}
+  constructor(
+    readonly apps: AppsService,
+    private readonly speech?: AppSpeechEngine
+  ) {}
   /**
    * Take the visible app off the window. `keepAlive` parks it for its background tab; otherwise it is
    * closed. With an `id`, only that app is affected (a late hide never removes a newer app).
@@ -129,6 +136,19 @@ export class AppViews {
           details.mediaTypes.every((type) => type === 'audio')
       )
     );
+    // Voice input: only for an app the user allowed to use the microphone, checked again on every request.
+    if (this.speech && !session.protocol.isProtocolHandled(APP_SPEECH_SCHEME))
+      session.protocol.handle(
+        APP_SPEECH_SCHEME,
+        appSpeechHandler(this.speech, (origin) => {
+          try {
+            const current = this.apps.get(id);
+            return current.microphone === true && appNavigation(current.url, origin);
+          } catch {
+            return false;
+          }
+        })
+      );
     session.setPermissionCheckHandler(
       (contents, permission, origin, details) =>
         permission === 'media' &&
