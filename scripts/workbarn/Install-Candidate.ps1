@@ -286,6 +286,12 @@ try {
   & (Join-Path $PSScriptRoot 'Start-Platform.ps1')
   if (-not (Wait-Release $expectedExe)) { throw 'The new release did not start within 90 seconds.' }
   Write-Host ('[4/4] Installed ' + $RunId + '. Workbarn is running from ' + $expectedExe) -ForegroundColor Green
+  # Every installed release publishes its source (code only) to the git remote; a failed push never undoes the install.
+  Write-Host '      Publishing the source to GitHub ...'
+  try {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Publish-Source.ps1') -Workspace $run.workspace -RunId $RunId
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'Source not published; see data\platform\publish.log. The next install tries again.' }
+  } catch { Write-Warning ('Source not published: ' + $_.Exception.Message) }
   # Only once the owner has set the rule: data\platform\release-retention.json = {"keep": N}.
   $retention = Join-Path $platformRoot 'data\platform\release-retention.json'
   if (Test-Path -LiteralPath $retention) {
