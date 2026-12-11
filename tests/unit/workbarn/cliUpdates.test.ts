@@ -232,6 +232,30 @@ describe('CLI usage and accounts', () => {
     ).toEqual({ loggedIn: true, email: 'me@example.com', plan: 'max', method: 'claude.ai', organization: 'Example' });
   });
 
+  it('keeps the weekly line when Claude /usage adds the day of the week', () => {
+    const text = [
+      'Current week (all models): 91% used · day 5 of 7 · resets Dec 14, 4am (America/Los_Angeles)',
+      'Current week (Fable): 39% used · resets Dec 14, 4am (America/Los_Angeles)',
+    ].join('\n');
+    expect(parseClaudeUsage(text)).toEqual([
+      {
+        kind: 'week',
+        label: 'Current week (all models)',
+        usedPercent: 91,
+        resetsAt: null,
+        resetsText: 'Dec 14, 4am (America/Los_Angeles)',
+      },
+      {
+        kind: 'weekModel',
+        label: 'Current week (Fable)',
+        model: 'Fable',
+        usedPercent: 39,
+        resetsAt: null,
+        resetsText: 'Dec 14, 4am (America/Los_Angeles)',
+      },
+    ]);
+  });
+
   it('parses the windows of Claude /usage and ignores the explanation lines', () => {
     expect(parseClaudeUsage(CLAUDE_USAGE)).toEqual([
       {

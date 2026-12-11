@@ -116,8 +116,10 @@ export function parseClaudeAccount(
 export function parseClaudeUsage(result: string): CliUsageWindow[] {
   const windows: CliUsageWindow[] = [];
   for (const line of result.split(/\r?\n/)) {
-    const match = /^\s*(.+?):\s*(\d+(?:\.\d+)?)%\s+used(?:\s*[·•-]\s*resets\s+(.+?))?\s*$/i.exec(line);
+    // After "used" come optional parts split by "·": newer Claude Code adds "day 5 of 7" before "resets ...".
+    const match = /^\s*(.+?):\s*(\d+(?:\.\d+)?)%\s+used\b(.*)$/i.exec(line);
     if (!match) continue;
+    const resets = /(?:^|[·•-])\s*resets\s+(.+?)\s*$/i.exec(match[3])?.[1];
     const label = match[1].trim();
     const model = /^current week \((.+)\)$/i.exec(label)?.[1];
     const kind: CliUsageWindow['kind'] = /^current session$/i.test(label)
@@ -133,7 +135,7 @@ export function parseClaudeUsage(result: string): CliUsageWindow[] {
       ...(kind === 'weekModel' ? { model } : {}),
       usedPercent: Number(match[2]),
       resetsAt: null,
-      ...(match[3] ? { resetsText: match[3].trim() } : {}),
+      ...(resets ? { resetsText: resets.trim() } : {}),
     });
   }
   return windows;
