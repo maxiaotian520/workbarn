@@ -230,11 +230,15 @@ function resolvePendingFromSnapshot(conversation_id: string, options: AcpConfigO
 
 /**
  * The config options a conversation's agent last reported, with values it accepted for the next turn put in as
- * current (the next turn runs with them); undefined when no view of the conversation has loaded them.
+ * current (the next turn runs with them; `includePending: false` leaves them out, for the turn that runs now);
+ * undefined when no view of the conversation has loaded them.
  */
-export function getLatestConfigOptions(conversation_id: string): AcpConfigOptionDto[] | undefined {
+export function getLatestConfigOptions(
+  conversation_id: string,
+  { includePending = true }: { includePending?: boolean } = {}
+): AcpConfigOptionDto[] | undefined {
   const options = latestConfigOptions.get(conversation_id);
-  if (!options) return undefined;
+  if (!options || !includePending) return options;
   const pending = getConversationPending(conversation_id);
   if (Object.keys(pending).length === 0) return options;
   return options.map((option) => (pending[option.id] ? { ...option, current_value: pending[option.id] } : option));

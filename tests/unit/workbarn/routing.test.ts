@@ -499,12 +499,12 @@ describe('TaskRouter.autoRoute', () => {
     await router().autoRoute(ask(), usageOf(95, 97));
     expect(run).toHaveBeenCalledTimes(1);
   });
-  it('asks the brain (sonnet low, 3 s) for long messages with both brands as candidates', async () => {
+  it('asks the brain (sonnet low, 10 s) for long messages with both brands as candidates', async () => {
     const decision = await router().autoRoute(ask());
     expect(decision).toMatchObject({ backend: 'codex', effort: 'medium', reason: '截图分析', ruleHit: null });
     const [, args, , options] = run.mock.calls[0] as [string, string[], string, { input: string; timeout: number }];
     expect(args[args.indexOf('--model') + 1]).toBe('sonnet');
-    expect(options.timeout).toBe(3000);
+    expect(options.timeout).toBe(10_000);
     expect(JSON.parse(options.input)).toMatchObject({ kind: 'auto', current: { brand: 'claude' } });
   });
   it('asks the brain for the first message even when it is short, but not for later short ones', async () => {
@@ -513,6 +513,35 @@ describe('TaskRouter.autoRoute', () => {
     await instance.autoRoute(ask({ text: 'Summarise my starred mail' }));
     expect(run).toHaveBeenCalledTimes(1);
     expect(instance.status().decisions[0]).toMatchObject({ ruleHit: 'short', backend: 'claude' });
+  });
+  it('keeps Auto decisions apart, so routine ones do not push them out, and still reads the older shared ones', async () => {
+    const logs = path.join(dir, 'routing');
+    fs.mkdirSync(logs, { recursive: true });
+    const older = { at: '2026-12-01T00:00:00.000Z', kind: 'auto', engine: 'claude', task: 'old', reason: 'x' };
+    // A full shared log (200 routine decisions) that still holds an Auto decision from before they were kept apart.
+    const routine = Array.from({ length: 200 }, (_, index) => ({
+      at: '2026-09-01T00:00:00.000Z',
+      kind: 'routine',
+      engine: 'claude',
+      task: `task ${index}`,
+      reason: 'busy',
+      source: 'fallback',
+      durationMs: 0,
+    }));
+    fs.writeFileSync(
+      path.join(logs, 'decisions.json'),
+      JSON.stringify([...routine, { ...older, source: 'rule', durationMs: 0, rootId: 'old-root', ruleHit: 'short' }])
+    );
+    const instance = router();
+    await instance.autoRoute(ask({ rootId: 'new-root', text: '继续' }));
+    for (let index = 0; index < 3; index++)
+      instance.skipped({ kind: 'routine', engine: 'claude' }, `later ${index}`, 'busy');
+    const auto = JSON.parse(fs.readFileSync(path.join(logs, 'auto-decisions.json'), 'utf8')) as Array<{
+      rootId: string;
+    }>;
+    expect(auto.map((row) => row.rootId)).toEqual(['new-root', 'old-root']);
+    expect(JSON.parse(fs.readFileSync(path.join(logs, 'decisions.json'), 'utf8'))).toHaveLength(200);
+    expect(instance.status().decisions.filter((row) => row.kind === 'auto')).toHaveLength(2);
   });
   it('keeps the current agent when the brain times out', async () => {
     run.mockRejectedValueOnce(new Error('Command timed out: claude.exe'));
@@ -630,6 +659,7 @@ describe('TaskRouter.autoPrepare (speculative triage)', () => {
     expect(run).toHaveBeenCalledTimes(1);
     expect(instance.status().decisions).toEqual([]);
     expect(fs.existsSync(path.join(dir, 'routing', 'decisions.json'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, 'routing', 'auto-decisions.json'))).toBe(false);
   });
 
   it('runs one speculation per conversation; the newest waiting draft replaces older ones', async () => {
@@ -756,7 +786,9 @@ describe('TurnSettingsStore', () => {
     expect(store.note('../escape', { at: 1, model: 'opus' })).toEqual([]);
     expect(fs.readdirSync(dir)).toEqual([]);
 
-    for (let at = 1; at <= MAX_TURN_SETTINGS + 5; at++) store.note('conv-1', { at, model: 'opus' });
+    const full = Array.from({ length: MAX_TURN_SETTINGS }, (_, index) => ({ at: index + 1, model: 'opus' }));
+    fs.writeFileSync(path.join(dir, 'conv-1.json'), JSON.stringify(full));
+    for (let at = MAX_TURN_SETTINGS + 1; at <= MAX_TURN_SETTINGS + 5; at++) store.note('conv-1', { at, model: 'opus' });
     const rows = store.read('conv-1');
     expect(rows).toHaveLength(MAX_TURN_SETTINGS);
     expect(rows[0].at).toBe(6);

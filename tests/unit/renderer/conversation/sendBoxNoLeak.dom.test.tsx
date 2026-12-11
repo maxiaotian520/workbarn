@@ -94,7 +94,11 @@ vi.mock('@/renderer/pages/conversation/platforms/useConversationCommandQueue', (
 }));
 vi.mock('@/renderer/pages/conversation/Preview', () => ({ usePreviewContext: () => ({ setSendBoxHandler: vi.fn() }) }));
 vi.mock('@/renderer/pages/conversation/platforms/acp/useBackgroundSteps', () => ({
-  useBackgroundSteps: () => ({ steps: [], markStopped: vi.fn() }),
+  useBackgroundSteps: () => ({ steps: [], markStopped: vi.fn(), stopSurvivors: vi.fn() }),
+}));
+vi.mock('@/renderer/pages/conversation/platforms/acp/useBusySend', () => ({
+  useBusySend: () => vi.fn(),
+  useWorkerSteps: () => ({ steps: [], stop: vi.fn() }),
 }));
 vi.mock('@/renderer/pages/team/hooks/TeamPermissionContext', () => ({ useTeamPermission: () => null }));
 vi.mock('@/renderer/pages/conversation/runtime/useConversationRuntimeView', () => ({

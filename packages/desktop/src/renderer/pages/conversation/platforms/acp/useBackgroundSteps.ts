@@ -119,22 +119,117 @@ export function listRunningSteps(list: TMessage[], stoppedAt: number): Backgroun
 export const backgroundStepsOf = (steps: BackgroundStep[], answering: boolean): BackgroundStep[] =>
   answering ? steps.filter((step) => step.kind === 'subagent' || step.detached) : steps;
 
+/** Where the agent CLI said a background command writes its output. */
+const OUTPUT_PATH = /Output is being written to: (.+?\.output)/;
+/** Background commands older than this are not looked for any more. */
+const SURVIVOR_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
+/** How often still-running survivors are checked again (each check asks Windows, about two seconds). */
+export const SURVIVOR_POLL_MS = 20_000;
+/** Output files found no longer written by any process: such a command has ended for good. */
+const endedOutputs = new Set<string>();
+const NO_PATHS: ReadonlySet<string> = new Set();
+
+type SurvivorCandidate = { path: string; message: ToolMessage };
+
+/**
+ * Background commands whose stored rows were settled without finishing (the backend marks every running row
+ * canceled when it starts again), but whose processes may still run: each with the output file they write.
+ */
+export function survivorCandidates(list: TMessage[], stoppedAt: number, now: number): SurvivorCandidate[] {
+  const since = Math.max(stoppedAt, now - SURVIVOR_WINDOW_MS);
+  return list.flatMap((message): SurvivorCandidate[] => {
+    if (message.type !== 'tool_call' || !isDetached(message) || (message.created_at ?? 0) <= since) return [];
+    const status = normalizeToolMessages([message])[0]?.status;
+    if (status === 'running' || status === 'completed') return [];
+    const found = OUTPUT_PATH.exec(String(message.content.output ?? ''));
+    return found ? [{ path: found[1], message }] : [];
+  });
+}
+
+/** Background commands that outlived their agent, found by asking which output files a process still holds. */
+function useSurvivorSteps(
+  list: TMessage[],
+  stoppedAt: number
+): { steps: BackgroundStep[]; stop: () => Promise<boolean> } {
+  const candidates = useMemo(() => survivorCandidates(list, stoppedAt, Date.now()), [list, stoppedAt]);
+  const key = candidates.map((candidate) => candidate.path).join('\n');
+  const [alive, setAlive] = useState<ReadonlySet<string>>(NO_PATHS);
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = async (): Promise<void> => {
+      const paths = key ? key.split('\n').filter((path) => !endedOutputs.has(path)) : [];
+      if (!paths.length || !window.workbarnAPI) {
+        setAlive(NO_PATHS);
+        return;
+      }
+      const result = (await window.workbarnAPI
+        .request('backgroundSurvivors', { paths })
+        .catch((): undefined => undefined)) as Record<string, number[]> | undefined;
+      if (cancelled) return;
+      if (result) {
+        const held = new Set(
+          Object.entries(result)
+            .filter(([, pids]) => Array.isArray(pids) && pids.length > 0)
+            .map(([path]) => path.toLowerCase())
+        );
+        const running = paths.filter((path) => held.has(path.toLowerCase()));
+        for (const path of paths) if (!running.includes(path)) endedOutputs.add(path);
+        setAlive(running.length ? new Set(running) : NO_PATHS);
+        if (!running.length) return;
+      }
+      timer = setTimeout(() => void check(), SURVIVOR_POLL_MS);
+    };
+    void check();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [key]);
+  const steps = useMemo(() => {
+    const found = candidates.filter((candidate) => alive.has(candidate.path));
+    if (!found.length) return NO_STEPS;
+    const parentIds = collectParentCallIds(list);
+    return found.map(({ path, message }) => ({ ...describeStep(message, list, parentIds), survivorPath: path }));
+  }, [alive, candidates, list]);
+  const stop = useCallback(async (): Promise<boolean> => {
+    const paths = steps.flatMap((step) => (step.survivorPath ? [step.survivorPath] : []));
+    if (!paths.length) return true;
+    const result = (await window.workbarnAPI
+      ?.request('backgroundStopSurvivors', { paths })
+      .catch((): undefined => undefined)) as { left?: number } | undefined;
+    if (!result || result.left) return false;
+    for (const path of paths) endedOutputs.add(path);
+    setAlive(NO_PATHS);
+    return true;
+  }, [steps]);
+  return { steps, stop };
+}
+
 /**
  * Background work of an ACP conversation for its send box, so a conversation is never shown as finished while any
- * sub-agent still runs. `live` is false when no agent process exists (nothing can be running then).
+ * sub-agent or background command still runs. `live` is false when no agent process exists: then only background
+ * commands that outlived their agent (e.g. across an app restart) can still run.
  */
 export function useBackgroundSteps(
   conversationId: string,
   live: boolean,
   answering: boolean
-): { steps: BackgroundStep[]; markStopped: () => void } {
+): {
+  steps: BackgroundStep[];
+  markStopped: () => void;
+  /** Ends background commands that outlived their agent; false when some could not be ended. */
+  stopSurvivors: () => Promise<boolean>;
+} {
   const list = useMessageList();
   const [stoppedAt, setStoppedAt] = useState(() => readStoppedAt(conversationId));
   useEffect(() => setStoppedAt(readStoppedAt(conversationId)), [conversationId]);
-  const steps = useMemo(
-    () => (live ? backgroundStepsOf(listRunningSteps(list, stoppedAt), answering) : NO_STEPS),
-    [answering, list, live, stoppedAt]
-  );
+  // Survivors run on without any agent, so they are listed whether or not an agent process exists.
+  const survivors = useSurvivorSteps(list, stoppedAt);
+  const steps = useMemo(() => {
+    const inAgent = live ? backgroundStepsOf(listRunningSteps(list, stoppedAt), answering) : NO_STEPS;
+    return survivors.steps.length ? [...inAgent, ...survivors.steps] : inAgent;
+  }, [answering, list, live, stoppedAt, survivors.steps]);
   // The tab bar lists background work of every open conversation, including the ones in background tabs.
   useEffect(() => publishBackgroundSteps(conversationId, steps), [conversationId, steps]);
   useEffect(() => () => publishBackgroundSteps(conversationId, NO_STEPS), [conversationId]);
@@ -148,7 +243,7 @@ export function useBackgroundSteps(
     setStoppedAt(now);
     window.dispatchEvent(new CustomEvent(BACKGROUND_STOPPED_EVENT, { detail: conversationId }));
   }, [conversationId]);
-  return { steps, markStopped };
+  return { steps, markStopped, stopSurvivors: survivors.stop };
 }
 
 /**

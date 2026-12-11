@@ -835,7 +835,11 @@
     "historyAlert": "讀取歷史訊息的次數異常多（最近 1 分鐘 {{n}} 次），可能讓介面變卡；關掉這個分頁可以停下。",
     "forSeconds": "已 {{n}} 秒",
     "forMinutes": "已 {{n}} 分鐘",
-    "forHours": "已 {{n}} 小時"
+    "forHours": "已 {{n}} 小時",
+    "mainAgent": "主 agent",
+    "survivor": "背景命令（重啟前開始）",
+    "parallelAgent": "並行 agent",
+    "waitingTurn": "等待開始"
   },
   "auto": {
     "option": "Auto",
@@ -850,7 +854,19 @@
       "image": "圖片或畫圖 → Codex（有圖像模型）",
       "quota": "目前 agent 額度快用完 → 換另一個",
       "progress": "問進度 → 標準模型、低強度",
-      "brain": "由 Auto 選擇"
+      "brain": "由 Auto 選擇",
+      "followUp": "很短的跟進 → 保持不變",
+      "short": "訊息較短 → 保持目前 agent"
+    },
+    "latest": {
+      "title": "最近一則訊息",
+      "chose": "{{choice}}（{{reason}}）",
+      "fallback": "這次沒選成（{{why}}），保持目前 agent 和模型"
+    },
+    "why": {
+      "timeout": "判斷逾時",
+      "error": "判斷出錯",
+      "noAnswer": "沒有收到 Auto 的回答"
     }
   },
   "autoTasks": {
@@ -910,5 +926,10 @@
     "typeDefault": "依類型預設",
     "inherited": "沿用",
     "inheritedNote": "啟動時沒寫明的部分沿用主 agent 本輪的設定"
+  },
+  "busySend": {
+    "judging": "正在判斷：並行執行還是排隊…",
+    "parallel": "已開一個並行 agent（{{who}}）：{{reason}}",
+    "queued": "已排隊，目前任務結束後自動發送。{{reason}}"
   }
 }

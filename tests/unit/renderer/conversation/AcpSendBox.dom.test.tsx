@@ -38,6 +38,7 @@ const {
   optimisticMock,
   recycleMock,
   backgroundMock,
+  busySendMock,
   stopFollowUpMock,
 } = vi.hoisted(() => ({
   optimisticMock: {
@@ -88,7 +89,15 @@ const {
   messageWarningMock: vi.fn(),
   stopInvokeMock: vi.fn().mockResolvedValue(undefined),
   recycleMock: vi.fn().mockResolvedValue(true),
-  backgroundMock: { steps: [] as unknown[], markStopped: vi.fn() },
+  backgroundMock: {
+    steps: [] as unknown[],
+    markStopped: vi.fn(),
+    stopSurvivors: vi.fn(async (): Promise<boolean> => true),
+  },
+  busySendMock: {
+    route: vi.fn(async (_text: string): Promise<'parallel' | 'queue' | 'now' | undefined> => undefined),
+    workers: { steps: [] as unknown[], stop: vi.fn(async (): Promise<boolean> => true) },
+  },
   stopFollowUpMock: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -213,6 +222,10 @@ vi.mock('@/renderer/pages/conversation/platforms/acp/TaskStatusChip', () => ({
 }));
 vi.mock('@/renderer/pages/conversation/platforms/acp/useBackgroundSteps', () => ({
   useBackgroundSteps: () => backgroundMock,
+}));
+vi.mock('@/renderer/pages/conversation/platforms/acp/useBusySend', () => ({
+  useBusySend: () => busySendMock.route,
+  useWorkerSteps: () => busySendMock.workers,
 }));
 vi.mock('@/renderer/components/chat/CommandQueuePanel', () => ({
   default: (props: { onSendNow: (item: unknown) => void }) => {
@@ -394,6 +407,10 @@ describe('AcpSendBox', () => {
     mobileActionSheetEntries.current = [];
     runtimeViewMock.hydrated = true;
     backgroundMock.steps = [];
+    backgroundMock.stopSurvivors.mockResolvedValue(true);
+    busySendMock.route.mockResolvedValue(undefined);
+    busySendMock.workers.steps = [];
+    busySendMock.workers.stop.mockResolvedValue(true);
     runtimeViewMock.state = 'idle';
     runtimeViewMock.isProcessing = false;
     runtimeViewMock.canSendMessage = true;
@@ -990,7 +1007,7 @@ describe('AcpSendBox', () => {
       expect(props.addToDraftDisabled).toBe(true);
     });
 
-    it('disables the send button and blocks Enter with a toast for a non-supporting agent while replying, without implicitly enqueuing', async () => {
+    it('blocks the message with a toast for a non-supporting agent while replying when it cannot be judged, without implicitly enqueuing', async () => {
       runtimeViewMock.supportsMidturnDelivery = false;
       runtimeViewMock.isProcessing = true;
       runtimeViewMock.canSendMessage = true;
@@ -1005,19 +1022,98 @@ describe('AcpSendBox', () => {
         />
       );
 
+      // The send button stays usable: a message sent now is judged (parallel agent, queue, or handed over).
       const props = sendBoxPropsSpy.mock.calls.at(-1)?.[0] as { sendDisabled?: boolean };
-      expect(props.sendDisabled).toBe(true);
+      expect(props.sendDisabled).toBe(false);
 
       await act(async () => {
         screen.getByRole('button', { name: 'send' }).click();
       });
 
+      expect(busySendMock.route).toHaveBeenCalledWith('Hello');
       expect(sendMessageInvokeMock).not.toHaveBeenCalled();
       expect(enqueueMock).not.toHaveBeenCalled();
       expect(clearFilesMock).not.toHaveBeenCalled();
       expect(messageWarningMock).toHaveBeenCalledWith(
         'This agent is still working, so the message can’t be sent directly. Save it to Draft box and send it later.'
       );
+    });
+
+    it('queues a message that has to wait for the current task, sent by itself when the agent is free', async () => {
+      runtimeViewMock.isProcessing = true;
+      busySendMock.route.mockResolvedValue('queue');
+      enqueueMock.mockReturnValue({ id: 'q1' });
+      render(
+        <AcpSendBox
+          conversation_id='conv-1'
+          backend='claude'
+          workspacePath='/tmp/workspace'
+          messageState={makeMessageState()}
+        />
+      );
+      await act(async () => {
+        screen.getByRole('button', { name: 'send' }).click();
+      });
+      expect(enqueueMock).toHaveBeenCalledWith(expect.objectContaining({ input: 'Hello' }), { autoSend: true });
+      expect(sendMessageInvokeMock).not.toHaveBeenCalled();
+      expect(messageWarningMock).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing to the busy agent when a parallel agent took the message', async () => {
+      runtimeViewMock.isProcessing = true;
+      runtimeViewMock.supportsMidturnDelivery = true;
+      busySendMock.route.mockResolvedValue('parallel');
+      render(
+        <AcpSendBox
+          conversation_id='conv-1'
+          backend='claude'
+          workspacePath='/tmp/workspace'
+          messageState={makeMessageState()}
+        />
+      );
+      await act(async () => {
+        screen.getByRole('button', { name: 'send' }).click();
+      });
+      expect(sendMessageInvokeMock).not.toHaveBeenCalled();
+      expect(enqueueMock).not.toHaveBeenCalled();
+      expect(clearFilesMock).toHaveBeenCalled();
+    });
+
+    it('hands a message about the running task to the busy agent mid-turn', async () => {
+      runtimeViewMock.isProcessing = true;
+      runtimeViewMock.supportsMidturnDelivery = true;
+      busySendMock.route.mockResolvedValue('now');
+      sendMessageInvokeMock.mockResolvedValue({ turn_id: 'turn-1', runtime: null, msg_id: 'msg-1' });
+      render(
+        <AcpSendBox
+          conversation_id='conv-1'
+          backend='claude'
+          workspacePath='/tmp/workspace'
+          messageState={makeMessageState()}
+        />
+      );
+      await act(async () => {
+        screen.getByRole('button', { name: 'send' }).click();
+      });
+      await waitFor(() => expect(sendMessageInvokeMock).toHaveBeenCalled());
+      expect(enqueueMock).not.toHaveBeenCalled();
+    });
+
+    it('does not judge a message sent while the agent is idle', async () => {
+      sendMessageInvokeMock.mockResolvedValue({ turn_id: 'turn-1', runtime: null, msg_id: 'msg-1' });
+      render(
+        <AcpSendBox
+          conversation_id='conv-1'
+          backend='claude'
+          workspacePath='/tmp/workspace'
+          messageState={makeMessageState()}
+        />
+      );
+      await act(async () => {
+        screen.getByRole('button', { name: 'send' }).click();
+      });
+      expect(busySendMock.route).not.toHaveBeenCalled();
+      await waitFor(() => expect(sendMessageInvokeMock).toHaveBeenCalled());
     });
 
     it('sends normally for a non-supporting agent while idle', async () => {
@@ -1146,6 +1242,76 @@ describe('AcpSendBox', () => {
       ]);
       fireEvent.click(lines[0]);
       expect(screen.getByTestId('background-step-body')).toHaveTextContent('pytest -q');
+    });
+
+    it('keeps the stop button while a parallel agent or a command from before a restart runs, and stops them', async () => {
+      runtimeViewMock.activeTurnId = null;
+      runtimeViewMock.view = { hydrated: true, hasBackendRuntime: false };
+      backgroundMock.steps = [
+        {
+          key: 's',
+          kind: 'command',
+          title: 'Build',
+          text: 'bun run build',
+          startedAt: 1,
+          detached: true,
+          survivorPath: 'D:/t/b1.output',
+        },
+      ];
+      busySendMock.workers.steps = [
+        {
+          key: 'auto-worker:w',
+          kind: 'subagent',
+          title: 'Poem',
+          agentType: 'codex',
+          startedAt: 1,
+          detached: true,
+          worker: 'queued',
+        },
+      ];
+      render(
+        <AcpSendBox
+          conversation_id='conv-1'
+          backend='claude'
+          workspacePath='/tmp/workspace'
+          messageState={makeMessageState()}
+        />
+      );
+      expect(sendBoxPropsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ loading: true }));
+      expect(screen.getAllByTestId('background-step-header').map((line) => line.title)).toEqual([
+        'conversation.backgroundActivity.survivor · Build',
+        'conversation.backgroundActivity.parallelAgent · Poem · conversation.backgroundActivity.waitingTurn',
+      ]);
+      await act(async () => {
+        fireEvent.click(screen.getByText('stop-reply'));
+      });
+      await waitFor(() => expect(backgroundMock.markStopped).toHaveBeenCalled());
+      expect(backgroundMock.stopSurvivors).toHaveBeenCalled();
+      expect(busySendMock.workers.stop).toHaveBeenCalled();
+      // Nothing of it runs in an agent: no agent restart is needed (none may exist after the restart).
+      expect(recycleMock).not.toHaveBeenCalled();
+      runtimeViewMock.view = { hydrated: true, hasBackendRuntime: true };
+    });
+
+    it('warns when a command from before a restart could not be stopped', async () => {
+      runtimeViewMock.activeTurnId = null;
+      backgroundMock.stopSurvivors.mockResolvedValue(false);
+      backgroundMock.steps = [
+        { key: 's', kind: 'command', title: 'Build', startedAt: 1, detached: true, survivorPath: 'D:/t/b1.output' },
+      ];
+      render(
+        <AcpSendBox
+          conversation_id='conv-1'
+          backend='claude'
+          workspacePath='/tmp/workspace'
+          messageState={makeMessageState()}
+        />
+      );
+      await act(async () => {
+        fireEvent.click(screen.getByText('stop-reply'));
+      });
+      await waitFor(() => expect(messageWarningMock).toHaveBeenCalledWith('conversation.stopBackgroundFailed'));
+      expect(backgroundMock.markStopped).not.toHaveBeenCalled();
     });
 
     it('shows finished once no sub-agent runs any more', () => {

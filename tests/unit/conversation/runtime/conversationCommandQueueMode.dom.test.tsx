@@ -160,6 +160,26 @@ describe('useConversationCommandQueue mode & send-now', () => {
     expect(result.current.items).toHaveLength(1);
   });
 
+  it('sends a message queued to wait for the current task by itself once the agent is free', async () => {
+    const onExecute = vi.fn().mockResolvedValue(undefined);
+    const { result, rerender } = renderQueue({
+      conversation_id: 'conv-wait-for-task',
+      runtimeGate: processingGate,
+      isBusy: true,
+      onExecute,
+    });
+    act(() => {
+      result.current.enqueue({ input: 'after the current task', files: [] }, { autoSend: true });
+    });
+    await waitFor(() => expect(result.current.mode).toBe('auto'));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(onExecute).not.toHaveBeenCalled();
+    rerender({ gate: idleGate, busy: false });
+    await waitFor(() =>
+      expect(onExecute).toHaveBeenCalledWith(expect.objectContaining({ input: 'after the current task' }))
+    );
+  });
+
   it('auto-sends again after switching manual back to auto', async () => {
     const onExecute = vi.fn().mockResolvedValue(undefined);
     const { result, rerender } = renderQueue({

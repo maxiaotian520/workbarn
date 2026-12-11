@@ -835,7 +835,11 @@
     "historyAlert": "기록 요청이 비정상적으로 많습니다(최근 1분간 {{n}}회). 앱이 느려질 수 있으며, 이 탭을 닫으면 멈춥니다.",
     "forSeconds": "{{n}}초 경과",
     "forMinutes": "{{n}}분 경과",
-    "forHours": "{{n}}시간 경과"
+    "forHours": "{{n}}시간 경과",
+    "mainAgent": "메인 agent",
+    "survivor": "백그라운드 명령(재시작 전에 시작)",
+    "parallelAgent": "병렬 에이전트",
+    "waitingTurn": "시작 대기 중"
   },
   "auto": {
     "option": "Auto",
@@ -850,7 +854,19 @@
       "image": "이미지 또는 그림 요청 → Codex (이미지 모델 있음)",
       "quota": "현재 에이전트의 사용량이 한도에 가까움 → 다른 에이전트",
       "progress": "진행 상황 질문 → 표준 모델, 낮은 추론 강도",
-      "brain": "Auto가 선택"
+      "brain": "Auto가 선택",
+      "followUp": "짧은 후속 메시지 → 그대로 유지",
+      "short": "짧은 메시지 → 현재 agent 유지"
+    },
+    "latest": {
+      "title": "최근 메시지",
+      "chose": "{{choice}} ({{reason}})",
+      "fallback": "이번에는 선택하지 못했습니다({{why}}). 현재 agent와 모델을 유지합니다"
+    },
+    "why": {
+      "timeout": "시간 초과",
+      "error": "오류 발생",
+      "noAnswer": "Auto 응답 없음"
     }
   },
   "autoTasks": {
@@ -910,5 +926,10 @@
     "typeDefault": "유형 기본값",
     "inherited": "상속",
     "inheritedNote": "시작 시 지정하지 않은 항목은 메인 에이전트 설정을 상속"
+  },
+  "busySend": {
+    "judging": "판단 중: 병렬 실행 또는 대기열…",
+    "parallel": "병렬 에이전트를 시작했습니다({{who}}): {{reason}}",
+    "queued": "대기열에 추가했습니다. 현재 작업이 끝나면 자동으로 보냅니다. {{reason}}"
   }
 }

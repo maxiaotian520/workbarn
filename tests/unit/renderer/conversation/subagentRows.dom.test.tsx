@@ -2,7 +2,10 @@ import React from 'react';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IMessageThinking, IMessageToolCall, TMessage } from '@/common/chat/chatLib';
-import type { TurnSetting } from '@/common/platformTypes';
+import type { AutoTaskView, TurnSetting } from '@/common/platformTypes';
+import { MessageListProvider } from '@/renderer/pages/conversation/Messages/hooks';
+import { useBackgroundSteps } from '@/renderer/pages/conversation/platforms/acp/useBackgroundSteps';
+import { latestUserRequest, workerSteps } from '@/renderer/pages/conversation/platforms/acp/useBusySend';
 import type { AcpConfigOptionDto } from '@/common/types/platform/acpTypes';
 import MessageToolGroupSummary from '@/renderer/pages/conversation/Messages/components/MessageToolGroupSummary';
 import {
@@ -24,7 +27,13 @@ import {
   useTurnSettings,
 } from '@/renderer/pages/conversation/Messages/acp/useTurnSettings';
 import BackgroundStepList from '@/renderer/components/layout/Navigation/BackgroundActivity/BackgroundStepList';
-import { autoRequestOf } from '@/renderer/components/agentThread/autoAgent';
+import {
+  autoRequestOf,
+  noteLatestAutoDecision,
+  runAutoTurn,
+  useLatestAutoDecision,
+} from '@/renderer/components/agentThread/autoAgent';
+import AutoReasonTag, { latestDecisionText } from '@/renderer/components/agentThread/AutoReasonTag';
 import MessageSubagentGroup from '@/renderer/pages/conversation/Messages/acp/MessageSubagentGroup';
 import {
   clockSeconds,
@@ -446,6 +455,31 @@ describe('useTurnSettings', () => {
     expect(request.mock.calls.filter(([action]) => action === 'turnSettingsNote')).toHaveLength(1);
   });
 
+  it('reads the stored settings again when a turn starts, and takes the agent ones once it reports them', async () => {
+    // Loaded while a worker still carried the model of the brand it switched away from; corrected later.
+    conversationGet.mockResolvedValueOnce({ extra: { backend: 'claude', current_model_id: 'gpt-6.2-sol' } });
+    conversationGet.mockResolvedValue({ extra: { backend: 'claude', current_model_id: 'opus', thought_level: 'low' } });
+    liveOptions.value = undefined;
+    const notes = (): TurnSetting[] =>
+      request.mock.calls.filter(([action]) => action === 'turnSettingsNote').map(([, payload]) => payload.entry);
+    const { rerender } = renderHook(
+      ({ processing }: { processing: boolean }) => useTurnRecorder('worker-1', processing),
+      {
+        initialProps: { processing: false },
+      }
+    );
+    await waitFor(() => expect(conversationGet).toHaveBeenCalledWith({ id: 'worker-1' }));
+    await act(async () => {});
+    rerender({ processing: true });
+    await waitFor(() => expect(notes()).toHaveLength(1));
+    expect(notes()[0]).toMatchObject({ model: 'opus', effort: 'low', source: 'stored' });
+
+    liveOptions.value = OPTIONS;
+    rerender({ processing: false });
+    await waitFor(() => expect(notes()).toHaveLength(2));
+    expect(notes()[1]).toMatchObject({ at: notes()[0].at, model: 'default', modelLabel: 'Opus 5.5', source: 'agent' });
+  });
+
   it('gives the newest turn to what runs now, and the sub-agent line above the send box shows it', async () => {
     request.mockImplementation(async (action: string) =>
       action === 'turnSettings'
@@ -482,6 +516,19 @@ describe('useTurnSettings', () => {
         'haiku · xhigh · conversation.turnSetting.inherited',
       ])
     );
+  });
+
+  it('lists the main agent first while it answers, with the model and effort of its turn', async () => {
+    request.mockImplementation(async (action: string) =>
+      action === 'turnSettings'
+        ? [{ at: 5000, model: 'default', modelLabel: 'Opus 5.5', effort: 'high', source: 'agent' }]
+        : null
+    );
+    render(<BackgroundStepList steps={[]} conversationId='part-5' main='Claude Code' />);
+    expect(screen.getByTestId('background-main-agent')).toHaveTextContent(
+      'conversation.backgroundActivity.mainAgent · Claude Code'
+    );
+    await waitFor(() => expect(screen.getByTestId('turn-setting-tag')).toHaveTextContent('Opus 5.5 · high'));
   });
 
   it('shows no setting on background lines when the conversation is not given', () => {
@@ -529,5 +576,147 @@ describe('combineSettings', () => {
     expect(combineSettings(turn({}), stored)).toMatchObject({ effort: 'high', source: 'agent' });
     expect(combineSettings(null, stored)).toBe(stored);
     expect(combineSettings(turn({}), null)?.source).toBe('agent');
+  });
+});
+
+describe('the latest Auto decision', () => {
+  const words = (key: string, options?: Record<string, unknown>): string =>
+    options ? `${key}:${JSON.stringify(options)}` : key;
+
+  it('says what Auto chose and why, or that it could not choose and why not', () => {
+    const t = words as never;
+    expect(
+      latestDecisionText(
+        { backend: 'codex', model: 'gpt-6.1-sol', effort: 'medium', reason: 'x', ruleHit: 'image', at: 1 },
+        t
+      )
+    ).toBe(
+      'conversation.auto.latest.chose:{"choice":"codex · gpt-6.1-sol · medium","reason":"conversation.auto.rule.image"}'
+    );
+    expect(latestDecisionText({ backend: 'claude', reason: 'k', ruleHit: 'short', at: 1 }, t)).toContain(
+      'conversation.auto.rule.short'
+    );
+    expect(
+      latestDecisionText({ backend: 'claude', reason: 'Command timed out: claude.exe', ruleHit: 'fallback', at: 1 }, t)
+    ).toBe('conversation.auto.latest.fallback:{"why":"conversation.auto.why.timeout"}');
+    expect(latestDecisionText({ backend: 'claude', reason: '', ruleHit: 'fallback', at: 1 }, t)).toContain(
+      'conversation.auto.why.noAnswer'
+    );
+  });
+
+  it('remembers a message Auto could not decide on, and the tag turns to a warning', async () => {
+    delete (window as unknown as { workbarnAPI?: unknown }).workbarnAPI;
+    const part = { id: 'root-7', name: 'Claude Code', backend: 'claude', conversation: { extra: {} } } as never;
+    const handOff = vi.fn();
+    expect(await runAutoTurn({ rootId: 'root-7', part, agents: [], input: 'hi', files: [], handOff })).toBe(false);
+    const { result } = renderHook(() => useLatestAutoDecision('root-7'));
+    expect(result.current).toMatchObject({ backend: 'claude', ruleHit: 'fallback' });
+
+    render(<AutoReasonTag parts={[part]} active />);
+    expect(screen.getByTestId('auto-reason-tag')).toHaveAttribute('data-failed', 'true');
+    act(() => noteLatestAutoDecision('root-7', { backend: 'claude', reason: 'k', ruleHit: 'followUp', at: 2 }));
+    expect(screen.getByTestId('auto-reason-tag')).not.toHaveAttribute('data-failed');
+    expect(handOff).not.toHaveBeenCalled();
+  });
+});
+
+describe('background work that outlives its agent, and parallel agents', () => {
+  const request = vi.fn();
+  beforeEach(() => {
+    request.mockReset();
+    (window as unknown as { workbarnAPI?: unknown }).workbarnAPI = { request };
+  });
+  afterEach(() => {
+    delete (window as unknown as { workbarnAPI?: unknown }).workbarnAPI;
+  });
+
+  const survivor = (id: string, file: string): TMessage =>
+    call(
+      id,
+      {
+        name: 'Bash',
+        status: 'canceled',
+        args: { command: 'bun run build', description: 'Build', run_in_background: true },
+        output: `Command running in background with ID: ${id}. Output is being written to: ${file}. You will be notified`,
+      },
+      Date.now() - 60_000
+    ) as unknown as TMessage;
+
+  it('lists a command from before a restart while a process still writes its output, and stops it', async () => {
+    const file = 'D:\\t\\claude\\h\\s\\tasks\\keep1.output';
+    request.mockImplementation(async (action: string) =>
+      action === 'backgroundSurvivors' ? { [file]: [4242] } : { stopped: 1, left: 0 }
+    );
+    const list = [survivor('keep1', file)];
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <MessageListProvider value={list}>{children}</MessageListProvider>
+    );
+    // No agent process exists after the restart (live = false), yet the command is listed.
+    const { result } = renderHook(() => useBackgroundSteps('conv-survivor', false, false), { wrapper });
+    await waitFor(() => expect(result.current.steps).toHaveLength(1));
+    expect(result.current.steps[0]).toMatchObject({ kind: 'command', title: 'Build', survivorPath: file });
+    expect(request).toHaveBeenCalledWith('backgroundSurvivors', { paths: [file] });
+    let stopped = false;
+    await act(async () => {
+      stopped = await result.current.stopSurvivors();
+    });
+    expect(stopped).toBe(true);
+    expect(request).toHaveBeenCalledWith('backgroundStopSurvivors', { paths: [file] });
+    expect(result.current.steps).toEqual([]);
+  });
+
+  it('lists nothing (and never asks again) once no process writes the output any more', async () => {
+    const file = 'D:\\t\\claude\\h\\s\\tasks\\gone1.output';
+    request.mockResolvedValue({ [file]: [] });
+    const list = [survivor('gone1', file)];
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <MessageListProvider value={list}>{children}</MessageListProvider>
+    );
+    const first = renderHook(() => useBackgroundSteps('conv-gone', false, false), { wrapper });
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    expect(first.result.current.steps).toEqual([]);
+    first.unmount();
+    renderHook(() => useBackgroundSteps('conv-gone', false, false), { wrapper });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows running and waiting parallel agents with their own brand, model and effort', () => {
+    const task = (id: string, state: AutoTaskView['state'], model = ''): AutoTaskView => ({
+      id,
+      title: `task ${id}`,
+      brand: 'codex',
+      model,
+      effort: 'medium',
+      kind: 'other',
+      state,
+      createdAt: 5,
+      startedBy: 'user',
+    });
+    const steps = workerSteps([task('a', 'running', 'gpt-5.5'), task('b', 'queued'), task('c', 'done')]);
+    expect(steps.map((step) => [step.key, step.worker, step.model])).toEqual([
+      ['auto-worker:a', 'running', 'gpt-5.5'],
+      ['auto-worker:b', 'queued', undefined],
+    ]);
+    render(<BackgroundStepList steps={steps} />);
+    expect(screen.getAllByTestId('background-step-header').map((line) => line.textContent)).toEqual([
+      expect.stringContaining('codex · gpt-5.5 · medium'),
+      expect.stringContaining('codex · conversation.autoTasks.defaultModel · medium'),
+    ]);
+  });
+
+  it('tells the judge what the busy agent works on: the latest user request', () => {
+    const user = (id: string, text: string): TMessage =>
+      ({
+        id,
+        msg_id: id,
+        conversation_id: 'c',
+        type: 'text',
+        position: 'right',
+        content: { content: text },
+      }) as TMessage;
+    const reply = { ...user('r', 'answer'), position: 'left' } as TMessage;
+    expect(latestUserRequest([user('1', 'first'), user('2', 'second'), reply])).toBe('second');
+    expect(latestUserRequest([reply])).toBe('');
   });
 });

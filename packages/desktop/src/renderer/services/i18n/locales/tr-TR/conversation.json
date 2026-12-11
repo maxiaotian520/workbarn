@@ -837,7 +837,11 @@
     "historyAlert": "Olağandışı sayıda geçmiş isteği (son bir dakikada {{n}}). Bu, uygulamayı yavaşlatabilir; bu sekmeyi kapatmak durdurur.",
     "forSeconds": "{{n}} sn'dir",
     "forMinutes": "{{n}} dk'dır",
-    "forHours": "{{n}} sa'dir"
+    "forHours": "{{n}} sa'dir",
+    "mainAgent": "Ana agent",
+    "survivor": "Arka plan komutu (yeniden başlatmadan önce başladı)",
+    "parallelAgent": "Paralel ajan",
+    "waitingTurn": "başlamayı bekliyor"
   },
   "auto": {
     "option": "Auto",
@@ -852,7 +856,19 @@
       "image": "Resim veya çizim isteği → Codex (görüntü modeli var)",
       "quota": "Mevcut ajan kullanım sınırına yakın → diğer ajan",
       "progress": "İlerleme sorusu → standart model, düşük çaba",
-      "brain": "Auto tarafından seçildi"
+      "brain": "Auto tarafından seçildi",
+      "followUp": "Kısa devam → değişiklik yok",
+      "short": "Kısa mesaj → mevcut agent korunur"
+    },
+    "latest": {
+      "title": "Son mesaj",
+      "chose": "{{choice}} ({{reason}})",
+      "fallback": "Bu sefer seçilemedi ({{why}}); mevcut agent ve model korundu"
+    },
+    "why": {
+      "timeout": "zaman aşımı",
+      "error": "bir hata oluştu",
+      "noAnswer": "Auto'dan yanıt yok"
     }
   },
   "autoTasks": {
@@ -912,5 +928,10 @@
     "typeDefault": "type default",
     "inherited": "inherited",
     "inheritedNote": "What the launch did not name is inherited from the main agent's turn"
+  },
+  "busySend": {
+    "judging": "Karar veriliyor: paralel çalıştır ya da sıraya al…",
+    "parallel": "Paralel ajan başlatıldı ({{who}}): {{reason}}",
+    "queued": "Sıraya alındı: mevcut görev bitince otomatik gönderilecek. {{reason}}"
   }
 }

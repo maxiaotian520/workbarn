@@ -47,12 +47,24 @@ import {
   wantsImage,
   dispatcherSettings,
 } from './autoRules';
+import {
+  PARALLEL_JUDGE_SCHEMA,
+  PARALLEL_JUDGE_SYSTEM_PROMPT,
+  judgeByRules,
+  parallelJudgeInput,
+  validateParallelJudgement,
+  type ParallelJudgeInput,
+  type ParallelJudgement,
+} from './parallelJudge';
 
 type Deps = { run: typeof runCommand; now: () => Date };
 type CachedRoutine = { at: string; selection: ExecutionSelection };
 /** `returnTo` stays in the decision log (the `progress` rule's way back); the renderer never sees it. */
 type AutoOutcome = Omit<AutoDecision, 'latencyMs'> & { returnTo?: { model?: string; effort?: string } };
 const MAX_DECISIONS = 200;
+/** Auto decisions are kept apart (`auto-decisions.json`), so the many routine ones do not push them out. */
+const MAX_AUTO_DECISIONS = 2000;
+const AUTO_LOG = 'auto-decisions.json';
 const ROUTINE_TTL_MS = 24 * 60 * 60 * 1000;
 /** Usage is read from the cache; a cold read (CLIs not asked yet) never holds the message longer than this. */
 const AUTO_USAGE_WAIT_MS = 300;
@@ -112,7 +124,10 @@ export class TaskRouter {
     return this.status();
   }
   status(): RoutingState {
-    return { settings: this.settings(), decisions: this.decisions().slice(0, 50) };
+    const rows = [...this.autoDecisions(), ...this.decisions().filter((row) => row.kind !== 'auto')].toSorted((a, b) =>
+      b.at.localeCompare(a.at)
+    );
+    return { settings: this.settings(), decisions: rows.slice(0, 50) };
   }
   /** Models and efforts the CLI itself reports (refreshed daily by CliUpdateService). */
   catalog(engine: CliEngine): BrainChoice[] {
@@ -291,7 +306,7 @@ export class TaskRouter {
     const current = String(input.backend || 'claude');
     const brand = asBrand(current);
     const profiles = loadAutoProfiles(this.directory);
-    const last = this.decisions().find((row) => row.kind === 'auto' && row.rootId === input.rootId);
+    const last = this.autoDecisions().find((row) => row.rootId === input.rootId);
     const first = !last;
     // After a progress question the next ordinary message goes back to the settings the conversation had before it.
     const back = last?.ruleHit === 'progress' && last.backend === current ? last.returnTo : undefined;
@@ -376,6 +391,63 @@ export class TaskRouter {
       if (at - entry.at > AUTO_PREPARE_TTL_MS) this.autoBrains.delete(cached);
     return this.autoBrains.get(key)?.promise;
   }
+  /**
+   * A message sent while the conversation's agent is busy: run it now in parallel, queue it, or hand it to the busy
+   * agent (see `parallelJudge.ts`). Rules first, then the brain (sonnet low, 10 s); a timeout or error queues it.
+   * Logged with the Auto decisions.
+   */
+  async judgeParallel(input: ParallelJudgeInput & { rootId: string }): Promise<ParallelJudgement> {
+    const started = this.deps.now().getTime();
+    let judgement = judgeByRules(input);
+    if (!judgement) {
+      const candidates: BrainCandidate[] = (['claude', 'codex'] as const).map((engine) => ({
+        brand: engine,
+        models: this.safeCatalog(engine),
+        efforts: [...CLI_EFFORTS[engine]],
+      }));
+      try {
+        fs.mkdirSync(this.file('cache/temp'), { recursive: true });
+        const raw = await this.deps.run(
+          cliPath('claude'),
+          brainArgs(AUTO_BRAIN_SETTINGS, PARALLEL_JUDGE_SYSTEM_PROMPT, PARALLEL_JUDGE_SCHEMA),
+          this.file('cache'),
+          {
+            input: parallelJudgeInput(input, candidates, loadAutoProfiles(this.directory).brands),
+            timeout: AUTO_BRAIN_TIMEOUT_MS,
+            env: {
+              ...cliEnvironment(this.file('cache')),
+              CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+              CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+              CLAUDE_CODE_TMPDIR: this.file('cache/temp'),
+            },
+          }
+        );
+        judgement = validateParallelJudgement(brainOutput(raw), input, candidates);
+      } catch (error) {
+        judgement = {
+          mode: 'queue',
+          reason: `没能判断（${((error as Error).message || String(error)).slice(0, 80)}）→ 排队`,
+          rule: 'fallback',
+        };
+      }
+    }
+    const latencyMs = this.deps.now().getTime() - started;
+    this.record({
+      at: new Date(started).toISOString(),
+      kind: 'auto',
+      engine: input.backend,
+      task: ('busy: ' + input.text.trim().replace(/\s+/g, ' ')).slice(0, 80),
+      model: judgement.task?.model,
+      effort: judgement.task?.effort,
+      reason: `${judgement.mode}: ${judgement.reason}`,
+      source: judgement.rule === null ? 'brain' : judgement.rule === 'fallback' ? 'fallback' : 'rule',
+      durationMs: latencyMs,
+      rootId: input.rootId,
+      backend: judgement.task?.brand ?? input.backend,
+      latencyMs,
+    });
+    return judgement;
+  }
   /** One brain call for an Auto message; a timeout or error keeps the current agent (never rejects). */
   private async askAutoBrain(request: BrainRequest): Promise<AutoOutcome> {
     try {
@@ -429,15 +501,15 @@ export class TaskRouter {
    */
   autoSignal(rootId: string, signal: AutoSignal): boolean {
     if (!rootId || !AUTO_SIGNALS.includes(signal)) return false;
-    const rows = this.decisions();
-    const index = rows.findIndex((row) => row.kind === 'auto' && row.rootId === rootId);
+    const rows = this.autoDecisions();
+    const index = rows.findIndex((row) => row.rootId === rootId);
     if (index < 0) return false;
     const row = rows[index];
     if (this.deps.now().getTime() - new Date(row.at).getTime() > AUTO_SIGNAL_WINDOW_MS) return false;
     const signals = row.signals ?? [];
     if (!signals.includes(signal)) rows[index] = { ...row, signals: [...signals, signal] };
     try {
-      atomicWrite(this.file('decisions.json'), rows);
+      atomicWrite(this.file(AUTO_LOG), rows);
     } catch {
       return false;
     }
@@ -450,16 +522,16 @@ export class TaskRouter {
    */
   autoAdopt(from: string, to: string): number {
     if (!from || !to || from === to) return 0;
-    const rows = this.decisions();
+    const rows = this.autoDecisions();
     let moved = 0;
     const next = rows.map((row) => {
-      if (row.kind !== 'auto' || row.rootId !== from) return row;
+      if (row.rootId !== from) return row;
       moved += 1;
       return { ...row, rootId: to };
     });
     if (!moved) return 0;
     try {
-      atomicWrite(this.file('decisions.json'), next);
+      atomicWrite(this.file(AUTO_LOG), next);
     } catch {
       return 0;
     }
@@ -493,8 +565,26 @@ export class TaskRouter {
       return [];
     }
   }
+  /**
+   * Auto decisions, newest first. Before they were kept apart they were in `decisions.json`; those are read from there
+   * until the first new Auto decision writes the separate log (which then carries them over).
+   */
+  private autoDecisions(): RoutingDecision[] {
+    try {
+      const file = this.file(AUTO_LOG);
+      if (!fs.existsSync(file)) return this.decisions().filter((row) => row.kind === 'auto');
+      const rows = readJson<unknown>(file, []);
+      return Array.isArray(rows) ? (rows as RoutingDecision[]) : [];
+    } catch {
+      return [];
+    }
+  }
   private record(decision: RoutingDecision): void {
     try {
+      if (decision.kind === 'auto') {
+        atomicWrite(this.file(AUTO_LOG), [decision, ...this.autoDecisions()].slice(0, MAX_AUTO_DECISIONS));
+        return;
+      }
       atomicWrite(this.file('decisions.json'), [decision, ...this.decisions()].slice(0, MAX_DECISIONS));
     } catch {
       /* The log is diagnostic only; routing continues without it. */

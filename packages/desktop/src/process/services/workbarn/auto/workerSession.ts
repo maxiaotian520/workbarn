@@ -153,7 +153,7 @@ export const deleteWorker = (deps: SessionDeps, conversationId: string): Promise
 export async function conversationRoot(
   deps: Pick<SessionDeps, 'backend'>,
   conversationId: string
-): Promise<{ rootId: string; worker: boolean; workspace?: string }> {
+): Promise<{ rootId: string; worker: boolean; workspace?: string; extra: Record<string, unknown> }> {
   const value = record(await deps.backend('GET', `/api/conversations/${encodeURIComponent(conversationId)}`));
   const extra = record(record(value.data ?? value).extra);
   const thread = extra.workbarn_thread;
@@ -162,6 +162,7 @@ export async function conversationRoot(
     rootId: typeof thread === 'string' && thread ? thread : conversationId,
     worker: typeof extra.workbarn_auto_worker === 'string' && extra.workbarn_auto_worker.length > 0,
     ...(workspace ? { workspace } : {}),
+    extra,
   };
 }
 

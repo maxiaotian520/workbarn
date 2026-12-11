@@ -47,15 +47,32 @@ function StepLine({
   const { t } = useTranslation();
   const elapsedText = useElapsedText();
   const [expanded, setExpanded] = useState(false);
-  const kind =
-    step.kind === 'subagent'
-      ? t('conversation.subagent.label')
-      : step.kind === 'command'
-        ? t('conversation.backgroundActivity.command')
+  const kind = step.worker
+    ? t('conversation.backgroundActivity.parallelAgent')
+    : step.survivorPath
+      ? t('conversation.backgroundActivity.survivor')
+      : step.kind === 'subagent'
+        ? t('conversation.subagent.label')
+        : step.kind === 'command'
+          ? t('conversation.backgroundActivity.command')
+          : '';
+  const doing =
+    step.worker === 'queued'
+      ? t('conversation.backgroundActivity.waitingTurn')
+      : step.kind === 'subagent' && !step.worker
+        ? step.latest || t('conversation.subagent.starting')
         : '';
-  const doing = step.kind === 'subagent' ? step.latest || t('conversation.subagent.starting') : '';
   const label = [kind, step.title, doing].filter(Boolean).join(' · ');
-  const setting = useSubagentSetting(step, parent);
+  const subagentSetting = useSubagentSetting(step, parent);
+  // A parallel agent runs on its own brand and model (empty: that brand's default), not its parent's.
+  const setting = step.worker
+    ? {
+        text: [step.agentType, step.model || t('conversation.autoTasks.defaultModel'), step.effort]
+          .filter(Boolean)
+          .join(' · '),
+        note: undefined,
+      }
+    : subagentSetting;
   const showSetting = step.kind === 'subagent' && Boolean(setting.text);
   const toggle = (): void => setExpanded((value) => !value);
   return (
@@ -92,22 +109,38 @@ function StepLine({
   );
 }
 
+/** The agent answering the conversation itself, with the model and effort of its current turn. */
+function MainAgentLine({ name, setting }: { name: string; setting?: TurnSetting }): React.ReactElement {
+  const { t } = useTranslation();
+  const label = [t('conversation.backgroundActivity.mainAgent'), name].join(' · ');
+  return (
+    <div className={styles.step} title={label} data-testid='background-main-agent'>
+      <span className={styles.stepLabel}>{label}</span>
+      <TurnSettingTag setting={setting} />
+    </div>
+  );
+}
+
 /**
- * The sub-agents and background commands that still run, one quiet line each; a click shows the whole task or
- * command. Used by the tab bar's activity panel and above the send box of the conversation itself. Given the
- * conversation, a sub-agent line also shows the model and effort it runs with.
+ * The agents and background commands that still run, one quiet line each: the main agent while it answers (`main`,
+ * its name), then sub-agents and commands; a click shows the whole task or command. Used by the tab bar's activity
+ * panel and above the send box of the conversation itself. Given the conversation, the main agent and each sub-agent
+ * also show the model and effort they run with.
  */
 export default function BackgroundStepList({
   steps,
   conversationId,
+  main,
 }: {
   steps: BackgroundStep[];
   conversationId?: string;
+  main?: string;
 }): React.ReactElement {
   const now = useNow();
   const parent = useLatestTurnSetting(conversationId);
   return (
     <div>
+      {main && <MainAgentLine name={main} setting={parent} />}
       {steps.map((step) => (
         <StepLine key={step.key} step={step} now={now} parent={parent} />
       ))}

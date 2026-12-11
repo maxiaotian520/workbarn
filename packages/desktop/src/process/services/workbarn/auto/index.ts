@@ -5,6 +5,13 @@ import type { AutoTasksView, AutoTaskView, CliUsageState } from '@/common/platfo
 import { registerAiRoutes } from '../fleet/aiApi';
 import type { KnowledgeService } from '../memory/KnowledgeService';
 import { handleAutoRequest } from './api';
+import {
+  parallelPrompt,
+  type BusySendMode,
+  type ParallelJudgeInput,
+  type ParallelJudgement,
+} from '../updates/routing/parallelJudge';
+import { BUSY_PERCENT, cpuBusyPercent, gpuBusyPercent } from './resources';
 import { AutoWorkers } from './AutoWorkers';
 import { DEFAULT_SETTINGS, taskView, type AutoBrand, type AutoSettings, type AutoTask } from './types';
 import {
@@ -61,6 +68,8 @@ export type AutoStartInput = {
 };
 
 let current: AutoWorkers | null = null;
+/** The backend calls of the running queue (to read the conversation a user-started task comes from). */
+let currentSession: SessionDeps | null = null;
 
 /** The worker tasks of one conversation, for the progress card's first paint. */
 export function autoTasksView(rootId: string): AutoTasksView {
@@ -74,6 +83,121 @@ export function autoTasksView(rootId: string): AutoTasksView {
 export async function decideAutoTask(id: string, decision: 'allow' | 'decline'): Promise<AutoTaskView> {
   if (!current) throw new Error('The Auto worker queue is not running.');
   return taskView(await current.decide(id, decision));
+}
+
+/**
+ * The user's stop button in a conversation (renderer request `autoStopAll`): stops every worker task of its thread
+ * that is still queued or running. Returns how many were stopped.
+ */
+export async function stopAutoTasks(rootId: string): Promise<number> {
+  if (!current || !rootId) return 0;
+  const live = current.list(rootId).filter((task) => task.state === 'queued' || task.state === 'running');
+  for (const task of live) await current.cancel(task.id, 'user').catch((): undefined => undefined);
+  return live.length;
+}
+
+/** Why another agent cannot start in parallel right now. */
+export type ParallelBlock = 'off' | 'capacity' | 'memory' | 'cpu' | 'gpu';
+
+/**
+ * Whether the machine has room for one more agent beside the busy one: the worker queue's limit and memory floor,
+ * then CPU and GPU (each below BUSY_PERCENT; unknown counts as free).
+ */
+export async function parallelRoom(): Promise<{ ok: true } | { ok: false; reason: ParallelBlock; percent?: number }> {
+  if (!current) return { ok: false, reason: 'off' };
+  const capacity = current.capacity();
+  if (!capacity.ok) return capacity;
+  const [cpu, gpu] = await Promise.all([cpuBusyPercent(), gpuBusyPercent()]);
+  if (cpu !== null && cpu >= BUSY_PERCENT) return { ok: false, reason: 'cpu', percent: cpu };
+  if (gpu !== null && gpu >= BUSY_PERCENT) return { ok: false, reason: 'gpu', percent: gpu };
+  return { ok: true };
+}
+
+/** A message the user sent while the agent was busy, to run in parallel by its own worker. */
+export type UserParallelInput = {
+  conversationId: string;
+  title: string;
+  brand: AutoBrand;
+  model: string;
+  effort?: string;
+  prompt: string;
+  kind: 'code' | 'other';
+  /** The memory scope of a conversation from its extra (KnowledgeService.conversationScope). */
+  scopeOf: (extra: Record<string, unknown>) => string | undefined;
+};
+
+/**
+ * Starts a worker for a message the user sent while the conversation's agent was busy. It belongs to the
+ * conversation's thread root (its progress card) and works in the conversation's folder: a code task in its own git
+ * worktree, merged by Workbarn when it finishes. Throws when the queue is not running or the task is refused.
+ */
+export async function startUserParallelTask(input: UserParallelInput): Promise<AutoTaskView> {
+  if (!current || !currentSession) throw new Error('The Auto worker queue is not running.');
+  const origin = await conversationRoot(currentSession, input.conversationId);
+  if (origin.worker) throw new Error('A worker conversation cannot start parallel tasks.');
+  const task = current.dispatch(
+    {
+      rootId: origin.rootId,
+      scope: input.scopeOf(origin.extra) ?? '',
+      ...(origin.workspace ? { project: origin.workspace } : {}),
+    },
+    {
+      title: input.title,
+      brand: input.brand,
+      model: input.model,
+      ...(input.effort ? { effort: input.effort } : {}),
+      prompt: input.prompt,
+      kind: input.kind,
+      fallbackBrand: input.brand === 'claude' ? 'codex' : 'claude',
+    },
+    { startedBy: 'user' }
+  );
+  return taskView(task);
+}
+
+/** What became of a message sent while the agent was busy. */
+export type BusySendResult = { mode: BusySendMode; reason: string; task?: AutoTaskView };
+
+const ROOM_REASON: Record<ParallelBlock, string> = {
+  off: '并行功能没有运行',
+  capacity: '并行的 agent 已满',
+  memory: '空闲内存不够',
+  cpu: 'CPU 很忙',
+  gpu: 'GPU 很忙',
+};
+
+/**
+ * A message the user sent while the conversation's agent was busy (renderer request `busySend`): judged (rules, then
+ * the brain), and when it is a separate job and the machine has room, started at once as a parallel worker of this
+ * conversation; otherwise the renderer queues it (or, for `now`, hands it to the busy agent).
+ */
+export async function busySend(
+  input: Omit<ParallelJudgeInput, 'git'> & { conversationId: string; rootId: string; workspace?: string },
+  deps: {
+    judge: (input: ParallelJudgeInput & { rootId: string }) => Promise<ParallelJudgement>;
+    scopeOf: UserParallelInput['scopeOf'];
+  }
+): Promise<BusySendResult> {
+  const git = input.workspace ? (await repoRoot(defaultGit, input.workspace).catch((): null => null)) !== null : false;
+  const judgement = await deps.judge({ ...input, git });
+  if (judgement.mode !== 'parallel' || !judgement.task) return { mode: judgement.mode, reason: judgement.reason };
+  const room = await parallelRoom();
+  if ('reason' in room)
+    return {
+      mode: 'queue',
+      reason: `${judgement.reason}，但${ROOM_REASON[room.reason]}${room.percent ? `（${room.percent}%）` : ''} → 排队`,
+    };
+  try {
+    const task = await startUserParallelTask({
+      conversationId: input.conversationId,
+      ...judgement.task,
+      prompt: parallelPrompt(input.text, input.running),
+      scopeOf: deps.scopeOf,
+    });
+    return { mode: 'parallel', reason: judgement.reason, task };
+  } catch (error) {
+    return { mode: 'queue', reason: `没能启动并行 agent（${(error as Error).message.slice(0, 80)}）→ 排队` };
+  }
 }
 
 /** A non-negative number from the settings file, or the default. */
@@ -209,6 +333,7 @@ export function startAutoWorkers(input: AutoStartInput): () => void {
     stored.tasks
   );
   current = workers;
+  currentSession = session;
 
   const removeRoutes = registerAiRoutes('/auto/', (pathname, body) =>
     handleAutoRequest(
@@ -254,6 +379,9 @@ export function startAutoWorkers(input: AutoStartInput): () => void {
     stopTurns();
     removeRoutes();
     knowledge.memoryCallerLinked = undefined;
-    if (current === workers) current = null;
+    if (current === workers) {
+      current = null;
+      currentSession = null;
+    }
   };
 }

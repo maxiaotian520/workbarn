@@ -835,7 +835,11 @@
     "historyAlert": "تعداد درخواست‌های تاریخچه غیرعادی است ({{n}} در دقیقهٔ گذشته). این می‌تواند برنامه را کند کند؛ بستن این زبانه آن را متوقف می‌کند.",
     "forSeconds": "{{n}} ثانیه است",
     "forMinutes": "{{n}} دقیقه است",
-    "forHours": "{{n}} ساعت است"
+    "forHours": "{{n}} ساعت است",
+    "mainAgent": "agent اصلی",
+    "survivor": "فرمان پس‌زمینه (پیش از راه‌اندازی دوباره شروع شده)",
+    "parallelAgent": "عامل موازی",
+    "waitingTurn": "در انتظار شروع"
   },
   "auto": {
     "option": "Auto",
@@ -850,7 +854,19 @@
       "image": "تصویر یا درخواست نقاشی ← Codex (مدل تصویر دارد)",
       "quota": "سهمیهٔ عامل فعلی رو به پایان است ← عامل دیگر",
       "progress": "پرسش دربارهٔ پیشرفت ← مدل استاندارد، تلاش کم",
-      "brain": "انتخاب‌شده توسط Auto"
+      "brain": "انتخاب‌شده توسط Auto",
+      "followUp": "پیگیری کوتاه → بدون تغییر",
+      "short": "پیام کوتاه → agent فعلی حفظ شد"
+    },
+    "latest": {
+      "title": "آخرین پیام",
+      "chose": "{{choice}} ({{reason}})",
+      "fallback": "این بار انتخاب نشد ({{why}})؛ agent و مدل فعلی حفظ شد"
+    },
+    "why": {
+      "timeout": "مهلت تمام شد",
+      "error": "خطا رخ داد",
+      "noAnswer": "پاسخی از Auto دریافت نشد"
     }
   },
   "autoTasks": {
@@ -910,5 +926,10 @@
     "typeDefault": "type default",
     "inherited": "inherited",
     "inheritedNote": "What the launch did not name is inherited from the main agent's turn"
+  },
+  "busySend": {
+    "judging": "در حال تصمیم: اجرای موازی یا صف…",
+    "parallel": "یک عامل موازی شروع شد ({{who}}): {{reason}}",
+    "queued": "در صف: پس از پایان کار فعلی خودکار فرستاده می‌شود. {{reason}}"
   }
 }

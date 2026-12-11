@@ -254,6 +254,10 @@ export type PlatformAction =
   | 'turnSettings'
   /** Records the settings a turn started with (`{ conversationId, entry: TurnSetting }`). */
   | 'turnSettingsNote'
+  | 'busySend'
+  | 'backgroundSurvivors'
+  | 'backgroundStopSurvivors'
+  | 'autoStopAll'
   | 'libraryScan'
   | 'libraryRead'
   | 'librarySave'
@@ -320,6 +324,8 @@ export type AutoTaskView = {
   effort?: string;
   /** The brand the task was dispatched to before it ran out of usage. */
   switchedFrom?: AutoBrand;
+  /** Started for a message the user sent while the agent was busy (run in parallel). */
+  startedBy?: 'user';
   kind: 'code' | 'other';
   state: AutoTaskState;
   waitReason?: AutoWaitReason;

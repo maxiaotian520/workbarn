@@ -71,7 +71,8 @@ const TaskHeader: React.FC<{ task: AutoTaskView; now: number }> = ({ task, now }
       <span className='shrink-0 text-12px text-t-secondary'>
         {[
           task.brand,
-          task.model || (task.switchedFrom ? t('conversation.autoTasks.defaultModel') : ''),
+          // No model named (or the brand was switched): the worker runs on its brand's default model.
+          task.model || t('conversation.autoTasks.defaultModel'),
           task.effort,
           task.switchedFrom ? t('conversation.autoTasks.switchedFrom', { brand: task.switchedFrom }) : '',
         ]

@@ -20,7 +20,13 @@ import {
  */
 
 type ConversationInfo = { rootId: string; backend?: string; extra: Record<string, unknown> };
-type Entry = { turns: TurnSetting[]; info?: ConversationInfo; loading: Promise<void> };
+type Entry = {
+  turns: TurnSetting[];
+  info?: ConversationInfo;
+  loading: Promise<void>;
+  /** When a recorder last claimed a turn start (set at once, before the record is written). */
+  claimedAt?: number;
+};
 
 const NO_TURNS: TurnSetting[] = [];
 const NO_STARTS: number[] = [];
@@ -82,13 +88,33 @@ function ensureLoaded(conversationId: string): Entry {
 
 const turnsOf = (conversationId: string): TurnSetting[] => entries.get(conversationId)?.turns ?? NO_TURNS;
 
-/** The settings the conversation has now: what its agent reports, the stored ones filling the gaps. */
-export function currentTurnSetting(conversationId: string, at: number): TurnSetting | null {
+/**
+ * The settings the conversation has now: what its agent reports, the stored ones filling the gaps. `includePending`
+ * false leaves out values accepted for the next turn (when looking back at the turn that runs now).
+ */
+export function currentTurnSetting(
+  conversationId: string,
+  at: number,
+  { includePending = true }: { includePending?: boolean } = {}
+): TurnSetting | null {
   const info = entries.get(conversationId)?.info;
   return combineSettings(
-    settingFromOptions(getLatestConfigOptions(conversationId), at, info?.backend),
+    settingFromOptions(getLatestConfigOptions(conversationId, { includePending }), at, info?.backend),
     settingFromExtra(info?.extra, at)
   );
+}
+
+/**
+ * A turn that started before its agent reported its settings was recorded from the stored ones, which can be stale
+ * (they are not kept up to date by every switch). Once the agent has reported them, the record takes those instead.
+ */
+function confirmStoredTurn(conversationId: string, startedAt: number): void {
+  const last = turnsOf(conversationId).at(-1);
+  // Only the record of the turn that just ended (an older one may have run with other settings).
+  if (!last || last.at < startedAt || last.source !== 'stored') return;
+  const live = currentTurnSetting(conversationId, last.at, { includePending: false });
+  if (live?.source !== 'agent') return;
+  recordTurn(conversationId, last.auto ? { ...live, auto: last.auto } : live);
 }
 
 function recordTurn(conversationId: string, entry: TurnSetting): void {
@@ -117,25 +143,34 @@ export function useTurnRecorder(conversationId: string | undefined, isProcessing
 
   const observe = useCallback(() => {
     if (!conversationId) return;
-    const info = entries.get(conversationId)?.info;
-    if (!info) return;
+    const entry = entries.get(conversationId);
+    if (!entry?.info) return;
     const now = processing.current;
     const previous = was.current;
     if (previous === now) return;
     was.current = now;
-    if (!now) return;
+    if (!now) {
+      if (previous && entry.claimedAt) confirmStoredTurn(conversationId, entry.claimedAt);
+      return;
+    }
     const at = Date.now();
-    const lastAt = turnsOf(conversationId).at(-1)?.at ?? 0;
+    const lastAt = Math.max(turnsOf(conversationId).at(-1)?.at ?? 0, entry.claimedAt ?? 0);
     if (at - lastAt < (previous === null ? MID_TURN_GAP_MS : SAME_START_MS)) return;
-    const setting = currentTurnSetting(conversationId, at);
-    if (!setting) return;
-    const pick = takeAutoPick(conversationId, info.rootId, info.backend, at);
-    recordTurn(
-      conversationId,
-      pick
-        ? { ...setting, auto: { backend: pick.backend, model: pick.model, effort: pick.effort, reason: pick.reason } }
-        : setting
-    );
+    // Claimed at once, so a second recorder of the conversation skips this start while the details are re-read.
+    entry.claimedAt = at;
+    // The stored settings may have changed since they were loaded (a switch, a worker that changed brand).
+    void readInfo(conversationId).then((info) => {
+      entry.info = info;
+      const setting = currentTurnSetting(conversationId, at);
+      if (!setting) return;
+      const pick = takeAutoPick(conversationId, info.rootId, info.backend, at);
+      recordTurn(
+        conversationId,
+        pick
+          ? { ...setting, auto: { backend: pick.backend, model: pick.model, effort: pick.effort, reason: pick.reason } }
+          : setting
+      );
+    });
   }, [conversationId]);
 
   useEffect(() => {

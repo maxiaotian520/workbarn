@@ -835,7 +835,11 @@
     "historyAlert": "履歴の読み込みが異常に多くなっています（直近 1 分間に {{n}} 回）。アプリが重くなることがあります。このタブを閉じると止まります。",
     "forSeconds": "{{n}} 秒経過",
     "forMinutes": "{{n}} 分経過",
-    "forHours": "{{n}} 時間経過"
+    "forHours": "{{n}} 時間経過",
+    "mainAgent": "メイン agent",
+    "survivor": "バックグラウンドコマンド（再起動前に開始）",
+    "parallelAgent": "並列エージェント",
+    "waitingTurn": "開始待ち"
   },
   "auto": {
     "option": "Auto",
@@ -850,7 +854,19 @@
       "image": "画像・お絵描きの依頼 → Codex（画像モデルあり）",
       "quota": "現在のエージェントは利用上限に近い → もう一方へ",
       "progress": "進捗の確認 → 標準モデル・低い推論強度",
-      "brain": "Auto が選択"
+      "brain": "Auto が選択",
+      "followUp": "短い追加入力 → そのまま",
+      "short": "短いメッセージ → 現在の agent のまま"
+    },
+    "latest": {
+      "title": "直近のメッセージ",
+      "chose": "{{choice}}（{{reason}}）",
+      "fallback": "今回は選択できませんでした（{{why}}）。現在の agent とモデルのままです"
+    },
+    "why": {
+      "timeout": "タイムアウト",
+      "error": "エラー",
+      "noAnswer": "Auto から応答なし"
     }
   },
   "autoTasks": {
@@ -910,5 +926,10 @@
     "typeDefault": "タイプ既定",
     "inherited": "継承",
     "inheritedNote": "起動時に指定のない項目はメインエージェントの設定を継承"
+  },
+  "busySend": {
+    "judging": "判断中：並列実行か順番待ちか…",
+    "parallel": "並列エージェントを開始しました（{{who}}）：{{reason}}",
+    "queued": "順番待ちに追加しました。現在のタスクが終わると自動で送信します。{{reason}}"
   }
 }

@@ -118,7 +118,11 @@ export class AutoWorkers {
   }
 
   /** Queues a task; returns it. Dependencies must be tasks of the same dispatcher. */
-  dispatch(origin: DispatchOrigin, input: DispatchInput, extra: Pick<AutoTask, 'reviewOf'> = {}): AutoTask {
+  dispatch(
+    origin: DispatchOrigin,
+    input: DispatchInput,
+    extra: Pick<AutoTask, 'reviewOf' | 'startedBy'> = {}
+  ): AutoTask {
     const title = input.title.trim().slice(0, 120);
     const prompt = input.prompt.trim();
     if (!title || !prompt) throw new Error('A task needs a title and a prompt.');
@@ -148,6 +152,7 @@ export class AutoWorkers {
         ? { fallbackBrand: input.fallbackBrand }
         : {}),
       ...(extra.reviewOf ? { reviewOf: extra.reviewOf } : {}),
+      ...(extra.startedBy ? { startedBy: extra.startedBy } : {}),
       state: 'queued',
       createdAt: this.deps.now(),
     };
@@ -158,11 +163,11 @@ export class AutoWorkers {
   }
 
   /** Stops a task (queued or running); tasks that depend on it fail when the queue reaches them. */
-  async cancel(id: string): Promise<AutoTask> {
+  async cancel(id: string, by: 'dispatcher' | 'user' = 'dispatcher'): Promise<AutoTask> {
     const task = this.require(id);
     if (FINAL_STATES.has(task.state)) return task;
     const conversationId = task.state === 'running' ? task.conversationId : undefined;
-    this.finish(task, { state: 'cancelled', error: 'Cancelled by the dispatcher.' });
+    this.finish(task, { state: 'cancelled', error: `Cancelled by the ${by}.` });
     if (conversationId) await this.deps.cancel(conversationId).catch((): undefined => undefined);
     void this.pump();
     return task;
@@ -348,6 +353,30 @@ export class AutoWorkers {
     }
     if (turn.quota) return this.finish(task, { state: 'failed', error: turn.reply.slice(0, 500), result: turn.reply });
     this.finish(task, { state: 'done', result: turn.reply });
+    this.mergeForUser(task);
+  }
+
+  /**
+   * A task the user started (no dispatcher to call auto_merge) is merged when it finishes, and again when the review
+   * a risky change got is done; what needs the user waits on the progress card as usual.
+   */
+  private mergeForUser(task: AutoTask): void {
+    const owner = task.reviewOf ? this.tasks.get(task.reviewOf) : task;
+    if (owner?.startedBy !== 'user' || owner.kind !== 'code') return;
+    if (owner.state !== 'done') return;
+    void this.merge(owner.id).catch((): undefined => undefined);
+  }
+
+  /**
+   * Whether another worker may start now: below the worker limit and, counting workers still loading, above the
+   * free-memory floor (the conversation's own agent already runs, so the floor always applies here).
+   */
+  capacity(): { ok: true } | { ok: false; reason: 'capacity' | 'memory' } {
+    const settings = this.settings();
+    const running = this.list().filter((item) => item.state === 'running' || item.state === 'queued').length;
+    if (running >= settings.maxWorkers) return { ok: false, reason: 'capacity' };
+    if (this.freeAfterRampUp() < settings.memoryFloorGb * GB) return { ok: false, reason: 'memory' };
+    return { ok: true };
   }
 
   private finish(task: AutoTask, patch: Partial<AutoTask>): void {

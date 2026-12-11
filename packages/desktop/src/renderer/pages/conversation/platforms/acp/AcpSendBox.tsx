@@ -61,6 +61,7 @@ import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conve
 import { useAcpInitialMessage } from './useAcpInitialMessage';
 import BackgroundStepList from '@/renderer/components/layout/Navigation/BackgroundActivity/BackgroundStepList';
 import { useBackgroundSteps } from './useBackgroundSteps';
+import { useBusySend, useWorkerSteps } from './useBusySend';
 import { useTurnRecorder } from '@/renderer/pages/conversation/Messages/acp/useTurnSettings';
 import TaskStatusChip, { stopTaskFollowUp } from './TaskStatusChip';
 import type { UseAcpMessageReturn } from './useAcpMessage';
@@ -323,7 +324,14 @@ const AcpSendBox: React.FC<{
     !runtimeView.view.hydrated || runtimeView.view.hasBackendRuntime,
     isBusy
   );
-  const backgroundRunning = !teamRuntime && !isBusy && background.steps.length > 0;
+  // Parallel agents started for messages sent while the agent was busy run on their own: also background work.
+  const workers = useWorkerSteps(conversation_id);
+  const runningSteps = useMemo(
+    () => (workers.steps.length ? [...background.steps, ...workers.steps] : background.steps),
+    [background.steps, workers.steps]
+  );
+  const backgroundRunning = !teamRuntime && !isBusy && runningSteps.length > 0;
+  const routeBusySend = useBusySend(conversation_id, backend, supportsMidturnDelivery);
   const sendBlockedHintRef = useLatestRef(teamRuntime?.sendBlockedHint);
   const handleStopRef = useLatestRef<() => Promise<void>>(() => (teamRuntime?.onStop ?? handleStop)());
   const executeCommandRef = useLatestRef<
@@ -576,6 +584,19 @@ Please check your local CLI tool authentication status`,
     if (teamRuntime?.sendBlockedHint) {
       Message.warning(teamRuntime.sendBlockedHint);
       return false;
+    }
+    // Sent while the agent answers: a separate job runs at once beside it (a parallel agent) when the machine has
+    // room; a message that has to wait for the current task is queued and sent by itself when the agent is free.
+    const answering = !teamRuntime && commandQueueRuntimeGate.isProcessing && !isCancelling;
+    const route = answering ? await routeBusySend(message) : undefined;
+    if (route === 'parallel' || route === 'queue') {
+      const files = collectChatFileRefs(uploadFile, atPath);
+      const sessions = selectedSessions.length > 0 ? selectedSessions : undefined;
+      if (route === 'queue' && !enqueue({ input: message, files, sessions }, { autoSend: true })) return false;
+      clearFiles();
+      setSelectedSessions([]);
+      emitter.emit('acp.selected.file.clear');
+      return;
     }
     if (!supportsMidturnDelivery && isBusy) {
       Message.warning(
@@ -867,9 +888,13 @@ Please check your local CLI tool authentication status`,
     if (!turnId) {
       resetState();
       resetActiveExecution('stop');
-      // The reply already ended but sub-agents still run: ending the agent process ends them.
+      // The reply already ended but sub-agents still run: ending the agent process ends them. Background commands
+      // that outlived their agent (e.g. across an app restart) are ended by themselves.
       if (recycle && backgroundRunning) {
-        if (await recycleRuntimeAfterStop(conversation_id, runtimeView)) background.markStopped();
+        const survivorsStopped = (await background.stopSurvivors()) && (await workers.stop());
+        const inAgent = background.steps.some((step) => !step.survivorPath);
+        const recycled = !inAgent || (await recycleRuntimeAfterStop(conversation_id, runtimeView));
+        if (recycled && survivorsStopped) background.markStopped();
         else Message.warning(t('conversation.stopBackgroundFailed'));
       }
       return;
@@ -889,7 +914,8 @@ Please check your local CLI tool authentication status`,
     }
     // Stop means everything: also end sub-agents and background commands still running inside the agent process.
     if (recycle && stopped && !teamRuntime) {
-      const recycled = await recycleRuntimeAfterStop(conversation_id, runtimeView);
+      const survivorsStopped = (await background.stopSurvivors()) && (await workers.stop());
+      const recycled = (await recycleRuntimeAfterStop(conversation_id, runtimeView)) && survivorsStopped;
       if (recycled) background.markStopped();
       else Message.warning(t('conversation.stopBackgroundFailed'));
     }
@@ -947,13 +973,24 @@ Please check your local CLI tool authentication status`,
     [effectiveHandleStop, enqueue, executeCommand, prioritize, remove, supportsMidturnDelivery]
   );
   const sendBoxWidthClass = getChatSurfaceWidthClass();
+  // Outside group chats a message sent while the agent answers is judged (parallel agent, queue, or handed over);
+  // only while the reply is being stopped or the agent is not ready does a non-supporting agent refuse it.
+  const sendBlockedWhileBusy =
+    !supportsMidturnDelivery &&
+    isBusy &&
+    (Boolean(teamRuntime) || !commandQueueRuntimeGate.isProcessing || isCancelling);
 
   return (
     <div className={`${sendBoxWidthClass} flex flex-col mt-auto mb-16px`}>
-      {/* The call that started it may be far up and folded away, so what still runs is always listed here. */}
-      {!teamRuntime && background.steps.length > 0 && (
+      {/* The call that started it may be far up and folded away, so what still runs is always listed here, with
+          the agent answering now and the model and effort of each. */}
+      {!teamRuntime && (runningSteps.length > 0 || runtimeView.isProcessing) && (
         <div className='mb-8px max-h-200px overflow-y-auto shrink-0' data-testid='background-steps'>
-          <BackgroundStepList steps={background.steps} conversationId={conversation_id} />
+          <BackgroundStepList
+            steps={runningSteps}
+            conversationId={conversation_id}
+            main={runtimeView.isProcessing ? agent_name || backend : undefined}
+          />
         </div>
       )}
       <CommandQueuePanel
@@ -996,9 +1033,9 @@ Please check your local CLI tool authentication status`,
         active={teamRuntime?.isActive}
         onFocused={teamRuntime?.onFocus}
         disabled={false}
-        sendDisabled={!supportsMidturnDelivery && isBusy}
+        sendDisabled={sendBlockedWhileBusy}
         sendDisabledTooltip={
-          !supportsMidturnDelivery && isBusy
+          sendBlockedWhileBusy
             ? (teamRuntime?.sendBlockedHint ??
               t('conversation.commandQueue.midturnBlockedSendHint', {
                 defaultValue:
@@ -1112,7 +1149,7 @@ Please check your local CLI tool authentication status`,
               <Tooltip content={t('conversation.backgroundRunningHint')}>
                 <span className='flex items-center gap-4px text-12px text-t-secondary' data-testid='background-running'>
                   <Loading theme='outline' size='12' className='loading' />
-                  {t('conversation.backgroundRunning', { count: background.steps.length })}
+                  {t('conversation.backgroundRunning', { count: runningSteps.length })}
                 </span>
               </Tooltip>
             )}

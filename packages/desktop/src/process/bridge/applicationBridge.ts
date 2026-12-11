@@ -29,7 +29,14 @@ import type { IStartOnBootStatus } from '@/common/adapter/ipcBridge';
 import { restartApplication } from './restartApplication';
 import { showNotification } from './notificationBridge';
 import { MAX_AUTO_CONTINUES, taskLoop } from '@process/startup/taskLoop';
-import { autoTasksView, decideAutoTask, startAutoWorkers } from '@process/services/workbarn/auto';
+import {
+  autoTasksView,
+  busySend,
+  decideAutoTask,
+  startAutoWorkers,
+  stopAutoTasks,
+} from '@process/services/workbarn/auto';
+import { backgroundSurvivors, stopBackgroundSurvivors } from '@process/services/workbarn/processTools';
 import i18n from '@process/services/i18n';
 import {
   DESK_ACTIONS,
@@ -239,6 +246,36 @@ export function initApplicationBridge(): void {
     // 任务管家: the task state beside a send box, and "the user pressed stop" (no automatic follow-up then).
     // Auto agent phase 2: the worker tasks of one conversation (progress card).
     if (action === 'autoTasks') return autoTasksView(String(payload.rootId ?? ''));
+    if (action === 'autoStopAll') return stopAutoTasks(String(payload.rootId ?? ''));
+    // A message sent while the agent is busy: run it in parallel now, or tell the renderer to queue it / hand it over.
+    if (action === 'busySend') {
+      const text = (key: string): string => (typeof payload[key] === 'string' ? (payload[key] as string) : '');
+      const conversationId = text('conversationId');
+      if (!conversationId || !text('text').trim()) throw new Error('Invalid busy send.');
+      return busySend(
+        {
+          conversationId,
+          rootId: text('rootId') || conversationId,
+          text: text('text'),
+          running: text('running'),
+          backend: text('backend') || 'claude',
+          model: text('model') || undefined,
+          effort: text('effort') || undefined,
+          midTurn: payload.midTurn === true,
+          workspace: text('workspace') || undefined,
+        },
+        {
+          judge: (input) => service.router.judgeParallel(input),
+          scopeOf: (extra) => service.knowledge.conversationScope(extra),
+        }
+      );
+    }
+    // Background commands that outlived their agent (e.g. across an app restart): which still run, and stopping them.
+    if (action === 'backgroundSurvivors' || action === 'backgroundStopSurvivors') {
+      const paths = Array.isArray(payload.paths) ? payload.paths.slice(0, 200) : [];
+      if (action === 'backgroundStopSurvivors') return stopBackgroundSurvivors(paths);
+      return Object.fromEntries(await backgroundSurvivors(paths));
+    }
     // The user's "Allow merge" / "Don't merge" on the progress card (never the dispatcher's word).
     if (action === 'autoTaskDecision') {
       const decision = payload.decision;

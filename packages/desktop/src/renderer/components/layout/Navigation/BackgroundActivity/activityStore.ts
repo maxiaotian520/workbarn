@@ -27,6 +27,13 @@ export type BackgroundStep = {
   startedAt: number;
   /** Started to outlive the call that launched it, so it runs on while the agent does other things. */
   detached: boolean;
+  /**
+   * A background command that outlived the agent that started it (e.g. across an app restart): its stored row was
+   * settled, but a process still writes this output file. Stopping it ends those processes, not the agent.
+   */
+  survivorPath?: string;
+  /** A parallel agent (Auto worker) of the conversation: whether it runs or waits for its turn. */
+  worker?: 'running' | 'queued';
 };
 
 export type LocalActivitySnapshot = {

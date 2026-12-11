@@ -835,7 +835,11 @@
     "historyAlert": "Unusually many history requests ({{n}} in the last minute). This can slow the app down; closing this tab stops it.",
     "forSeconds": "for {{n}} s",
     "forMinutes": "for {{n}} min",
-    "forHours": "for {{n}} h"
+    "forHours": "for {{n}} h",
+    "mainAgent": "Main agent",
+    "survivor": "Background command (started before restart)",
+    "parallelAgent": "Parallel agent",
+    "waitingTurn": "waiting to start"
   },
   "auto": {
     "option": "Auto",
@@ -850,7 +854,19 @@
       "image": "Picture or drawing request → Codex (has an image model)",
       "quota": "The current agent is close to its usage limit → the other agent",
       "progress": "Progress question → standard model, low effort",
-      "brain": "Picked by Auto"
+      "brain": "Picked by Auto",
+      "followUp": "Short follow-up → kept as is",
+      "short": "Short message → kept the current agent"
+    },
+    "latest": {
+      "title": "Latest message",
+      "chose": "{{choice}} ({{reason}})",
+      "fallback": "Could not choose this time ({{why}}); kept the current agent and model"
+    },
+    "why": {
+      "timeout": "timed out",
+      "error": "an error occurred",
+      "noAnswer": "no answer from Auto"
     }
   },
   "autoTasks": {
@@ -910,5 +926,10 @@
     "typeDefault": "type default",
     "inherited": "inherited",
     "inheritedNote": "What the launch did not name is inherited from the main agent's turn"
+  },
+  "busySend": {
+    "judging": "Deciding: run in parallel or queue…",
+    "parallel": "Started a parallel agent ({{who}}): {{reason}}",
+    "queued": "Queued: sent automatically when the current task ends. {{reason}}"
   }
 }

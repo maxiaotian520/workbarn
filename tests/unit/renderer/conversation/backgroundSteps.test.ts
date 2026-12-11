@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { TMessage } from '@/common/chat/chatLib';
-import { backgroundStepsOf, listRunningSteps } from '@/renderer/pages/conversation/platforms/acp/useBackgroundSteps';
+import {
+  backgroundStepsOf,
+  listRunningSteps,
+  survivorCandidates,
+} from '@/renderer/pages/conversation/platforms/acp/useBackgroundSteps';
 
 const step = (id: string, status: string, created_at: number, content: Record<string, unknown> = {}): TMessage =>
   ({
@@ -93,5 +97,38 @@ describe('listRunningSteps', () => {
     const steps = listRunningSteps([command, launch, reading], 0);
     expect(backgroundStepsOf(steps, true).map((item) => item.key)).toEqual(['cmd', 'sub']);
     expect(backgroundStepsOf(steps, false).map((item) => item.key)).toEqual(['cmd', 'sub', 'read']);
+  });
+});
+
+describe('survivorCandidates', () => {
+  const bg = (id: string, status: string, created_at: number, file = `D:\\t\\claude\\h\\s\\tasks\\${id}.output`) =>
+    step(id, status, created_at, {
+      name: 'Bash',
+      args: { command: 'sleep 99', description: 'Wait', run_in_background: true },
+      output: `Command running in background with ID: ${id}. Output is being written to: ${file}. You will be notified`,
+    });
+  const now = 10 * 24 * 60 * 60 * 1000;
+
+  it('lists settled background commands with their output file, not running or finished ones', () => {
+    const list = [
+      bg('canceled', 'canceled', now - 1000),
+      bg('error', 'error', now - 1000),
+      bg('running', 'running', now - 1000),
+      bg('done', 'completed', now - 1000),
+      step('fg', 'canceled', now - 1000, {
+        args: { command: 'ls' },
+        output: 'Output is being written to: D:\\x.output',
+      }),
+    ];
+    expect(survivorCandidates(list, 0, now).map((item) => [item.message.id, item.path])).toEqual([
+      ['canceled', 'D:\\t\\claude\\h\\s\\tasks\\canceled.output'],
+      ['error', 'D:\\t\\claude\\h\\s\\tasks\\error.output'],
+    ]);
+  });
+
+  it('skips commands older than two days or started before the user stopped everything', () => {
+    const list = [bg('old', 'canceled', now - 3 * 24 * 60 * 60 * 1000), bg('stopped', 'canceled', now - 5000)];
+    expect(survivorCandidates(list, 0, now).map((item) => item.message.id)).toEqual(['stopped']);
+    expect(survivorCandidates(list, now - 1000, now)).toEqual([]);
   });
 });

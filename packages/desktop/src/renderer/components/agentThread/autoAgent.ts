@@ -1,3 +1,4 @@
+import { useCallback, useSyncExternalStore } from 'react';
 import { buildEditedInput } from '@renderer/hooks/editResend/editedTurns';
 import { ipcBridge } from '@/common';
 import type { AutoDecision, AutoRouteRequest, AutoRuleHit, AutoSignal } from '@/common/platformTypes';
@@ -67,8 +68,36 @@ const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp|svg|heic|heif|tiff?|avif)$/i;
 export const hasImageFile = (files: ChatFileRef[]): boolean =>
   files.some((file) => IMAGE_FILE.test(file.kind === 'project' ? file.relative_path : file.path));
 
-/** The main process answers within 3 s for the brain; this guards against a main process that never answers. */
-export const AUTO_DECISION_WAIT_MS = 5000;
+/**
+ * The main process answers within 10 s for the brain (`AUTO_BRAIN_TIMEOUT_MS`) plus the usage check; this guards
+ * against a main process that never answers.
+ */
+export const AUTO_DECISION_WAIT_MS = 13_000;
+
+/** The latest Auto decision of a conversation, for the Auto tag (including one that kept everything as it was). */
+export type LatestAutoDecision = Pick<AutoDecision, 'backend' | 'model' | 'effort' | 'reason' | 'ruleHit'> & {
+  at: number;
+};
+const latestDecisions = new Map<string, LatestAutoDecision>();
+const decisionListeners = new Set<() => void>();
+
+/** Remembers the latest decision for a conversation (its root id) while the app runs. */
+export function noteLatestAutoDecision(rootId: string, decision: LatestAutoDecision): void {
+  latestDecisions.set(rootId, decision);
+  decisionListeners.forEach((listener) => listener());
+}
+
+/** The latest Auto decision of a conversation (its root id), undefined before its first Auto message here. */
+export function useLatestAutoDecision(rootId: string | undefined): LatestAutoDecision | undefined {
+  const subscribe = useCallback((listener: () => void) => {
+    decisionListeners.add(listener);
+    return () => {
+      decisionListeners.delete(listener);
+    };
+  }, []);
+  const snapshot = useCallback(() => (rootId ? latestDecisions.get(rootId) : undefined), [rootId]);
+  return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
 
 const isDecision = (value: unknown): value is AutoDecision => {
   const row = value as Partial<AutoDecision> | null;
@@ -419,6 +448,13 @@ export async function runAutoTurn(turn: AutoTurn): Promise<boolean | string> {
   const { rootId, part, agents, input, files } = turn;
   if (noteAsked(rootId, input)) sendAutoSignal(rootId, 'reask');
   const decision = await requestAutoDecision(autoRequestOf(rootId, part, input, files));
+  // Shown by the Auto tag, so a decision that could not be made is not mistaken for one that kept the agent.
+  noteLatestAutoDecision(
+    rootId,
+    decision
+      ? { ...pickOf(decision), ruleHit: decision.ruleHit }
+      : { backend: part.backend, reason: '', ruleHit: 'fallback', at: Date.now() }
+  );
   if (!decision) return false;
   const note = decisionNote(decision);
   const sendInput = decision.parallel ? buildEditedInput(input, AUTO_DISPATCH_NOTE) : input;

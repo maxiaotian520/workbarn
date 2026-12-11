@@ -768,7 +768,8 @@ export const useConversationCommandQueue = ({
   );
 
   const enqueue = useCallback(
-    ({ input, files, sessions }: EnqueueCommandInput) => {
+    /** `autoSend`: send the queue by itself once the agent is free (a message queued to wait for the current task). */
+    ({ input, files, sessions }: EnqueueCommandInput, { autoSend = false }: { autoSend?: boolean } = {}) => {
       if (!enabled) {
         return null;
       }
@@ -791,6 +792,7 @@ export const useConversationCommandQueue = ({
       const nextState: ConversationCommandQueueState = {
         ...currentState,
         items: [...currentState.items, item],
+        ...(autoSend ? { mode: 'auto' as const, isPaused: false } : {}),
       };
       stateRef.current = nextState;
       logCommandQueue(conversation_id, 'enqueued', {

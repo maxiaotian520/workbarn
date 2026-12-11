@@ -626,3 +626,46 @@ describe('Auto worker settings after a switch to the fallback brand', () => {
     expect(taskView(switchTask({})).switchedFrom).toBeUndefined();
   });
 });
+
+describe('AutoWorkers: tasks the user started (parallel messages)', () => {
+  it('has room below the worker limit and the memory floor, counting queued tasks', async () => {
+    const h = harness({ maxWorkers: 2 });
+    expect(h.workers.capacity()).toEqual({ ok: true });
+    await h.dispatch('a');
+    h.state.free = 2 * GB;
+    expect(h.workers.capacity()).toEqual({ ok: false, reason: 'memory' });
+    h.state.free = 16 * GB;
+    await h.dispatch('b');
+    expect(h.workers.capacity()).toEqual({ ok: false, reason: 'capacity' });
+  });
+
+  it('merges a finished code task the user started by itself, without a dispatcher', async () => {
+    const h = harness();
+    const task = h.workers.dispatch(origin, input('fix', { kind: 'code' }), { startedBy: 'user' });
+    await h.workers.pump();
+    expect(task.startedBy).toBe('user');
+    expect(taskView(task).startedBy).toBe('user');
+    await h.finish(h.workers.get(task.id)!.conversationId!, 'fixed');
+    await vi.waitFor(() =>
+      expect(h.deps.merge).toHaveBeenCalledWith(expect.objectContaining({ id: task.id }), expect.anything())
+    );
+  });
+
+  it('leaves a dispatcher task and a user task that is not code to the dispatcher / the card', async () => {
+    const h = harness();
+    const dispatched = await h.dispatch('code', { kind: 'code' });
+    await h.finish(h.workers.get(dispatched.id)!.conversationId!, 'done');
+    const other = h.workers.dispatch(origin, input('read'), { startedBy: 'user' });
+    await h.workers.pump();
+    await h.finish(h.workers.get(other.id)!.conversationId!, 'read it');
+    expect(h.deps.merge).not.toHaveBeenCalled();
+  });
+
+  it('records who cancelled a task', async () => {
+    const h = harness();
+    const task = await h.dispatch('a');
+    await h.workers.cancel(task.id, 'user');
+    expect(h.workers.get(task.id)).toMatchObject({ state: 'cancelled', error: 'Cancelled by the user.' });
+    expect(h.cancelled).toEqual(['conv-1']);
+  });
+});

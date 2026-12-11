@@ -841,7 +841,11 @@
     "historyAlert": "Número incomum de solicitações de histórico ({{n}} no último minuto). Isso pode deixar o aplicativo lento; fechar esta aba interrompe.",
     "forSeconds": "há {{n}} s",
     "forMinutes": "há {{n}} min",
-    "forHours": "há {{n}} h"
+    "forHours": "há {{n}} h",
+    "mainAgent": "Agente principal",
+    "survivor": "Comando em segundo plano (iniciado antes de reiniciar)",
+    "parallelAgent": "Agente paralelo",
+    "waitingTurn": "aguardando início"
   },
   "auto": {
     "option": "Auto",
@@ -856,7 +860,19 @@
       "image": "Imagem ou pedido de desenho → Codex (tem modelo de imagem)",
       "quota": "O agente atual está perto do limite de uso → o outro agente",
       "progress": "Pergunta sobre o andamento → modelo padrão, esforço baixo",
-      "brain": "Escolhido pelo Auto"
+      "brain": "Escolhido pelo Auto",
+      "followUp": "Continuação curta → sem mudanças",
+      "short": "Mensagem curta → mantém o agente atual"
+    },
+    "latest": {
+      "title": "Última mensagem",
+      "chose": "{{choice}} ({{reason}})",
+      "fallback": "Não conseguiu escolher desta vez ({{why}}); mantidos o agente e o modelo atuais"
+    },
+    "why": {
+      "timeout": "tempo esgotado",
+      "error": "ocorreu um erro",
+      "noAnswer": "sem resposta do Auto"
     }
   },
   "autoTasks": {
@@ -916,5 +932,10 @@
     "typeDefault": "type default",
     "inherited": "inherited",
     "inheritedNote": "What the launch did not name is inherited from the main agent's turn"
+  },
+  "busySend": {
+    "judging": "Decidindo: executar em paralelo ou enfileirar…",
+    "parallel": "Agente paralelo iniciado ({{who}}): {{reason}}",
+    "queued": "Na fila: será enviado automaticamente quando a tarefa atual terminar. {{reason}}"
   }
 }

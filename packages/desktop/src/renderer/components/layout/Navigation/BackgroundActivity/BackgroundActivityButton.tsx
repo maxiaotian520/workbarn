@@ -8,6 +8,8 @@ import useSWR from 'swr';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
 import styles from './BackgroundActivity.module.css';
 import BackgroundStepList, { useElapsedText, useNow } from './BackgroundStepList';
+import { formatSetting } from '@/renderer/pages/conversation/Messages/acp/turnSettings';
+import { useLatestTurnSetting } from '@/renderer/pages/conversation/Messages/acp/useTurnSettings';
 import { activityLevel, type ActivityLevel, type ActivityRow } from './useBackgroundActivity';
 
 /** The small mark that says a conversation is busy: pulsing while it works, still when it needs the user. */
@@ -43,8 +45,11 @@ function ActivityRowView({
     getConversationOrNull(row.conversationId)
   );
   const elapsed = useElapsedText()(row.since, now);
+  const setting = useLatestTurnSetting(row.generating ? row.conversationId : undefined);
   const details: string[] = [];
   if (row.generating) details.push(t('conversation.backgroundActivity.answering'));
+  // The model and effort of the turn being answered.
+  if (row.generating && setting) details.push(formatSetting(setting));
   if (row.waitingConfirmation) details.push(t('conversation.backgroundActivity.waitingConfirmation'));
   if (row.backgroundSteps.length > 0) {
     details.push(t('conversation.backgroundActivity.backgroundSteps', { n: row.backgroundSteps.length }));

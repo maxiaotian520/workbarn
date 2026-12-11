@@ -836,7 +836,11 @@
     "historyAlert": "Ungewöhnlich viele Verlaufsanfragen ({{n}} in der letzten Minute). Das kann die App verlangsamen; das Schließen dieses Tabs beendet es.",
     "forSeconds": "seit {{n}} s",
     "forMinutes": "seit {{n}} Min.",
-    "forHours": "seit {{n}} Std."
+    "forHours": "seit {{n}} Std.",
+    "mainAgent": "Haupt-Agent",
+    "survivor": "Hintergrundbefehl (vor dem Neustart gestartet)",
+    "parallelAgent": "Paralleler Agent",
+    "waitingTurn": "wartet auf Start"
   },
   "auto": {
     "option": "Auto",
@@ -851,7 +855,19 @@
       "image": "Bild oder Zeichenwunsch → Codex (hat ein Bildmodell)",
       "quota": "Der aktuelle Agent ist nahe an seinem Nutzungslimit → der andere Agent",
       "progress": "Frage nach dem Stand → Standardmodell, geringer Aufwand",
-      "brain": "Von Auto gewählt"
+      "brain": "Von Auto gewählt",
+      "followUp": "Kurze Rückfrage → unverändert",
+      "short": "Kurze Nachricht → aktueller Agent bleibt"
+    },
+    "latest": {
+      "title": "Letzte Nachricht",
+      "chose": "{{choice}} ({{reason}})",
+      "fallback": "Diesmal keine Auswahl ({{why}}); aktueller Agent und Modell bleiben"
+    },
+    "why": {
+      "timeout": "Zeitüberschreitung",
+      "error": "Fehler",
+      "noAnswer": "keine Antwort von Auto"
     }
   },
   "autoTasks": {
@@ -911,5 +927,10 @@
     "typeDefault": "type default",
     "inherited": "inherited",
     "inheritedNote": "What the launch did not name is inherited from the main agent's turn"
+  },
+  "busySend": {
+    "judging": "Wird entschieden: parallel ausführen oder einreihen…",
+    "parallel": "Paralleler Agent gestartet ({{who}}): {{reason}}",
+    "queued": "Eingereiht: wird automatisch gesendet, wenn die aktuelle Aufgabe endet. {{reason}}"
   }
 }

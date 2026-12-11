@@ -83,6 +83,11 @@ export type AutoTask = {
   review?: { taskId: string; head: string };
   /** A review task: the task whose change it reviews (never merged itself). */
   reviewOf?: string;
+  /**
+   * Started for a message the user sent while the conversation's agent was busy (run in parallel), not by an agent
+   * dispatching: no dispatcher merges it, so Workbarn merges its code change itself when it finishes.
+   */
+  startedBy?: 'user';
 };
 
 /**
@@ -152,6 +157,7 @@ export function taskView(task: AutoTask): AutoTaskView {
     model: task.switchedFrom ? '' : task.model,
     ...(workerEffort(task) ? { effort: workerEffort(task) } : {}),
     ...(task.switchedFrom ? { switchedFrom: task.switchedFrom } : {}),
+    ...(task.startedBy ? { startedBy: task.startedBy } : {}),
     kind: task.kind,
     state: task.state,
     ...(task.waitReason && task.state === 'queued' ? { waitReason: task.waitReason } : {}),

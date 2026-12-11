@@ -7,8 +7,12 @@ export const AUTO_BRAIN_MIN_CHARS = 200;
 export const AUTO_FOLLOW_UP_MAX_CHARS = 12;
 /** A CLI that used this much of any usage window gets no new messages while the other brand has room. */
 export const AUTO_QUOTA_PERCENT = 90;
-/** Phase 0 measured `claude -p` sonnet low at 1.85 s median; anything slower keeps the current agent. */
-export const AUTO_BRAIN_TIMEOUT_MS = 3000;
+/**
+ * Phase 0 measured `claude -p` sonnet low at 1.85 s median, but a cold start of the CLI alone can take 3 s: with a 3 s
+ * limit the brain timed out in real use and Auto kept the current agent. Anything slower than this keeps it.
+ * A draft is usually judged while it is typed (`autoPrepare`), so the send rarely waits this long.
+ */
+export const AUTO_BRAIN_TIMEOUT_MS = 10_000;
 export const AUTO_BRAIN_SETTINGS = { model: 'sonnet', effort: 'low' } as const;
 
 const IMAGE_REQUEST = [
