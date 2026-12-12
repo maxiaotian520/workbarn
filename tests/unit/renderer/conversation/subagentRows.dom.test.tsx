@@ -618,6 +618,14 @@ describe('the latest Auto decision', () => {
     expect(screen.getByTestId('auto-reason-tag')).not.toHaveAttribute('data-failed');
     expect(handOff).not.toHaveBeenCalled();
   });
+
+  it('shows the Auto tag only while Auto answers, even after Auto chose a part', () => {
+    const part = { id: 'root-8', name: 'Claude Code 2', conversation: { extra: { workbarn_auto_rule: 'short' } } };
+    const { rerender } = render(<AutoReasonTag parts={[part]} active />);
+    expect(screen.getByTestId('auto-reason-tag')).toBeInTheDocument();
+    rerender(<AutoReasonTag parts={[part]} active={false} />);
+    expect(screen.queryByTestId('auto-reason-tag')).toBeNull();
+  });
 });
 
 describe('background work that outlives its agent, and parallel agents', () => {

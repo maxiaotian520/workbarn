@@ -27,8 +27,8 @@ export function latestDecisionText(decision: LatestAutoDecision, t: TFunction): 
 }
 
 /**
- * A small "Auto" tag beside the agent switcher of an Auto conversation (or one with parts Auto chose); its popover
- * says, for every part Auto chose, which agent answers and why.
+ * A small "Auto" tag beside the agent switcher while Auto answers the conversation; its popover says, for every
+ * part Auto chose, which agent answers and why. Switched back to a fixed agent, the tag goes away.
  */
 export default function AutoReasonTag({
   parts,
@@ -48,7 +48,7 @@ export default function AutoReasonTag({
     const note = autoNoteOf(part.conversation);
     return note ? [{ id: part.id, name: part.name, reason: autoReasonText(note, t) }] : [];
   });
-  if (!active && !chosen.length) return null;
+  if (!active) return null;
   const content = (
     <div className='flex flex-col gap-4px max-w-320px' data-testid={`${testId}-reasons`}>
       {latest && (
@@ -81,7 +81,7 @@ export default function AutoReasonTag({
     <Popover content={content} trigger='hover' position='bottom'>
       <Tag
         size='small'
-        color={failed ? 'orange' : active ? 'arcoblue' : 'gray'}
+        color={failed ? 'orange' : 'arcoblue'}
         className='shrink-0 cursor-default'
         data-testid={testId}
         data-failed={failed ? 'true' : undefined}
