@@ -3323,6 +3323,7 @@ export type I18nKey =
   | 'settings.usage.loading'
   | 'settings.usage.loggedIn'
   | 'settings.usage.loggedOut'
+  | 'settings.usage.loginButtonHint'
   | 'settings.usage.loginHint'
   | 'settings.usage.method'
   | 'settings.usage.noLimits'

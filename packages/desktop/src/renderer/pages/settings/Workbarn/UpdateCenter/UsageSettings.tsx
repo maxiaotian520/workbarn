@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Alert, Button, Card, Message, Progress, Space, Spin, Tag, Typography } from '@arco-design/web-react';
-import { Refresh } from '@icon-park/react';
+import { Login, Refresh } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import type { CliUsage, CliUsageState, CliUsageWindow, UsageEngine } from '@/common/platformTypes';
@@ -14,14 +14,30 @@ export const USAGE_SWR_KEY = 'workbarn.usageStatus';
 const USAGE_POLL_MS = 60_000;
 const NAMES: Record<UsageEngine, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' };
 // Gemini CLI signs in from its own first run (or `/auth` inside it); it has no separate login command.
-const LOGIN_COMMANDS: Record<UsageEngine, string> = {
-  claude: 'claude auth login',
-  codex: 'codex login',
-  gemini: 'gemini',
-};
+const GEMINI_LOGIN_COMMAND = 'gemini';
 
 const fetchUsage = async (force = false): Promise<CliUsageState | undefined> =>
   window.workbarnAPI ? ((await window.workbarnAPI.request('usageStatus', { force })) as CliUsageState) : undefined;
+
+/**
+ * "Sign in" for the main Claude Code / Codex login. It opens a terminal pointed at the folder Workbarn really
+ * uses; `claude auth login` typed in an ordinary terminal would sign in the user's own folder instead.
+ */
+function MainLoginButton({ engine }: { engine: 'claude' | 'codex' }): React.ReactElement {
+  const { t } = useTranslation();
+  const login = (): void => {
+    if (!window.workbarnAPI) return;
+    void window.workbarnAPI
+      .request('accountLogin', { engine, main: true })
+      .then(() => Message.info(t('update.workbarn.accountLoginOpened')))
+      .catch((error: Error) => Message.error(t('update.workbarn.accountActionFailed', { error: error?.message })));
+  };
+  return (
+    <Button size='mini' icon={<Login />} onClick={login} data-testid={'usage-login-' + engine}>
+      {t('update.workbarn.accountLogin')}
+    </Button>
+  );
+}
 
 const formatTime = (iso: string): string => new Date(iso).toLocaleString();
 const progressStatus = (percent: number): 'normal' | 'warning' | 'error' =>
@@ -106,7 +122,14 @@ function UsageCard({
           </div>
         )}
         {!usage.loggedIn && !usage.error && (
-          <Alert type='info' content={t('settings.usage.loginHint', { command: LOGIN_COMMANDS[usage.engine] })} />
+          <Alert
+            type='info'
+            content={
+              usage.engine === 'gemini'
+                ? t('settings.usage.loginHint', { command: GEMINI_LOGIN_COMMAND })
+                : t('settings.usage.loginButtonHint')
+            }
+          />
         )}
         {usage.error && <Alert type='warning' content={t('settings.usage.failed', { reason: usage.error })} />}
         {usage.loggedIn && (
@@ -180,7 +203,11 @@ const UsageSettings: React.FC = () => {
           {data &&
             (['claude', 'codex'] as const).map((engine) => (
               <Space key={engine} direction='vertical' className='w-full' size={12}>
-                <UsageCard usage={data[engine]} title={t('update.workbarn.accountMain', { name: NAMES[engine] })} />
+                <UsageCard
+                  usage={data[engine]}
+                  title={t('update.workbarn.accountMain', { name: NAMES[engine] })}
+                  actions={<MainLoginButton engine={engine} />}
+                />
                 <CliAccountsSection
                   engine={engine}
                   title={NAMES[engine]}

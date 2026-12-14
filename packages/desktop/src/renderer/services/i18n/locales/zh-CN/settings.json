@@ -1458,6 +1458,7 @@
     "loggedIn": "已登录",
     "loggedOut": "未登录",
     "loginHint": "在终端运行 {{command}} 登录后再刷新。",
+    "loginButtonHint": "还没登录。点右上角「登录」，在打开的窗口里完成登录，再点「刷新」。",
     "limits": "用量限额",
     "noLimits": "CLI 没有返回用量数据。",
     "interactiveOnly": "Gemini CLI 只在它自己的会话里显示用量：运行 gemini 后输入 /stats 查看。",

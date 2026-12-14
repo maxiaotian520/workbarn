@@ -1459,6 +1459,7 @@
     "loggedIn": "ログイン済み",
     "loggedOut": "未ログイン",
     "loginHint": "ターミナルで {{command}} を実行してログインし、更新してください。",
+    "loginButtonHint": "未ログインです。右上の「ログイン」を押し、開いたウィンドウでログインを済ませてから「更新」を押してください。",
     "limits": "使用量の上限",
     "noLimits": "CLI から使用量データが返されませんでした。",
     "interactiveOnly": "Gemini CLI の使用量は自身のセッション内でのみ表示されます。gemini を起動して /stats と入力してください。",

@@ -1457,6 +1457,7 @@
     "loggedIn": "Sesión iniciada",
     "loggedOut": "Sin sesión",
     "loginHint": "Ejecuta {{command}} en un terminal para iniciar sesión y luego actualiza.",
+    "loginButtonHint": "Sin sesión. Pulsa Iniciar sesión arriba, termina en la ventana que se abre y luego pulsa Actualizar.",
     "limits": "Límites de uso",
     "noLimits": "La CLI no informó límites de uso.",
     "interactiveOnly": "Gemini CLI solo muestra su cuota dentro de su propia sesión: ejecuta gemini y escribe /stats.",

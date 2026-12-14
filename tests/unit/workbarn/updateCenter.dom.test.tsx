@@ -3,6 +3,7 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SWRConfig } from 'swr';
+import { Message } from '@arco-design/web-react';
 import type { CliUpdateState, CliUsageState, PlatformState } from '@/common/platformTypes';
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/renderer/pages/settings/components/SettingsPageWrapper', () => ({
@@ -336,8 +337,20 @@ describe('usage and accounts settings', () => {
     await renderUsage();
     const codex = screen.getByTestId('usage-card-codex');
     expect(codex.textContent).toContain('settings.usage.loggedOut');
-    expect(codex.textContent).toContain('settings.usage.loginHint');
+    // The hint points at the Sign in button, not at a terminal command that would sign in another folder.
+    expect(codex.textContent).toContain('settings.usage.loginButtonHint');
+    expect(codex.textContent).not.toContain('settings.usage.loginHint');
     expect(codex.querySelectorAll('[data-testid="usage-window"]')).toHaveLength(0);
+  });
+
+  it('has a Sign in button on each main account that opens the main login', async () => {
+    const info = vi.spyOn(Message, 'info').mockImplementation(() => () => undefined);
+    const request = await renderUsage();
+    expect(screen.getByTestId('usage-card-claude').querySelector('[data-testid="usage-login-claude"]')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('usage-login-codex'));
+    await waitFor(() => expect(request).toHaveBeenCalledWith('accountLogin', { engine: 'codex', main: true }));
+    await waitFor(() => expect(info).toHaveBeenCalledWith('update.workbarn.accountLoginOpened'));
+    info.mockRestore();
   });
 
   it('shows errors and credits, and refresh bypasses the cache', async () => {

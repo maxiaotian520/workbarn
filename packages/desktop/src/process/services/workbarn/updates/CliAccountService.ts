@@ -65,8 +65,20 @@ export class CliAccountService {
 
   /** Open a terminal window that runs the CLI's own login with this account's folder. */
   login(engine: CliEngine, dir: string): void {
+    this.openLogin(engine, { ...process.env, [ACCOUNT_ENV[engine]]: this.owned(dir) });
+  }
+
+  /**
+   * Sign in the main account: the folder this process points the CLI at (Workbarn's own `cli-home` folder once
+   * in use, else the user's). A login typed in an ordinary terminal lands in the user's folder instead, which
+   * Workbarn does not read once its own folder is in use.
+   */
+  loginMain(engine: CliEngine): void {
+    this.openLogin(engine, { ...process.env });
+  }
+
+  private openLogin(engine: CliEngine, env: NodeJS.ProcessEnv): void {
     const command = ['&', `'${cliPath(engine).replace(/'/g, "''")}'`, ...LOGIN_ARGS[engine]].join(' ');
-    const env = { ...process.env, [ACCOUNT_ENV[engine]]: this.owned(dir) };
     delete env.ELECTRON_RUN_AS_NODE;
     // A detached child of the GUI process gets no console at all, so the window must come from
     // `start`, which always opens a new terminal window; the account folder rides along in env.

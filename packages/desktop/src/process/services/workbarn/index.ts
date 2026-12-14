@@ -874,6 +874,10 @@ export class WorkbarnService {
         return this.accounts.prepare(cliEngine(payload.engine), payload.shareInstructions === true);
       case 'accountLogin': {
         const engine = cliEngine(payload.engine);
+        if (payload.main === true) {
+          this.accounts.loginMain(engine);
+          return { ok: true };
+        }
         const dir = this.accounts.owned(String(payload.dir));
         this.accounts.refreshInstructions(engine, dir);
         this.accounts.login(engine, dir);

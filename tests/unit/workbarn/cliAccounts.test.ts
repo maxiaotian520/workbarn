@@ -138,6 +138,25 @@ describe('account folders in the main process', () => {
     }
   });
 
+  it('signs the main account in to the folder Workbarn itself uses', () => {
+    const { root, service, spawn } = setup();
+    const before = process.env.CLAUDE_CONFIG_DIR;
+    const own = path.join(root, 'data', 'cli-home', 'claude');
+    process.env.CLAUDE_CONFIG_DIR = own;
+    try {
+      service.loginMain('claude');
+      const [, args, options] = spawn.mock.calls[0] as unknown as [string, string[], { env: NodeJS.ProcessEnv }];
+      expect(args[3]).toMatch(/'.+claude(\.exe)?' auth login""$/);
+      // Not the user's own ~/.claude: a login there is never read while Workbarn's folder is in use.
+      expect(options.env.CLAUDE_CONFIG_DIR).toBe(own);
+      expect(options.env.ELECTRON_RUN_AS_NODE).toBeUndefined();
+    } finally {
+      if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = before;
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('lists its account folders with their CLI, and nothing else', () => {
     const { service, root } = setup();
     try {

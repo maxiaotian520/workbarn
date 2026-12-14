@@ -1457,6 +1457,7 @@
     "loggedIn": "Angemeldet",
     "loggedOut": "Nicht angemeldet",
     "loginHint": "Führen Sie {{command}} in einem Terminal aus, um sich anzumelden, und aktualisieren Sie dann.",
+    "loginButtonHint": "Nicht angemeldet. Klicke oben auf Anmelden, schließe die Anmeldung im geöffneten Fenster ab und klicke dann auf Aktualisieren.",
     "limits": "Nutzungslimits",
     "noLimits": "Die CLI hat keine Nutzungslimits gemeldet.",
     "interactiveOnly": "Gemini CLI zeigt sein Kontingent nur in der eigenen Sitzung: gemini starten und /stats eingeben.",

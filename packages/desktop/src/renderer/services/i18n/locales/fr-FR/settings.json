@@ -1457,6 +1457,7 @@
     "loggedIn": "Connecté",
     "loggedOut": "Non connecté",
     "loginHint": "Exécutez {{command}} dans un terminal pour vous connecter, puis actualisez.",
+    "loginButtonHint": "Non connecté. Cliquez sur Se connecter en haut, terminez la connexion dans la fenêtre qui s’ouvre, puis cliquez sur Actualiser.",
     "limits": "Limites d’utilisation",
     "noLimits": "La CLI n’a signalé aucune limite d’utilisation.",
     "interactiveOnly": "Gemini CLI n'affiche son quota que dans sa propre session : lancez gemini et tapez /stats.",

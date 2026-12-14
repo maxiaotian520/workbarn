@@ -1460,6 +1460,7 @@
     "loggedIn": "Conectado",
     "loggedOut": "Não conectado",
     "loginHint": "Execute {{command}} em um terminal para entrar e depois atualize.",
+    "loginButtonHint": "Não conectado. Clique em Entrar acima, conclua o login na janela que abrir e depois clique em Atualizar.",
     "limits": "Limites de uso",
     "noLimits": "O CLI não informou limites de uso.",
     "interactiveOnly": "O Gemini CLI só mostra a cota dentro da própria sessão: execute gemini e digite /stats.",

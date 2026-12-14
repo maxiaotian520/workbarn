@@ -1457,6 +1457,7 @@
     "loggedIn": "Signed in",
     "loggedOut": "Not signed in",
     "loginHint": "Run {{command}} in a terminal to sign in, then refresh.",
+    "loginButtonHint": "Not signed in. Press Sign in above, finish signing in in the window that opens, then press Refresh.",
     "limits": "Usage limits",
     "noLimits": "The CLI did not report any usage limits.",
     "interactiveOnly": "Gemini CLI shows its quota only inside its own session: run gemini and type /stats.",

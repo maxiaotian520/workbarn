@@ -1459,6 +1459,7 @@
     "loggedIn": "已登入",
     "loggedOut": "未登入",
     "loginHint": "在終端機執行 {{command}} 登入後再重新整理。",
+    "loginButtonHint": "尚未登入。點右上角「登入」，在開啟的視窗完成登入，再按「重新整理」。",
     "limits": "用量限額",
     "noLimits": "CLI 沒有回傳用量資料。",
     "interactiveOnly": "Gemini CLI 只在它自己的工作階段裡顯示用量：執行 gemini 後輸入 /stats 查看。",

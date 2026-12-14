@@ -1457,6 +1457,7 @@
     "loggedIn": "Oturum açık",
     "loggedOut": "Oturum açılmadı",
     "loginHint": "Oturum açmak için terminalde {{command}} komutunu çalıştırın, ardından yenileyin.",
+    "loginButtonHint": "Oturum açık değil. Yukarıdaki Giriş yap düğmesine basın, açılan pencerede girişi tamamlayın, sonra Yenile’ye basın.",
     "limits": "Kullanım sınırları",
     "noLimits": "CLI herhangi bir kullanım sınırı bildirmedi.",
     "interactiveOnly": "Gemini CLI kotasını yalnızca kendi oturumunda gösterir: gemini'yi çalıştırıp /stats yazın.",
