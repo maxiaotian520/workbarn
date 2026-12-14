@@ -3,7 +3,8 @@ import type { RoutingComplexity } from '@/common/platformTypes';
 /**
  * Temporary Codex model rule (user, 2026-12-06; review it in the weekly maintenance):
  * - gpt-6.2 models are blocked except gpt-6.2-astra (6.2 tested poorly);
- * - gpt-6.1 is the main model; complex work uses only gpt-6.1-* or gpt-6.2-astra;
+ * - gpt-6.1 is the main model; complex work uses gpt-6.1-*, gpt-6.2-astra or gpt-6.3-astra (added 2026-12-12: the
+ *   strongest Codex model, medium by default, never low);
  * - models older than 6.1 (gpt-6-*, gpt-5.*) are allowed only for trivial work.
  * Applies to every automatic choice (Auto, the allocation brain, Auto workers, defaults); a model the user picks by
  * hand in a conversation is left alone.
@@ -12,7 +13,7 @@ export const CODEX_MAIN_MODEL = 'gpt-6.1-sol';
 export const CODEX_ALLOWED_62 = 'gpt-6.2-astra';
 
 export const CODEX_POLICY_TEXT =
-  'Codex model rule (temporary): never choose a gpt-6.2 model except gpt-6.2-astra. gpt-6.1-sol (or gpt-6.1-terra) is the main Codex model; gpt-6.2-astra only for the hardest work. Codex models older than 6.1 (gpt-6-*, gpt-5.*) only for trivial work.';
+  'Codex model rule (temporary): never choose a gpt-6.2 model except gpt-6.2-astra. gpt-6.1-sol (or gpt-6.1-terra) is the main Codex model; gpt-6.3-astra (medium, or high; never low) for code migrations across many files, long build/test/fix loops and the hardest work, gpt-6.2-astra only when 6.3 is not offered. Codex models older than 6.1 (gpt-6-*, gpt-5.*) only for trivial work.';
 
 /** `gpt-6.1-sol` → 6.1, `gpt-6-luna` → 6, anything else → undefined. */
 export function codexVersion(id: string): number | undefined {

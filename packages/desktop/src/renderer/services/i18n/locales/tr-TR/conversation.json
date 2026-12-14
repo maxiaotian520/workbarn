@@ -869,7 +869,8 @@
       "timeout": "zaman aşımı",
       "error": "bir hata oluştu",
       "noAnswer": "Auto'dan yanıt yok"
-    }
+    },
+    "saveFailed": "Auto ayarı kaydedilemedi. Lütfen tekrar deneyin."
   },
   "autoTasks": {
     "inProgress": "Devam eden görevler: {{count}}",

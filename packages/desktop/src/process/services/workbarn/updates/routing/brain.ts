@@ -1,5 +1,6 @@
 import type { CliEngine, RoutingComplexity, RoutingKind, RoutingSettings } from '@/common/platformTypes';
-import { CODEX_POLICY_TEXT, codexChoices, enforceCodexModel } from './codexPolicy';
+import { AUTO_NEVER_ANSWER_MODELS, AUTO_NEVER_EFFORTS } from './autoProfiles';
+import { CODEX_POLICY_TEXT, codexChoices, codexMainModel, enforceCodexModel } from './codexPolicy';
 
 /** One selectable model; `efforts` empty means "use the request-wide effort list". */
 export type BrainChoice = { value: string; label?: string; efforts?: string[] };
@@ -18,6 +19,10 @@ export type BrainRequest = {
   candidates?: BrainCandidate[];
   /** kind=auto: the editable brand-strengths table (`auto-profiles.json`). */
   profiles?: unknown;
+  /** kind=auto: the scenario table (scenario → brand, model, effort) from `auto-profiles.json`. */
+  scenarios?: unknown;
+  /** kind=auto: the conversation's latest messages, newest first, and who answered each. */
+  recent?: Array<{ said: string; answeredBy: string }>;
 };
 export type BrainResult = { model?: string; effort?: string; complexity: RoutingComplexity; reason: string };
 
@@ -91,8 +96,10 @@ export const AUTO_BRAIN_SYSTEM_PROMPT = [
   'You are the Workbarn Auto agent dispatcher. The user is about to send ONE chat message; pick which CLI agent brand answers it, with which model and reasoning effort.',
   'Candidates lists each brand with the models and efforts it offers. Profiles describes what each brand is good at, its relative cost and its model tiers; follow it.',
   'current is the brand and model answering now. Switching brand costs the conversation state (only text is handed over), so switch only when the other brand is clearly better for this message; otherwise keep the current brand.',
-  'Rate complexity first (trivial, simple, moderate, complex, critical), then choose the cheapest model and the lowest effort that will still answer well: trivial questions need a small model at low effort, multi-file code or long reasoning needs a strong model at high effort.',
+  'recent lists the latest messages of this conversation (newest first) and who answered each. Conversations change course: chatting and research often turn into writing code. Judge THIS message: once the work becomes code, debugging or logic, the claude rows of the scenario table apply even if codex answered so far; once it becomes images or dedicated writing, the codex rows apply. Within a brand, move the model and effort up or down with the work.',
+  'Scenarios is the table the user decided (scenario → brand, model, effort): rate complexity (trivial, simple, moderate, complex, critical), find the row that fits what THIS message asks and use its brand, model and effort; a note on the row says when to go one step up. When no row fits, take the nearest row with the cheaper setting.',
   'Writing split: when the main deliverable of the message is writing (an article, report, long document, proposal, long email, rewriting or polishing a text), choose codex with gpt-6.1-sol at medium effort or higher. Replies that come with a code, logic or operations task stay with the brand doing that task (claude by default).',
+  `Never choose these models to answer: ${AUTO_NEVER_ANSWER_MODELS.join(', ')}. Never choose these efforts: ${AUTO_NEVER_EFFORTS.join(', ')} (only the user picks them by hand).`,
   CHECK_TIER_TEXT,
   CODEX_POLICY_TEXT,
   'Copy brand, model and effort exactly from the candidates. Use an empty string for model or effort to keep the current or default value.',
@@ -126,6 +133,8 @@ export function brainInput(request: BrainRequest): string {
         efforts: candidate.efforts,
       })),
       profiles: request.profiles,
+      scenarios: request.scenarios,
+      recent: request.recent?.length ? request.recent : undefined,
       task: excerpt(request.task),
     });
   return JSON.stringify({
@@ -183,6 +192,9 @@ export function brainOutput(raw: string): unknown {
  * Accept only values the target session or CLI catalog actually offers. An unknown model is
  * dropped (the current model stays); an effort the chosen model does not support is dropped too.
  */
+/** The effort that only the user may pick, whatever is being allocated (see `validateBrainResult`). */
+const PERSISTENT_EFFORT = 'persistent';
+
 export function validateBrainResult(value: unknown, request: BrainRequest): BrainResult {
   const row = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
   const text = (key: string): string => (typeof row[key] === 'string' ? (row[key] as string).trim() : '');
@@ -190,7 +202,9 @@ export function validateBrainResult(value: unknown, request: BrainRequest): Brai
   const reference =
     chosen || request.models.find((model) => model.value === request.current?.model) || request.models[0];
   const efforts = reference?.efforts?.length ? reference.efforts : request.efforts;
-  const offered = efforts.includes(text('effort')) ? text('effort') : undefined;
+  // `persistent` (gpt-6.3-astra) keeps one task running for many hours: never an automatic choice, for any target.
+  const asked = text('effort') === PERSISTENT_EFFORT ? 'high' : text('effort');
+  const offered = efforts.includes(asked) ? asked : undefined;
   const effort = request.kind === 'routine' ? capRoutineEffort(offered, efforts) : offered;
   const complexity = COMPLEXITIES.includes(text('complexity') as RoutingComplexity)
     ? (text('complexity') as RoutingComplexity)
@@ -222,6 +236,12 @@ export type AutoBrainResult = {
  * kind=auto: the brand must be one of the candidates (else the result is unusable and the caller keeps the current
  * agent); a model that brand does not offer is dropped, and so is an effort the chosen model does not support.
  */
+/** The standard model of a brand among the offered ones (Claude sonnet, Codex its main model), or undefined. */
+function standardModel(brand: string, offered: string[]): string | undefined {
+  if (brand === 'claude') return offered.includes('sonnet') ? 'sonnet' : undefined;
+  return offered.length ? codexMainModel(offered) : undefined;
+}
+
 export function validateAutoBrainResult(value: unknown, request: BrainRequest): AutoBrainResult {
   const row = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
   const text = (key: string): string => (typeof row[key] === 'string' ? (row[key] as string).trim() : '');
@@ -241,10 +261,19 @@ export function validateAutoBrainResult(value: unknown, request: BrainRequest): 
           request.engine === 'codex' ? request.current?.model : undefined
         )
       : chosen?.value;
+  const effort = efforts.includes(text('effort')) ? text('effort') : undefined;
   return {
     brand: candidate.brand,
-    model,
-    effort: efforts.includes(text('effort')) ? text('effort') : undefined,
+    // The light models never answer the user: the brand's standard model takes over (or the current one stays).
+    model:
+      model && AUTO_NEVER_ANSWER_MODELS.includes(model)
+        ? standardModel(
+            candidate.brand,
+            candidate.models.map((row) => row.value)
+          )
+        : model,
+    // Auto never raises effort above high by itself.
+    effort: effort && AUTO_NEVER_EFFORTS.includes(effort) ? (efforts.includes('high') ? 'high' : undefined) : effort,
     parallel: text('mode') === 'parallel',
     complexity,
     reason: text('reason').slice(0, 120),

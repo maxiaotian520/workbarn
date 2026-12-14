@@ -867,7 +867,8 @@
       "timeout": "délai dépassé",
       "error": "une erreur est survenue",
       "noAnswer": "pas de réponse d'Auto"
-    }
+    },
+    "saveFailed": "Impossible d'enregistrer le réglage Auto. Veuillez réessayer."
   },
   "autoTasks": {
     "inProgress": "Tâches en cours : {{count}}",

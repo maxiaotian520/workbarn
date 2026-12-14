@@ -1,7 +1,8 @@
+import { AUTO_NEVER_EFFORTS, scenarioText } from '../updates/routing/autoProfiles';
 /**
  * The Auto dispatcher's MCP tools (design §4.2), served by Workbarn's memory MCP server (memory/worker.ts) to
  * conversations whose server knows its caller (`--caller`). Each tool is a thin client of the app's local API
- * (`/auto/*`, see api.ts). No Node or Electron imports: this file is bundled into the memory worker.
+ * (`/auto/*`, see api.ts). No Electron imports: this file is bundled into the memory worker (Node).
  */
 
 /** Task states after which auto_wait stops waiting for a task. */
@@ -41,6 +42,9 @@ export function autoTools(
         'kind "code": the worker gets its own git worktree of this project (branch auto/<taskId>) and its changes are merged later with auto_merge; kind "other": research, documents, analysis; it writes files into its own output folder. ' +
         'dependsOn: task ids that must finish first; a task depending on exactly one task of the same brand and model continues in that worker conversation (and worktree). ' +
         'Cross-brand review is automatic: auto_merge itself dispatches a review of a risky change to the OTHER brand (you do not dispatch or do reviews yourself). ' +
+        'Pick brand, model and effort for each part from this table (the user decided it):\n' +
+        scenarioText() +
+        `\nNever above high effort (${AUTO_NEVER_EFFORTS.join(', ')} are turned into high). ` +
         'Returns {taskId}; then auto_wait / auto_status, auto_result, auto_merge.',
       inputSchema: {
         type: 'object',
@@ -50,7 +54,7 @@ export function autoTools(
           model: {
             type: 'string',
             description:
-              'Model id of that brand, e.g. "claude-opus-5-5" or "gpt-6.1-sol". Codex: no gpt-6.2 model except gpt-6.2-astra; models older than 6.1 are replaced by gpt-6.1-sol.',
+              'Model id of that brand, e.g. "claude-opus-5-5" or "gpt-6.1-sol". Codex: no gpt-6.2 model except gpt-6.2-astra; gpt-6.3-astra is allowed (medium or high); models older than 6.1 are replaced by gpt-6.1-sol.',
           },
           effort: { type: 'string', description: 'Reasoning effort, e.g. low, medium, high.' },
           prompt: {

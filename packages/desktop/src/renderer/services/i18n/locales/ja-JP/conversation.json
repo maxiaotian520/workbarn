@@ -867,7 +867,8 @@
       "timeout": "タイムアウト",
       "error": "エラー",
       "noAnswer": "Auto から応答なし"
-    }
+    },
+    "saveFailed": "Auto の設定を保存できませんでした。もう一度お試しください。"
   },
   "autoTasks": {
     "inProgress": "進行中のタスク: {{count}}",

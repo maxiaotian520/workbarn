@@ -101,6 +101,14 @@ describe('AutoWorkers: concurrency and resources', () => {
     expect(h.started.map((task) => task.title)).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 
+  it('never runs a worker above high effort (xhigh and up become high)', async () => {
+    const h = harness();
+    expect((await h.dispatch('a', { effort: 'max' })).effort).toBe('high');
+    expect((await h.dispatch('b', { effort: 'ultracode' })).effort).toBe('high');
+    expect((await h.dispatch('c', { effort: 'medium' })).effort).toBe('medium');
+    // A message the user sent while the agent was busy keeps the effort the user picked.
+    expect(h.workers.dispatch(origin, input('d', { effort: 'max' }), { startedBy: 'user' }).effort).toBe('max');
+  });
   it('starts no worker below the memory floor, but always one when none runs', async () => {
     const h = harness();
     h.state.free = 2 * GB;
@@ -325,6 +333,8 @@ describe('the dispatcher MCP tools', () => {
     expect(Object.keys(dispatch.properties)).toEqual(expect.arrayContaining(['dependsOn', 'fallbackBrand', 'effort']));
     // The cross-brand review is explained to the dispatcher.
     expect(tools[0].description).toMatch(/OTHER brand/);
+    // The scenario table the user decided is in the dispatcher's instructions.
+    expect(tools[0].description).toMatch(/multi-file change, refactor, hard bug → claude opus high/);
     // The dispatcher can no longer report a review or the user's OK itself.
     const merge = tools[4].inputSchema as { properties: Record<string, unknown> };
     expect(Object.keys(merge.properties)).toEqual(['id']);
@@ -667,5 +677,16 @@ describe('AutoWorkers: tasks the user started (parallel messages)', () => {
     await h.workers.cancel(task.id, 'user');
     expect(h.workers.get(task.id)).toMatchObject({ state: 'cancelled', error: 'Cancelled by the user.' });
     expect(h.cancelled).toEqual(['conv-1']);
+  });
+});
+
+describe('a message sent while the agent is busy (outside Auto)', () => {
+  it('may move to the other brand only in an Auto conversation', async () => {
+    const { userFallback } = await import('@/process/services/workbarn/auto/index');
+    expect(userFallback({ workbarn_auto: true }, 'claude')).toEqual({ fallbackBrand: 'codex' });
+    expect(userFallback({ workbarn_auto: true }, 'codex')).toEqual({ fallbackBrand: 'claude' });
+    // Auto off (or never on): the agent the user picked runs, and waits for usage instead of switching.
+    expect(userFallback({ workbarn_auto: false }, 'claude')).toEqual({});
+    expect(userFallback({}, 'codex')).toEqual({});
   });
 });

@@ -867,7 +867,8 @@
       "timeout": "timed out",
       "error": "an error occurred",
       "noAnswer": "no answer from Auto"
-    }
+    },
+    "saveFailed": "Could not save the Auto setting. Please try again."
   },
   "autoTasks": {
     "inProgress": "Tasks in progress: {{count}}",

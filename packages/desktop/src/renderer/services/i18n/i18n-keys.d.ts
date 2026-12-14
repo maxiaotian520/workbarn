@@ -522,6 +522,7 @@ export type I18nKey =
   | 'conversation.auto.rule.progress'
   | 'conversation.auto.rule.quota'
   | 'conversation.auto.rule.short'
+  | 'conversation.auto.saveFailed'
   | 'conversation.auto.tooltip'
   | 'conversation.auto.why.error'
   | 'conversation.auto.why.noAnswer'

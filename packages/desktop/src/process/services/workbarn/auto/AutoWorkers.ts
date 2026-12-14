@@ -11,6 +11,7 @@ import {
   type AutoWaitReason,
   type MergeResult,
 } from './types';
+import { AUTO_NEVER_EFFORTS } from '../updates/routing/autoProfiles';
 import { enforceCodexModel } from '../updates/routing/codexPolicy';
 import { otherBrand, parseVerdict, reviewPrompt } from './review';
 import type { MergeOptions } from './worktrees';
@@ -143,7 +144,16 @@ export class AutoWorkers {
         input.brand === 'codex'
           ? (enforceCodexModel(input.model.trim(), 'moderate', []) ?? input.model.trim())
           : input.model.trim(),
-      ...(input.effort ? { effort: input.effort } : {}),
+      // Auto never runs a worker above high effort (user decision 2026-12-11); a message the user sent while the agent
+      // was busy keeps the effort the user picked.
+      ...(input.effort
+        ? {
+            effort:
+              extra.startedBy !== 'user' && AUTO_NEVER_EFFORTS.includes(input.effort.trim())
+                ? 'high'
+                : input.effort.trim(),
+          }
+        : {}),
       prompt,
       kind: input.kind,
       dependsOn,

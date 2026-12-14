@@ -34,7 +34,7 @@ import {
 } from './brain';
 import { loadAutoProfiles } from './autoProfiles';
 import {
-  AUTO_BRAIN_MIN_CHARS,
+  AUTO_KEEP_MAX_CHARS,
   AUTO_BRAIN_SETTINGS,
   AUTO_BRAIN_TIMEOUT_MS,
   AUTO_QUOTA_PERCENT,
@@ -72,6 +72,8 @@ const AUTO_USAGE_WAIT_MS = 300;
 const AUTO_SIGNAL_WINDOW_MS = 60 * 60 * 1000;
 /** A brain call prepared while the user typed is reused by a send of the same draft within this time. */
 const AUTO_PREPARE_TTL_MS = 2 * 60 * 1000;
+/** Earlier messages of the conversation shown to the Auto brain (from its decision log, 80 characters each). */
+const AUTO_RECENT_MESSAGES = 5;
 /** Prepared brain calls kept at most (the oldest go first). */
 const AUTO_PREPARE_MAX = 32;
 
@@ -220,10 +222,11 @@ export class TaskRouter {
     return result ? { model: result.model, effort: result.effort } : explicit;
   }
   /**
-   * The Auto agent's choice for one message of an Auto conversation. Rules decide at once (image → Codex, short
-   * follow-up → keep, current brand ≥ 90% of its usage → the other brand); only long messages (≥ 200 characters) or
-   * the first message of the conversation ask the brain (sonnet low, 3 s). Anything else, or a brain timeout or error,
-   * keeps the current agent and model. Every decision is logged with its root, rule and latency. When the same draft
+   * The Auto agent's choice for one message of an Auto conversation. Rules decide at once (image → Codex, progress
+   * question → light settings, a follow-up such as "继续" → keep, current brand ≥ 90% of its usage → the other brand);
+   * every other message asks the brain (sonnet low, 10 s) with the conversation's latest messages, so the agent can
+   * change as the conversation moves on (chat → research → code). A brain timeout or error keeps the current agent
+   * and model. Every decision is logged with its root, rule and latency. When the same draft
    * was already prepared (`autoPrepare`), its brain call is reused instead of asking again.
    */
   async autoRoute(input: AutoRouteRequest, usage?: () => Promise<CliUsageState | null>): Promise<AutoDecision> {
@@ -306,8 +309,8 @@ export class TaskRouter {
     const current = String(input.backend || 'claude');
     const brand = asBrand(current);
     const profiles = loadAutoProfiles(this.directory);
-    const last = this.autoDecisions().find((row) => row.rootId === input.rootId);
-    const first = !last;
+    const mine = this.autoDecisions().filter((row) => row.rootId === input.rootId);
+    const last = mine[0];
     // After a progress question the next ordinary message goes back to the settings the conversation had before it.
     const back = last?.ruleHit === 'progress' && last.backend === current ? last.returnTo : undefined;
     const keep = (ruleHit: AutoRuleHit, reason: string): { decision: AutoOutcome } => ({
@@ -348,7 +351,7 @@ export class TaskRouter {
         },
       };
     }
-    if (isFollowUp(text)) return keep('followUp', 'Short follow-up → keep the current agent');
+    if (isFollowUp(text, AUTO_KEEP_MAX_CHARS)) return keep('followUp', 'Short follow-up → keep the current agent');
     if (brand && usage) {
       const state = await Promise.race([
         usage().catch((): null => null),
@@ -365,7 +368,6 @@ export class TaskRouter {
           },
         };
     }
-    if (text.length < AUTO_BRAIN_MIN_CHARS && !first) return keep('short', 'Short message → keep the current agent');
     const candidates: BrainCandidate[] = (['claude', 'codex'] as const).map((engine) => ({
       brand: engine,
       models: this.safeCatalog(engine),
@@ -380,6 +382,12 @@ export class TaskRouter {
       current: { model: input.model, effort: input.effort },
       candidates,
       profiles: profiles.brands,
+      scenarios: profiles.scenarios,
+      // Where the conversation has been going (newest first): what was said and who answered it.
+      recent: mine.slice(0, AUTO_RECENT_MESSAGES).map((row) => ({
+        said: row.task,
+        answeredBy: [row.backend ?? row.engine, row.model, row.effort].filter(Boolean).join(' '),
+      })),
     };
     // Everything the brain sees (agent, model, effort, catalogs, strengths table) plus the exact text.
     return { request, key: hash(JSON.stringify([input.rootId, text, brainInput(request)])) };

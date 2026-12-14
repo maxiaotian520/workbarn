@@ -113,6 +113,15 @@ export async function parallelRoom(): Promise<{ ok: true } | { ok: false; reason
   return { ok: true };
 }
 
+/**
+ * The fallback brand of a worker the user started by sending while the agent was busy: only an Auto conversation
+ * (flag on its thread root) may move to the other brand when this one runs out of usage. Otherwise the agent the user
+ * picked is the one that runs; it waits for usage instead (user decision 2026-12-11: no automatic switch outside Auto).
+ */
+export function userFallback(rootExtra: Record<string, unknown>, brand: AutoBrand): { fallbackBrand?: AutoBrand } {
+  return rootExtra.workbarn_auto === true ? { fallbackBrand: brand === 'claude' ? 'codex' : 'claude' } : {};
+}
+
 /** A message the user sent while the agent was busy, to run in parallel by its own worker. */
 export type UserParallelInput = {
   conversationId: string;
@@ -135,6 +144,13 @@ export async function startUserParallelTask(input: UserParallelInput): Promise<A
   if (!current || !currentSession) throw new Error('The Auto worker queue is not running.');
   const origin = await conversationRoot(currentSession, input.conversationId);
   if (origin.worker) throw new Error('A worker conversation cannot start parallel tasks.');
+  // Auto is a flag on the thread root; a later part of the thread does not carry it.
+  const rootExtra =
+    origin.rootId === input.conversationId
+      ? origin.extra
+      : await conversationRoot(currentSession, origin.rootId)
+          .then((root) => root.extra)
+          .catch((): Record<string, unknown> => ({}));
   const task = current.dispatch(
     {
       rootId: origin.rootId,
@@ -148,7 +164,7 @@ export async function startUserParallelTask(input: UserParallelInput): Promise<A
       ...(input.effort ? { effort: input.effort } : {}),
       prompt: input.prompt,
       kind: input.kind,
-      fallbackBrand: input.brand === 'claude' ? 'codex' : 'claude',
+      ...userFallback(rootExtra, input.brand),
     },
     { startedBy: 'user' }
   );

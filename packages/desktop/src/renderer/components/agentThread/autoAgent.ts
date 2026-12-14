@@ -432,8 +432,8 @@ export function autoRequestOf(rootId: string, part: Part, input: string, files: 
 export const AUTO_DISPATCH_NOTE =
   'Workbarn Auto: this request is a big job. If the auto_dispatch tools are available, act as the dispatcher: split ' +
   'it into independent parts (parts that depend on each other go, in order, to the same worker); send each part ' +
-  'with auto_dispatch to the brand that suits it (Claude Code for code and reasoning, Codex for images and drawing) ' +
-  'with the smallest model and effort that will do it well, and a fallbackBrand; follow them with auto_wait / ' +
+  'with auto_dispatch, choosing brand, model and effort from the scenario table in the auto_dispatch description ' +
+  '(Claude Code for code and reasoning, Codex for images and writing), and a fallbackBrand; follow them with auto_wait / ' +
   'auto_status; check every result with auto_result, merge code parts with auto_merge (send the cross-brand review ' +
   'it asks for; ask the user when it needs the user); then answer the user with one summary. Do not change files ' +
   'yourself. If the tools are not available, do the job yourself.';

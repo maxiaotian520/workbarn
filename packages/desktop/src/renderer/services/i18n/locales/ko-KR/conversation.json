@@ -867,7 +867,8 @@
       "timeout": "시간 초과",
       "error": "오류 발생",
       "noAnswer": "Auto 응답 없음"
-    }
+    },
+    "saveFailed": "Auto 설정을 저장하지 못했습니다. 다시 시도해 주세요."
   },
   "autoTasks": {
     "inProgress": "진행 중인 작업: {{count}}",

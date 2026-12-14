@@ -867,7 +867,8 @@
       "timeout": "判断超时",
       "error": "判断出错",
       "noAnswer": "没有收到 Auto 的回答"
-    }
+    },
+    "saveFailed": "Auto 开关没有保存成功，请再试一次"
   },
   "autoTasks": {
     "inProgress": "{{count}} 个任务进行中",

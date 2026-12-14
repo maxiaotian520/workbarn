@@ -211,8 +211,10 @@ export class WorkbarnService {
             'Brand profiles: ' +
               JSON.stringify(
                 fs.existsSync(path.join(this.store.root, 'routing', AUTO_PROFILES_FILE))
-                  ? loadAutoProfiles(path.join(this.store.root, 'routing')).brands
-                  : DEFAULT_AUTO_PROFILES.brands
+                  ? (({ brands, scenarios }) => ({ brands, scenarios }))(
+                      loadAutoProfiles(path.join(this.store.root, 'routing'))
+                    )
+                  : { brands: DEFAULT_AUTO_PROFILES.brands, scenarios: DEFAULT_AUTO_PROFILES.scenarios }
               ),
           ].join(NEWLINE),
           catalogs: Object.values(targets)

@@ -14,13 +14,19 @@ import {
 } from '@/process/services/workbarn/updates/routing/brain';
 import {
   AUTO_BRAIN_SETTINGS,
+  AUTO_KEEP_MAX_CHARS,
   dispatcherSettings,
   isFollowUp,
   isProgressCheck,
   usedPercent,
   wantsImage,
 } from '@/process/services/workbarn/updates/routing/autoRules';
-import { DEFAULT_AUTO_PROFILES, loadAutoProfiles } from '@/process/services/workbarn/updates/routing/autoProfiles';
+import {
+  DEFAULT_AUTO_PROFILES,
+  DEFAULT_AUTO_SCENARIOS,
+  loadAutoProfiles,
+  scenarioText,
+} from '@/process/services/workbarn/updates/routing/autoProfiles';
 import { TaskRouter } from '@/process/services/workbarn/updates/routing/TaskRouter';
 import { SessionRouter, sessionOptions } from '@/process/services/workbarn/updates/routing/targets';
 import {
@@ -410,6 +416,51 @@ describe('Auto agent brain contract', () => {
     });
     expect(dispatcherSettings('codex', [{ value: 'gpt-6.2-sol' }])).toEqual({ model: undefined, effort: 'high' });
   });
+  it('never lets a light model answer and never raises effort above high', () => {
+    const request = {
+      ...autoRequest(),
+      candidates: [
+        {
+          brand: 'claude' as const,
+          models: [
+            { value: 'haiku', efforts: ['low', 'medium', 'high', 'xhigh'] },
+            { value: 'sonnet', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+          ],
+          efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+        },
+        {
+          brand: 'codex' as const,
+          models: [{ value: 'gpt-6-luna' }, { value: 'gpt-6.1-sol' }],
+          efforts: ['low', 'medium', 'high', 'xhigh'],
+        },
+      ],
+    };
+    expect(validateAutoBrainResult({ brand: 'claude', model: 'haiku', effort: 'low' }, request)).toMatchObject({
+      model: 'sonnet',
+      effort: 'low',
+    });
+    expect(validateAutoBrainResult({ brand: 'claude', model: 'sonnet', effort: 'max' }, request)).toMatchObject({
+      model: 'sonnet',
+      effort: 'high',
+    });
+    expect(
+      validateAutoBrainResult({ brand: 'codex', model: 'gpt-6-luna', effort: 'xhigh', complexity: 'trivial' }, request)
+    ).toMatchObject({ model: 'gpt-6.1-sol', effort: 'high' });
+  });
+  it('tells the brain to follow the scenario table and sends it along', () => {
+    expect(AUTO_BRAIN_SYSTEM_PROMPT).toMatch(/Scenarios is the table the user decided/);
+    expect(AUTO_BRAIN_SYSTEM_PROMPT).toMatch(/Never choose these efforts: xhigh, max, ultracode, ultra/);
+    const input = JSON.parse(brainInput({ ...autoRequest(), scenarios: DEFAULT_AUTO_SCENARIOS })) as {
+      scenarios: Array<{ model: string }>;
+    };
+    expect(input.scenarios.map((row) => row.model)).toContain('fable');
+  });
+  it('writes the scenario table as one line per row', () => {
+    const text = scenarioText();
+    expect(text.split('\n')).toHaveLength(DEFAULT_AUTO_SCENARIOS.length);
+    expect(text).toContain('multi-file change, refactor, hard bug → claude opus high');
+    expect(text).toContain('→ codex (image model)');
+  });
   it('rejects a brand that is not a candidate', () => {
     expect(() => validateAutoBrainResult({ brand: 'gemini', model: '', effort: '' }, autoRequest())).toThrow(
       /no offered brand/
@@ -507,12 +558,39 @@ describe('TaskRouter.autoRoute', () => {
     expect(options.timeout).toBe(10_000);
     expect(JSON.parse(options.input)).toMatchObject({ kind: 'auto', current: { brand: 'claude' } });
   });
-  it('asks the brain for the first message even when it is short, but not for later short ones', async () => {
+  it('asks the brain for every message that is more than a follow-up, so the agent can change later (2026-12-11)', async () => {
     const instance = router();
     await instance.autoRoute(ask({ text: 'Summarise my unread mail' }));
-    await instance.autoRoute(ask({ text: 'Summarise my starred mail' }));
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(instance.status().decisions[0]).toMatchObject({ ruleHit: 'short', backend: 'claude' });
+    await instance.autoRoute(ask({ text: '帮我把这个函数重构一下' }));
+    expect(run).toHaveBeenCalledTimes(2);
+    // Only a follow-up of a few characters (or a word such as "继续") keeps the agent without asking.
+    await instance.autoRoute(ask({ text: '可以吗' }));
+    await instance.autoRoute(ask({ text: '接着来' }));
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(isFollowUp('帮我把这个函数重构一下', AUTO_KEEP_MAX_CHARS)).toBe(false);
+    // The busy-agent judge still counts up to 12 characters as "carry on".
+    expect(isFollowUp('帮我把这个函数重构一下')).toBe(true);
+  });
+  it('shows the brain the latest messages of the conversation and who answered them', async () => {
+    const instance = router();
+    await instance.autoRoute(ask({ text: 'Find me articles about vector databases' }));
+    await instance.autoRoute(
+      ask({ backend: 'codex', model: 'gpt-6.1-sol', effort: 'medium', text: 'Compare the top three' })
+    );
+    await instance.autoRoute(
+      ask({ backend: 'codex', model: 'gpt-6.1-sol', effort: 'medium', text: 'Now write the code' })
+    );
+    const input = JSON.parse((run.mock.calls[2][3] as { input: string }).input) as {
+      recent: Array<{ said: string; answeredBy: string }>;
+    };
+    expect(input.recent.map((row) => row.said)).toEqual([
+      'Compare the top three',
+      'Find me articles about vector databases',
+    ]);
+    expect(input.recent[0].answeredBy).toMatch(/^codex/);
+    expect(AUTO_BRAIN_SYSTEM_PROMPT).toMatch(/chatting and research often turn into writing code/);
+    // The first message has no history.
+    expect(JSON.parse((run.mock.calls[0][3] as { input: string }).input)).not.toHaveProperty('recent');
   });
   it('keeps Auto decisions apart, so routine ones do not push them out, and still reads the older shared ones', async () => {
     const logs = path.join(dir, 'routing');
@@ -575,6 +653,33 @@ describe('TaskRouter.autoRoute', () => {
     expect(JSON.parse((run.mock.calls[1][3] as { input: string }).input).profiles.claude.strengths).toEqual([
       'only poetry',
     ]);
+  });
+  it('upgrades a version 1 file once: adds the scenarios and new tiers, keeps what the user edited', () => {
+    const routing = path.join(dir, 'routing');
+    fs.mkdirSync(routing, { recursive: true });
+    const file = path.join(routing, 'auto-profiles.json');
+    const v1 = JSON.parse(JSON.stringify(DEFAULT_AUTO_PROFILES)) as Record<string, unknown> &
+      typeof DEFAULT_AUTO_PROFILES;
+    delete (v1 as Partial<typeof v1>).scenarios;
+    (v1 as { version: number }).version = 1;
+    v1.brands.claude.tiers = { light: ['haiku'], standard: ['sonnet'], strong: ['opus'] };
+    v1.brands.claude.strengths = ['only poetry'];
+    v1.brands.codex.tiers = { light: ['x'], standard: ['y'], strong: ['z'] };
+    fs.writeFileSync(file, JSON.stringify(v1));
+    const loaded = loadAutoProfiles(routing);
+    expect(loaded.version).toBe(2);
+    expect(loaded.scenarios).toEqual(DEFAULT_AUTO_SCENARIOS);
+    expect(loaded.brands.claude.tiers.strong).toEqual(['opus', 'fable']);
+    expect(loaded.brands.claude.strengths).toEqual(['only poetry']);
+    expect(loaded.brands.codex.tiers).toEqual({ light: ['x'], standard: ['y'], strong: ['z'] });
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ version: 2, scenarios: DEFAULT_AUTO_SCENARIOS });
+    // A user's own scenario table is kept as written.
+    const mine = {
+      ...loaded,
+      scenarios: [{ when: 'everything', brand: 'codex', model: 'gpt-6.1-sol', effort: 'low' }],
+    };
+    fs.writeFileSync(file, JSON.stringify(mine));
+    expect(loadAutoProfiles(routing).scenarios).toEqual(mine.scenarios);
   });
   it('falls back to the default table when the file is damaged', () => {
     const routing = path.join(dir, 'routing');
@@ -678,9 +783,14 @@ describe('TaskRouter.autoPrepare (speculative triage)', () => {
     pending[1](reply);
     pending[2](reply);
     await flush();
-    await instance.autoRoute(ask({ text: LONG + ' one' }));
     await instance.autoRoute(ask({ text: LONG + ' three' }));
     expect(run).toHaveBeenCalledTimes(3);
+    // Sending changes the conversation's history the brain sees, so a draft prepared before that is asked afresh.
+    const sending = instance.autoRoute(ask({ text: LONG + ' one' }));
+    await flush();
+    expect(run).toHaveBeenCalledTimes(4);
+    pending[3](reply);
+    await sending;
   });
 
   it('a waiting draft is dropped when a message is sent', async () => {

@@ -8,7 +8,7 @@ import {
   type BrainRequest,
 } from '@/process/services/workbarn/updates/routing/brain';
 import { dispatcherSettings } from '@/process/services/workbarn/updates/routing/autoRules';
-import { DEFAULT_AUTO_PROFILES } from '@/process/services/workbarn/updates/routing/autoProfiles';
+import { AUTO_NEVER_EFFORTS, DEFAULT_AUTO_PROFILES } from '@/process/services/workbarn/updates/routing/autoProfiles';
 import {
   codexChoices,
   codexMainModel,
@@ -19,6 +19,7 @@ import {
 } from '@/process/services/workbarn/updates/routing/codexPolicy';
 
 const CATALOG = [
+  'gpt-6.3-astra',
   'gpt-6.2-sol',
   'gpt-6.2-astra',
   'gpt-6.1-terra',
@@ -87,7 +88,8 @@ describe('temporary Codex model rule', () => {
         { brand: 'codex', model: 'gpt-6-luna', effort: 'low', complexity: 'trivial' },
         autoRequest()
       )
-    ).toMatchObject({ model: 'gpt-6-luna' });
+      // Luna never answers the user in Auto, not even trivial messages (user decision 2026-12-11).
+    ).toMatchObject({ model: 'gpt-6.1-sol' });
     expect(
       validateAutoBrainResult(
         { brand: 'codex', model: '', effort: 'high', complexity: 'moderate' },
@@ -118,5 +120,35 @@ describe('temporary Codex model rule', () => {
     expect(AUTO_BRAIN_SYSTEM_PROMPT).toMatch(/Writing split/);
     expect(DEFAULT_AUTO_PROFILES.brands.codex.strengths.join(' ')).toMatch(/dedicated writing/);
     expect(DEFAULT_AUTO_PROFILES.brands.codex.tiers.strong).not.toContain('gpt-6.2-sol');
+  });
+
+  it('allows gpt-6.3-astra, makes it the strong Codex model and never picks its persistent mode', () => {
+    expect(codexVersion('gpt-6.3-astra')).toBe(6.3);
+    expect(isCodexBlocked('gpt-6.3-astra')).toBe(false);
+    expect(isCodexLegacy('gpt-6.3-astra')).toBe(false);
+    expect(enforceCodexModel('gpt-6.3-astra', 'complex', CATALOG)).toBe('gpt-6.3-astra');
+    expect(DEFAULT_AUTO_PROFILES.brands.codex.tiers.strong[0]).toBe('gpt-6.3-astra');
+    const rows = DEFAULT_AUTO_PROFILES.scenarios.filter((row) => row.model === 'gpt-6.3-astra');
+    expect(rows.map((row) => row.effort)).toEqual(['medium', 'high']);
+    // The migration row comes before the general multi-file row: the brain takes the first fitting row.
+    const order = DEFAULT_AUTO_PROFILES.scenarios.map((row) => row.when);
+    expect(order.findIndex((when) => when.startsWith('migrating'))).toBeLessThan(
+      order.findIndex((when) => when.startsWith('multi-file'))
+    );
+    expect(AUTO_NEVER_EFFORTS).toContain('persistent');
+    const efforts = ['low', 'medium', 'high', 'xhigh', 'persistent'];
+    const member: BrainRequest = { kind: 'team-member', engine: 'codex', task: 'x', models: choices, efforts };
+    expect(
+      validateBrainResult({ model: 'gpt-6.3-astra', effort: 'persistent', complexity: 'critical' }, member)
+    ).toMatchObject({ model: 'gpt-6.3-astra', effort: 'high' });
+    expect(
+      validateBrainResult({ model: 'gpt-6.3-astra', effort: 'xhigh', complexity: 'critical' }, member).effort
+    ).toBe('xhigh');
+    expect(
+      validateAutoBrainResult(
+        { brand: 'codex', model: 'gpt-6.3-astra', effort: 'persistent', complexity: 'complex' },
+        { ...autoRequest(), candidates: [{ brand: 'codex', models: choices, efforts }] }
+      )
+    ).toMatchObject({ model: 'gpt-6.3-astra', effort: 'high' });
   });
 });

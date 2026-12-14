@@ -69,11 +69,20 @@ export default function useThreadAuto({
     (on: boolean) => {
       if (!rootId) return;
       setChoice({ root: rootId, on });
+      // Stored on the root so it survives restarts. One retry; if it still fails the switch goes back to what is
+      // stored and says so, so Auto never stays on (or off) behind the user's back.
       void setThreadAuto(rootId, on)
-        .then(() => refreshConversationCache(rootId))
+        .catch(() => setThreadAuto(rootId, on))
+        .then(
+          () => refreshConversationCache(rootId),
+          () => {
+            setChoice(null);
+            Message.error(t('conversation.auto.saveFailed'));
+          }
+        )
         .catch((): undefined => undefined);
     },
-    [rootId]
+    [rootId, t]
   );
   // A stop pressed in any part of an Auto conversation is an outcome signal for its latest decision.
   const partKey = (parts ?? []).map((part) => part.id).join(',');

@@ -873,7 +873,8 @@
       "timeout": "tempo esgotado",
       "error": "ocorreu um erro",
       "noAnswer": "sem resposta do Auto"
-    }
+    },
+    "saveFailed": "Não foi possível salvar a configuração Auto. Tente novamente."
   },
   "autoTasks": {
     "inProgress": "Tarefas em andamento: {{count}}",

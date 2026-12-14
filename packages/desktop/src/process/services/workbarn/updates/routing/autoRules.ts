@@ -1,10 +1,13 @@
 import type { CliEngine, CliUsageState } from '@/common/platformTypes';
 import { codexMainModel } from './codexPolicy';
 
-/** Messages at least this long (or the first message of an Auto conversation) are worth asking the brain about. */
-export const AUTO_BRAIN_MIN_CHARS = 200;
-/** A follow-up this short keeps the current agent and model. */
+/** A follow-up this short counts as "carry on" when a busy agent is judged (parallelJudge). */
 export const AUTO_FOLLOW_UP_MAX_CHARS = 12;
+/**
+ * Auto keeps the current agent only for a follow-up this short (or a word such as "继续"): anything longer may change
+ * where the conversation goes (chat → research → code), so the brain judges it (user decision 2026-12-11).
+ */
+export const AUTO_KEEP_MAX_CHARS = 4;
 /** A CLI that used this much of any usage window gets no new messages while the other brand has room. */
 export const AUTO_QUOTA_PERCENT = 90;
 /**
@@ -63,14 +66,14 @@ const FOLLOW_UPS = new Set([
 ]);
 
 /** A short follow-up such as "继续", "好的", "ok" or "why?": the agent that has the context answers it. */
-export function isFollowUp(text: string): boolean {
+export function isFollowUp(text: string, maxChars: number = AUTO_FOLLOW_UP_MAX_CHARS): boolean {
   const clean = text
     .trim()
     .toLowerCase()
     .replace(/[\s.,!?;:'"`~。，！？；：、…]+$/u, '')
     .trim();
   if (!clean) return true;
-  return FOLLOW_UPS.has(clean) || [...clean].length <= AUTO_FOLLOW_UP_MAX_CHARS;
+  return FOLLOW_UPS.has(clean) || [...clean].length <= maxChars;
 }
 
 /** A progress question is at most this long; anything longer carries more of a task than "is it done?". */
