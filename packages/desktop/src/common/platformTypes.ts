@@ -573,8 +573,8 @@ export type CliUsageWindow = {
   resetsAt: string | null;
   resetsText?: string;
 };
-/** CLIs shown on the usage page; Gemini is read-only there (no updates or extra accounts). */
-export type UsageEngine = CliEngine | 'gemini';
+/** CLIs shown on the usage page; Gemini and Cursor are read-only there (no updates or extra accounts). */
+export type UsageEngine = CliEngine | 'gemini' | 'cursor';
 /** Account and usage of one logged-in CLI. Never carries tokens or account ids. */
 export type CliUsage = {
   engine: UsageEngine;
@@ -590,8 +590,12 @@ export type CliUsage = {
   checkedAt: string;
   /** The CLI only shows its limits inside its own interactive session (Gemini's `/stats`). */
   limitsInteractiveOnly?: boolean;
+  /** The CLI's current default model, when it reports one (Cursor). */
+  model?: string | null;
+  /** The CLI reports no limits at all; they are only shown on this website (Cursor: `cursor.com`). */
+  limitsOnWeb?: string;
 };
-export type CliUsageState = Record<CliEngine, CliUsage> & { gemini?: CliUsage };
+export type CliUsageState = Record<CliEngine, CliUsage> & { gemini?: CliUsage; cursor?: CliUsage };
 /** A source Workbarn reads for the Messages page: one of its own Gmail, Outlook (+Teams) or WhatsApp connections. */
 export type InboxProvider = 'gmail' | 'outlook' | 'teams' | 'whatsapp';
 /** Transient gateway/service errors that are safe to retry for inbox listing, including nested MCP error text. */

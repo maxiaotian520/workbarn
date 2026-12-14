@@ -34,6 +34,8 @@ export const CLAUDE_USAGE_ARGS = [
 ];
 // The first `/usage` in a fresh directory can take well over 10 s while Claude Code warms up.
 const TIMEOUT_MS = 60_000;
+/** Cache key of the Cursor CLI's login (the other keys are `claude`, `codex` and extra-account folders). */
+const CURSOR_KEY = 'cursor';
 
 type RpcCall = { method: string; params?: Record<string, unknown> };
 /** An extra login: its CLI, and the variable that points the CLI at its config folder. */
@@ -46,6 +48,8 @@ type Deps = {
   now: () => Date;
   /** Gemini CLI's home: `GEMINI_CLI_HOME` or the user folder, as in the CLI itself; `.gemini` lives inside it. */
   geminiHome: () => string;
+  /** Workbarn's launcher of the Cursor CLI, or null when Cursor is not set up here (then it has no card). */
+  cursorLauncher: () => string | null;
 };
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -72,9 +76,12 @@ function blank(engine: UsageEngine, checkedAt: string): CliUsage {
  * Child environment without Electron's node mode, so the CLIs behave as in a terminal.
  * `extra` points a CLI at another account's config folder.
  */
-function cliEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+export function cliEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env = { ...process.env, ...extra };
   delete env.ELECTRON_RUN_AS_NODE;
+  // The packaged app sets this for its own native modules; a node-based CLI (Cursor) that ships compiled modules
+  // instead of prebuilds would refuse to start with it.
+  delete env.PREBUILDS_ONLY;
   return env;
 }
 
@@ -139,6 +146,27 @@ export function parseClaudeUsage(result: string): CliUsageWindow[] {
     });
   }
   return windows;
+}
+
+/** Where Cursor shows its usage: its CLI reports the account and plan, never the limits. */
+export const CURSOR_USAGE_SITE = 'cursor.com';
+
+/** Account, plan and default model of the Cursor CLI's `about --format json`. */
+export function parseCursorAbout(
+  output: string
+): Pick<CliUsage, 'loggedIn' | 'email' | 'plan' | 'model' | 'limitsOnWeb'> {
+  // The launcher is a batch file: skip anything it prints before the JSON object.
+  const start = output.indexOf('{');
+  const about = record(JSON.parse(start >= 0 ? output.slice(start) : output));
+  const email = text(about.userEmail);
+  const loggedIn = Boolean(email && email.includes('@'));
+  return {
+    loggedIn,
+    email: loggedIn ? email : null,
+    plan: loggedIn ? text(about.subscriptionTier) : null,
+    model: text(about.model),
+    limitsOnWeb: CURSOR_USAGE_SITE,
+  };
 }
 
 /** Account fields of Codex `account/read`; routing ids are deliberately dropped. */
@@ -316,6 +344,10 @@ export class UsageService {
       rpc: codexAppServerRpc,
       now: () => new Date(),
       geminiHome: () => text(process.env.GEMINI_CLI_HOME) ?? os.homedir(),
+      cursorLauncher: () => {
+        const launcher = path.join(stateRoot, '..', 'cli-home', 'cursor', 'workbarn-cursor-agent.cmd');
+        return fs.existsSync(launcher) ? launcher : null;
+      },
       ...deps,
     };
   }
@@ -325,11 +357,13 @@ export class UsageService {
    * is nothing to show yet, or with `force` (the refresh button).
    */
   async read(force = false): Promise<CliUsageState> {
-    const [claude, codex] = await Promise.all([
+    const launcher = this.deps.cursorLauncher();
+    const [claude, codex, cursor] = await Promise.all([
       this.get('claude', () => this.claude(), force),
       this.get('codex', () => this.codex(), force),
+      launcher ? this.get(CURSOR_KEY, () => this.cursor(launcher), force) : undefined,
     ]);
-    return { claude, codex, gemini: this.gemini() };
+    return { claude, codex, gemini: this.gemini(), ...(cursor ? { cursor } : {}) };
   }
 
   /** Usage of one extra account: the same CLI calls, pointed at that account's config folder. */
@@ -371,9 +405,11 @@ export class UsageService {
 
   /** Reads every login whose usage is due, and forgets extra accounts that no longer exist. */
   async refreshDue(accounts: UsageAccount[]): Promise<void> {
+    const launcher = this.deps.cursorLauncher();
     const readers = new Map<string, () => Promise<CliUsage>>([
       ['claude', () => this.claude()],
       ['codex', () => this.codex()],
+      ...(launcher ? [[CURSOR_KEY, () => this.cursor(launcher)] as [string, () => Promise<CliUsage>]] : []),
       ...accounts.map((account): [string, () => Promise<CliUsage>] => [
         accountKey(account.dir),
         this.accountReader(account),
@@ -499,6 +535,25 @@ export class UsageService {
           process.env
         )
       );
+    } catch (error) {
+      usage.error = message(error);
+    }
+    return usage;
+  }
+
+  /** One short CLI call (`about`): account, plan and default model. Cursor's CLI has no usage command. */
+  private async cursor(launcher: string): Promise<CliUsage> {
+    const usage = blank('cursor', this.deps.now().toISOString());
+    try {
+      fs.mkdirSync(this.scratch, { recursive: true });
+      // A batch file cannot be started directly: it runs through the command interpreter.
+      const output = await this.deps.run(
+        process.env.ComSpec || 'cmd.exe',
+        ['/d', '/c', launcher, 'about', '--format', 'json'],
+        this.scratch,
+        { timeout: TIMEOUT_MS, env: cliEnv({ CURSOR_CONFIG_DIR: path.dirname(launcher) }) }
+      );
+      Object.assign(usage, parseCursorAbout(output));
     } catch (error) {
       usage.error = message(error);
     }

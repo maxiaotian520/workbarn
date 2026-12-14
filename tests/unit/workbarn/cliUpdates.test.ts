@@ -14,6 +14,8 @@ import {
   parseClaudeUsage,
   parseCodexAccount,
   parseCodexRateLimits,
+  cliEnv,
+  parseCursorAbout,
   readGeminiAccount,
   UsageService,
   CLAUDE_USAGE_ARGS,
@@ -543,6 +545,86 @@ describe('Gemini CLI account on the usage page', () => {
       expect(run).toHaveBeenCalledTimes(1);
     } finally {
       readFile.mockRestore();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Cursor (Grok Build) account on the usage page', () => {
+  const about = JSON.stringify({
+    cliVersion: '2026.11.22',
+    model: 'Gemini 4 Neon 300K High',
+    subscriptionTier: 'Ultra',
+    userEmail: 'me@example.com',
+    lastRequestId: 'do-not-show',
+  });
+
+  it('reads the account, plan and default model, and says the limits are on the website', () => {
+    expect(parseCursorAbout('\r\n' + about)).toEqual({
+      loggedIn: true,
+      email: 'me@example.com',
+      plan: 'Ultra',
+      model: 'Gemini 4 Neon 300K High',
+      limitsOnWeb: 'cursor.com',
+    });
+    expect(parseCursorAbout(JSON.stringify({ userEmail: 'Not logged in', subscriptionTier: 'Free' }))).toMatchObject({
+      loggedIn: false,
+      email: null,
+      plan: null,
+    });
+  });
+
+  it('asks the launcher once through the command interpreter, pointed at its own config folder', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbarn-usage-'));
+    const launcher = path.join(dir, 'cursor', 'workbarn-cursor-agent.cmd');
+    const run = vi.fn(async (_command: string, args: string[]) =>
+      args.includes('about') ? about : JSON.stringify({ loggedIn: false })
+    );
+    const rpc = vi.fn(async () => [{ account: null }, {}]);
+    try {
+      const service = new UsageService(dir, { run, rpc, geminiHome: () => dir, cursorLauncher: () => launcher });
+      const state = await service.read();
+      expect(state.cursor).toMatchObject({ engine: 'cursor', loggedIn: true, plan: 'Ultra', windows: [] });
+      expect(JSON.stringify(state)).not.toContain('do-not-show');
+      const call = run.mock.calls.find(([, args]) => args.includes('about'))!;
+      expect(call[1]).toEqual(['/d', '/c', launcher, 'about', '--format', 'json']);
+      expect((call[3] as { env: NodeJS.ProcessEnv }).env.CURSOR_CONFIG_DIR).toBe(path.dirname(launcher));
+      // The packaged app's own switches are not passed on: with PREBUILDS_ONLY the Cursor CLI does not start.
+      vi.stubEnv('PREBUILDS_ONLY', '1');
+      vi.stubEnv('ELECTRON_RUN_AS_NODE', '1');
+      try {
+        const env = cliEnv({ CURSOR_CONFIG_DIR: 'x' });
+        expect(env.PREBUILDS_ONLY).toBeUndefined();
+        expect(env.ELECTRON_RUN_AS_NODE).toBeUndefined();
+        expect(env.CURSOR_CONFIG_DIR).toBe('x');
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      // Read again at once: the answer is remembered, the CLI is not asked twice.
+      await service.read();
+      expect(run.mock.calls.filter(([, args]) => args.includes('about'))).toHaveLength(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('has no card when Cursor is not set up, and reports a failed read on the card', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbarn-usage-'));
+    const rpc = vi.fn(async () => [{ account: null }, {}]);
+    try {
+      const none = new UsageService(dir, {
+        run: vi.fn(async () => JSON.stringify({ loggedIn: false })),
+        rpc,
+        geminiHome: () => dir,
+      });
+      expect((await none.read()).cursor).toBeUndefined();
+      const run = vi.fn(async (_command: string, args: string[]) => {
+        if (args.includes('about')) throw new Error('boom');
+        return JSON.stringify({ loggedIn: false });
+      });
+      const failing = new UsageService(dir, { run, rpc, geminiHome: () => dir, cursorLauncher: () => 'x.cmd' });
+      expect((await failing.read(true)).cursor).toMatchObject({ loggedIn: false, error: 'boom' });
+    } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });

@@ -1461,6 +1461,8 @@
     "limits": "Usage limits",
     "noLimits": "The CLI did not report any usage limits.",
     "interactiveOnly": "Gemini CLI shows its quota only inside its own session: run gemini and type /stats.",
+    "webOnly": "This CLI does not report usage. See how much is used on {{site}}.",
+    "currentModel": "Current model",
     "session": "Current session (5 hours)",
     "week": "This week (all models)",
     "weekModel": "This week ({{model}})",

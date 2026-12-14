@@ -1461,6 +1461,8 @@
     "limits": "Kullanım sınırları",
     "noLimits": "CLI herhangi bir kullanım sınırı bildirmedi.",
     "interactiveOnly": "Gemini CLI kotasını yalnızca kendi oturumunda gösterir: gemini'yi çalıştırıp /stats yazın.",
+    "webOnly": "Bu CLI kullanım bilgisi vermez. Kullanımı {{site}} üzerinde görün.",
+    "currentModel": "Geçerli model",
     "session": "Geçerli oturum (5 saat)",
     "week": "Bu hafta (tüm modeller)",
     "weekModel": "Bu hafta ({{model}})",

@@ -1109,6 +1109,16 @@ describe('Auto picks the agent of each message', () => {
     );
   });
 
+  it('shows a part answered by the built-in Cursor agent under its new name', () => {
+    const part = partOf({
+      ...autoRoot(),
+      assistant: { id: 'a-cursor', name: 'Cursor', backend: 'cursor' },
+      extra: { backend: 'cursor' },
+    } as never);
+    expect(part).toMatchObject({ name: 'Grok Build（Cursor）', backend: 'cursor', assistantId: 'a-cursor' });
+    expect(partOf(autoRoot() as never).name).toBe('Claude Code');
+  });
+
   it('sends the message here unchanged when the decision fails', async () => {
     platform.mockRejectedValue(new Error('main process gone'));
     const handOff = vi.fn();

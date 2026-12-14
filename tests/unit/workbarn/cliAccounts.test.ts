@@ -12,6 +12,7 @@ import {
 import { CliAccountService } from '@/process/services/workbarn/updates/CliAccountService';
 import { UsageService } from '@/process/services/workbarn/updates/UsageService';
 import { runCommand } from '@/process/services/workbarn/processTools';
+import { agentDisplayName, CURSOR_DISPLAY_NAME, withAgentDisplayNames } from '@/common/types/agent/assistantTypes';
 
 const agent = (
   id: string,
@@ -252,5 +253,35 @@ describe('a signed-out account', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('the built-in Cursor agent is shown as Grok Build', () => {
+  const row = (name: string, backend: string | undefined, agentSource: 'builtin' | 'custom', source = 'generated') =>
+    ({
+      name,
+      name_i18n: { 'zh-CN': name },
+      source,
+      agent: { type: 'acp', source: agentSource, acp_backend: backend },
+    }) as never;
+
+  it('renames only the built-in Cursor row and drops its translated names', () => {
+    const [cursor, claude, custom, preset] = withAgentDisplayNames([
+      row('Cursor', 'cursor', 'builtin'),
+      row('Claude Code', 'claude', 'builtin'),
+      row('My Cursor', 'cursor', 'custom'),
+      row('Cursor helper', 'cursor', 'builtin', 'builtin'),
+    ]) as Array<{ name: string; name_i18n: Record<string, string> }>;
+    expect(cursor).toMatchObject({ name: CURSOR_DISPLAY_NAME, name_i18n: {} });
+    expect(claude).toMatchObject({ name: 'Claude Code', name_i18n: { 'zh-CN': 'Claude Code' } });
+    // A user's own agent and an assistant built on Cursor keep the names they were given.
+    expect(custom.name).toBe('My Cursor');
+    expect(preset.name).toBe('Cursor helper');
+  });
+
+  it('names agent-management rows the same way', () => {
+    expect(agentDisplayName('Cursor', 'cursor', 'builtin')).toBe('Grok Build（Cursor）');
+    expect(agentDisplayName('Grok Build', 'grok', 'builtin')).toBe('Grok Build');
+    expect(agentDisplayName('Cursor', undefined, 'custom')).toBe('Cursor');
   });
 });

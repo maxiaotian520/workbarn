@@ -1463,6 +1463,8 @@
     "limits": "使用量の上限",
     "noLimits": "CLI から使用量データが返されませんでした。",
     "interactiveOnly": "Gemini CLI の使用量は自身のセッション内でのみ表示されます。gemini を起動して /stats と入力してください。",
+    "webOnly": "この CLI は使用量を返しません。使用量は {{site}} で確認してください。",
+    "currentModel": "現在のモデル",
     "session": "現在のセッション（5 時間）",
     "week": "今週（すべてのモデル）",
     "weekModel": "今週（{{model}}）",

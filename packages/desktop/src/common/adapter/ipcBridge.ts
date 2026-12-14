@@ -96,6 +96,7 @@ import type {
   UpdateDownloadResult,
 } from '../update/updateTypes';
 import type { AgentMetadata } from '@/renderer/utils/model/agentTypes';
+import { agentDisplayName, withAgentDisplayNames } from '../types/agent/assistantTypes';
 import type { Theme } from '@/common/theme/types';
 import type { AttachFolderRequest, ProjectDetailDto, ProjectEntryDto } from '@/common/types/project';
 import type { ChatFileRef, ContentEncoding } from '@/common/types/chatFile';
@@ -163,7 +164,10 @@ export const shell = {
 // ---------------------------------------------------------------------------
 
 export const assistants = {
-  list: httpGet<Assistant[], void>('/api/assistants'),
+  // The built-in Cursor agent is shown under its new name, Grok Build (see `agentDisplayName`).
+  list: withResponseMap(httpGet<Assistant[], void>('/api/assistants'), (rows) =>
+    Array.isArray(rows) ? withAgentDisplayNames(rows) : rows
+  ),
   get: httpGet<AssistantDetail, { id: string; locale?: string }>(
     ({ id, locale }) =>
       `/api/assistants/${encodeURIComponent(id)}${locale ? `?locale=${encodeURIComponent(locale)}` : ''}`
@@ -1106,7 +1110,16 @@ export const acpConversation = {
   sendMessage: conversation.sendMessage,
   responseStream: conversation.responseStream,
   /** Management view used by Agent settings. */
-  getManagedAgents: httpGet<import('@/renderer/utils/model/agentTypes').ManagedAgent[], void>('/api/agents/management'),
+  getManagedAgents: withResponseMap(
+    httpGet<import('@/renderer/utils/model/agentTypes').ManagedAgent[], void>('/api/agents/management'),
+    (rows) =>
+      Array.isArray(rows)
+        ? rows.map((row) => {
+            const name = agentDisplayName(row.name, row.backend, row.agent_source);
+            return name === row.name ? row : { ...row, name, name_i18n: undefined };
+          })
+        : rows
+  ),
   getAgentOverrides: httpGet<
     { command_override?: string; env_override: { name: string; value: string }[] },
     { id: string }

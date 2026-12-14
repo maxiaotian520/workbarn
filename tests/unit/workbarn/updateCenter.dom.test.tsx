@@ -333,6 +333,30 @@ describe('usage and accounts settings', () => {
     expect(gemini.querySelector('[data-testid="usage-no-limits"]')?.textContent).toBe('settings.usage.interactiveOnly');
   });
 
+  it('shows the Cursor account, plan and model, and points to the website for its usage', async () => {
+    const next = usageState();
+    next.cursor = {
+      engine: 'cursor',
+      loggedIn: true,
+      email: 'me@example.com',
+      plan: 'Ultra',
+      method: null,
+      organization: null,
+      windows: [],
+      credits: null,
+      error: null,
+      checkedAt: '2026-12-12T12:00:00.000Z',
+      model: 'Grok 4.7',
+      limitsOnWeb: 'cursor.com',
+    };
+    await renderUsage(next);
+    const cursor = screen.getByTestId('usage-card-cursor');
+    expect(cursor.textContent).toContain('Grok Build（Cursor）');
+    expect(cursor.textContent).toContain('Ultra');
+    expect(cursor.textContent).toContain('Grok 4.7');
+    expect(cursor.querySelector('[data-testid="usage-no-limits"]')?.textContent).toBe('settings.usage.webOnly');
+  });
+
   it('asks the user to sign in when a CLI is not logged in', async () => {
     await renderUsage();
     const codex = screen.getByTestId('usage-card-codex');

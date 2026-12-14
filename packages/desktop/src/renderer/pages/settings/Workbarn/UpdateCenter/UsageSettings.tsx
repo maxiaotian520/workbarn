@@ -4,6 +4,7 @@ import { Login, Refresh } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import type { CliUsage, CliUsageState, CliUsageWindow, UsageEngine } from '@/common/platformTypes';
+import { CURSOR_DISPLAY_NAME } from '@/common/types/agent/assistantTypes';
 import WorkbarnScrollArea from '@/renderer/components/base/WorkbarnScrollArea';
 import { useSettingsViewMode } from '@/renderer/components/settings/SettingsModal/settingsViewContext';
 import SettingsPageWrapper from '../../components/SettingsPageWrapper';
@@ -12,9 +13,15 @@ import CliAccountsSection from './CliAccountsSection';
 export const USAGE_SWR_KEY = 'workbarn.usageStatus';
 /** While the page is open it picks up what the main process reads in the background; the CLIs are not asked. */
 const USAGE_POLL_MS = 60_000;
-const NAMES: Record<UsageEngine, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' };
+const NAMES: Record<UsageEngine, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  gemini: 'Gemini CLI',
+  cursor: CURSOR_DISPLAY_NAME,
+};
 // Gemini CLI signs in from its own first run (or `/auth` inside it); it has no separate login command.
 const GEMINI_LOGIN_COMMAND = 'gemini';
+const CURSOR_LOGIN_COMMAND = 'cursor-agent login';
 
 const fetchUsage = async (force = false): Promise<CliUsageState | undefined> =>
   window.workbarnAPI ? ((await window.workbarnAPI.request('usageStatus', { force })) as CliUsageState) : undefined;
@@ -87,6 +94,7 @@ function UsageCard({
     { label: t('settings.usage.plan'), value: usage.plan && usage.plan.charAt(0).toUpperCase() + usage.plan.slice(1) },
     { label: t('settings.usage.method'), value: usage.method },
     { label: t('settings.usage.organization'), value: usage.organization },
+    { label: t('settings.usage.currentModel'), value: usage.model },
   ].filter((row): row is { label: string; value: string } => Boolean(row.value));
   return (
     <Card
@@ -125,8 +133,10 @@ function UsageCard({
           <Alert
             type='info'
             content={
-              usage.engine === 'gemini'
-                ? t('settings.usage.loginHint', { command: GEMINI_LOGIN_COMMAND })
+              usage.engine === 'gemini' || usage.engine === 'cursor'
+                ? t('settings.usage.loginHint', {
+                    command: usage.engine === 'cursor' ? CURSOR_LOGIN_COMMAND : GEMINI_LOGIN_COMMAND,
+                  })
                 : t('settings.usage.loginButtonHint')
             }
           />
@@ -139,7 +149,11 @@ function UsageCard({
               usage.windows.map((row, index) => <WindowRow key={row.kind + row.label + index} window={row} />)
             ) : (
               <Typography.Text type='secondary' data-testid='usage-no-limits'>
-                {usage.limitsInteractiveOnly ? t('settings.usage.interactiveOnly') : t('settings.usage.noLimits')}
+                {usage.limitsOnWeb
+                  ? t('settings.usage.webOnly', { site: usage.limitsOnWeb })
+                  : usage.limitsInteractiveOnly
+                    ? t('settings.usage.interactiveOnly')
+                    : t('settings.usage.noLimits')}
               </Typography.Text>
             )}
             {usage.credits && (
@@ -217,6 +231,7 @@ const UsageSettings: React.FC = () => {
                 />
               </Space>
             ))}
+          {data?.cursor && <UsageCard usage={data.cursor} />}
           {data?.gemini && <UsageCard usage={data.gemini} />}
         </Space>
       </WorkbarnScrollArea>

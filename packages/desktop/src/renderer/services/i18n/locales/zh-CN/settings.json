@@ -1462,6 +1462,8 @@
     "limits": "用量限额",
     "noLimits": "CLI 没有返回用量数据。",
     "interactiveOnly": "Gemini CLI 只在它自己的会话里显示用量：运行 gemini 后输入 /stats 查看。",
+    "webOnly": "这个命令行不提供用量数据，用了多少要到 {{site}} 网页上看。",
+    "currentModel": "当前模型",
     "session": "当前会话（5 小时）",
     "week": "本周（所有模型）",
     "weekModel": "本周（{{model}}）",

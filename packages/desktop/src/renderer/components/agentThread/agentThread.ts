@@ -80,7 +80,8 @@ export const partOf = (conversation: TChatConversation): Part => {
     conversation.assistant?.backend || (conversation.extra as { backend?: string } | undefined)?.backend || 'claude';
   return {
     id: conversation.id,
-    name: conversation.assistant?.name || agentLabel(backend),
+    // A part answered by the built-in Cursor agent stored its old name: show the current one.
+    name: (backend !== 'cursor' && conversation.assistant?.name) || agentLabel(backend),
     backend,
     assistantId: conversation.assistant?.id,
     conversation,

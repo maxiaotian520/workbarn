@@ -1461,6 +1461,8 @@
     "limits": "Nutzungslimits",
     "noLimits": "Die CLI hat keine Nutzungslimits gemeldet.",
     "interactiveOnly": "Gemini CLI zeigt sein Kontingent nur in der eigenen Sitzung: gemini starten und /stats eingeben.",
+    "webOnly": "Diese CLI meldet keine Nutzung. Den Verbrauch sehen Sie auf {{site}}.",
+    "currentModel": "Aktuelles Modell",
     "session": "Aktuelle Sitzung (5 Stunden)",
     "week": "Diese Woche (alle Modelle)",
     "weekModel": "Diese Woche ({{model}})",

@@ -22,6 +22,28 @@ export function assistantRuntimeKey(assistant?: Pick<Assistant, 'agent'> | null)
   return assistant?.agent?.acp_backend || assistant?.agent?.type || '';
 }
 
+/**
+ * Cursor was renamed Grok Build. The backend's built-in Cursor agent cannot be renamed, so Workbarn shows it under
+ * this name everywhere (user decision 2026-12-12: one entry, called "Grok Build（Cursor）").
+ */
+export const CURSOR_DISPLAY_NAME = 'Grok Build（Cursor）';
+
+/** The name to show for an agent: the built-in Cursor agent gets its new name, every other name is kept. */
+export function agentDisplayName(name: string, backend: string | undefined, source: string | undefined): string {
+  return backend === 'cursor' && source === 'builtin' ? CURSOR_DISPLAY_NAME : name;
+}
+
+/** `assistants.list` rows with the built-in Cursor agent renamed (its translated names would hide the new one). */
+export function withAgentDisplayNames<Row extends Pick<Assistant, 'name' | 'name_i18n' | 'agent' | 'source'>>(
+  rows: Row[]
+): Row[] {
+  return rows.map((row) => {
+    if (row.source !== 'generated') return row;
+    const name = agentDisplayName(row.name, row.agent?.acp_backend, row.agent?.source);
+    return name === row.name ? row : { ...row, name, name_i18n: {} };
+  });
+}
+
 export interface Assistant {
   id: string;
   source: AssistantSource;
