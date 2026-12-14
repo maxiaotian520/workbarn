@@ -868,7 +868,12 @@
       "error": "une erreur est survenue",
       "noAnswer": "pas de réponse d'Auto"
     },
-    "saveFailed": "Impossible d'enregistrer le réglage Auto. Veuillez réessayer."
+    "saveFailed": "Impossible d'enregistrer le réglage Auto. Veuillez réessayer.",
+    "team": {
+      "hint": "Activé : Workbarn choisit le membre qui répond à chaque message, avec son modèle et son niveau de réflexion. Indisponible tant que la discussion de groupe est activée.",
+      "groupOn": "La discussion de groupe est activée : les membres répondent ensemble et Auto n'est pas disponible. Désactivez-la pour utiliser Auto.",
+      "turnedOff": "Discussion de groupe activée : Auto a été désactivé."
+    }
   },
   "autoTasks": {
     "inProgress": "Tâches en cours : {{count}}",

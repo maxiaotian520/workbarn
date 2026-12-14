@@ -868,7 +868,12 @@
       "error": "判斷出錯",
       "noAnswer": "沒有收到 Auto 的回答"
     },
-    "saveFailed": "Auto 開關沒有儲存成功，請再試一次"
+    "saveFailed": "Auto 開關沒有儲存成功，請再試一次",
+    "team": {
+      "hint": "開啟後，每則訊息由 Workbarn 在成員中挑一位來回答，並選好模型和推理強度。群聊開著時不能用。",
+      "groupOn": "群聊開著時，成員一起回答，不能用 Auto。關掉群聊後就可以開。",
+      "turnedOff": "已開群聊，Auto 已自動關閉。"
+    }
   },
   "autoTasks": {
     "inProgress": "{{count}} 個任務進行中",

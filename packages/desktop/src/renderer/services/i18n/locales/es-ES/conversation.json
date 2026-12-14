@@ -869,7 +869,12 @@
       "error": "se produjo un error",
       "noAnswer": "sin respuesta de Auto"
     },
-    "saveFailed": "No se pudo guardar el ajuste Auto. Inténtalo de nuevo."
+    "saveFailed": "No se pudo guardar el ajuste Auto. Inténtalo de nuevo.",
+    "team": {
+      "hint": "Activado: Workbarn elige qué miembro responde cada mensaje, con su modelo y nivel de razonamiento. No disponible con el chat de grupo activado.",
+      "groupOn": "El chat de grupo está activado: los miembros responden juntos y no se puede usar Auto. Desactiva el chat de grupo para usar Auto.",
+      "turnedOff": "Chat de grupo activado; Auto se ha desactivado."
+    }
   },
   "autoTasks": {
     "inProgress": "Tareas en curso: {{count}}",

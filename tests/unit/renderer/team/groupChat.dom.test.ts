@@ -59,18 +59,22 @@ import {
   clearSavedGroupRound,
   deliverAndWait,
   firstBusyMember,
+  readGroupChatEnabled,
   readGroupRound,
   readSavedGroupRound,
+  readTeamAuto,
   replyTextAfter,
   saveGroupRound,
   saveGroupRoundStep,
   setGroupChatEnabled,
+  setTeamAuto,
   teamRoundDeps,
 } from '@/renderer/pages/team/groupChat/groupChatStore';
 import { buildTeamSendRuntime } from '@/renderer/pages/team/components/teamSendRuntime';
 import {
   CATCH_UP_INTRO,
   CATCH_UP_LIMIT,
+  autoMember,
   catchUpContext,
   withCatchUp,
 } from '@/renderer/pages/team/groupChat/teamHandoff';
@@ -1237,5 +1241,33 @@ describe('a member that ran out of usage', () => {
         text('a', 'left', `The API returns 429 when you exceed the rate limit. ${'x'.repeat(300)}`, 1),
       ])
     ).toBeUndefined();
+  });
+});
+
+describe('Auto in a team with group chat off', () => {
+  afterEach(() => localStorage.clear());
+
+  it('turning group chat on turns Auto off and says so; turning it off leaves Auto off', () => {
+    setTeamAuto('team-auto', true);
+    expect(readTeamAuto('team-auto')).toBe(true);
+    expect(setGroupChatEnabled('team-auto', true)).toBe(true);
+    expect(readGroupChatEnabled('team-auto')).toBe(true);
+    expect(readTeamAuto('team-auto')).toBe(false);
+    expect(setGroupChatEnabled('team-auto', false)).toBe(false);
+    expect(readTeamAuto('team-auto')).toBe(false);
+    // With Auto already off, turning group chat on has nothing to report.
+    expect(setGroupChatEnabled('team-auto', true)).toBe(false);
+  });
+
+  it('lands on the member of the chosen brand, never on a muted one, else on the member you talk to', () => {
+    const lead = { slot_id: 'a', assistant_backend: 'claude' };
+    const codexMember = { slot_id: 'b', assistant_backend: 'codex' };
+    const secondClaude = { slot_id: 'c', assistant_backend: 'claude' };
+    const all = [lead, codexMember, secondClaude];
+    expect(autoMember('claude', lead, all, new Set())).toBe(lead);
+    expect(autoMember('codex', lead, all, new Set())).toBe(codexMember);
+    expect(autoMember('codex', lead, all, new Set(['b']))).toBe(lead);
+    expect(autoMember('gemini', codexMember, all, new Set())).toBe(codexMember);
+    expect(autoMember('claude', codexMember, all, new Set(['a']))).toBe(secondClaude);
   });
 });

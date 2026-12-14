@@ -868,7 +868,12 @@
       "error": "an error occurred",
       "noAnswer": "no answer from Auto"
     },
-    "saveFailed": "Could not save the Auto setting. Please try again."
+    "saveFailed": "Could not save the Auto setting. Please try again.",
+    "team": {
+      "hint": "On: Workbarn picks which member answers each message, with its model and effort. Not available while group chat is on.",
+      "groupOn": "Group chat is on, so the members answer together and Auto cannot be used. Turn group chat off to use Auto.",
+      "turnedOff": "Group chat is on, so Auto was turned off."
+    }
   },
   "autoTasks": {
     "inProgress": "Tasks in progress: {{count}}",

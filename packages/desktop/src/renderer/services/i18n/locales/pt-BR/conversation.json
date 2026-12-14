@@ -874,7 +874,12 @@
       "error": "ocorreu um erro",
       "noAnswer": "sem resposta do Auto"
     },
-    "saveFailed": "Não foi possível salvar a configuração Auto. Tente novamente."
+    "saveFailed": "Não foi possível salvar a configuração Auto. Tente novamente.",
+    "team": {
+      "hint": "Ligado: o Workbarn escolhe qual membro responde cada mensagem, com o modelo e o nível de raciocínio. Indisponível com o chat em grupo ligado.",
+      "groupOn": "O chat em grupo está ligado: os membros respondem juntos e o Auto não pode ser usado. Desligue o chat em grupo para usar o Auto.",
+      "turnedOff": "Chat em grupo ligado; o Auto foi desligado."
+    }
   },
   "autoTasks": {
     "inProgress": "Tarefas em andamento: {{count}}",

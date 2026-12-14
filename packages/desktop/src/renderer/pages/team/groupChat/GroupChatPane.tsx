@@ -22,6 +22,12 @@ import { GroupEditContext, type GroupEditRequest } from '@/renderer/hooks/editRe
 import { emitter } from '@/renderer/utils/emitter';
 import { messageText } from '@/renderer/hooks/editResend/useEditResend';
 import { partOf, threadPartIds } from '@/renderer/components/agentThread/agentThread';
+import {
+  applyAutoSettings,
+  autoRequestOf,
+  noteLatestAutoDecision,
+  requestAutoDecision,
+} from '@/renderer/components/agentThread/autoAgent';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
 import { useTeamTabs } from '../hooks/TeamTabsContext';
 import GroupTimeline from './GroupTimeline';
@@ -50,7 +56,7 @@ import {
   withoutQuotaNotices,
   type GroupItem,
 } from './timelineItems';
-import { catchUpContext, directMemberInput, withCatchUp, withHandoff } from './teamHandoff';
+import { autoMember, catchUpContext, directMemberInput, withCatchUp, withHandoff } from './teamHandoff';
 import { formerMembersOf, readTeamSource, type TeamSource } from './teamSource';
 
 export type GroupSend = (payload: { input: string; files: ChatFileRef[] }) => Promise<void>;
@@ -171,7 +177,7 @@ export default function GroupChatPane({
 }): React.ReactElement | null {
   const { t } = useTranslation();
   const { assistants, activeSlotId, statusMap, colorOf, switchTab, setLeader } = useTeamTabs();
-  const { enabled, records, round, muted } = useGroupChatState(team.id);
+  const { enabled, records, round, muted, auto } = useGroupChatState(team.id);
   const mutedSet = useMemo(() => new Set(muted), [muted]);
   const [feeds, setFeeds] = useState<Record<string, TMessage[]>>({});
   const feedsRef = useRef(feeds);
@@ -469,6 +475,73 @@ export default function GroupChatPane({
   );
 
   /**
+   * A message sent straight to one member (group chat off): the member also gets the group messages it has not seen
+   * (one shared record), is told who is muted, and in a conversation that gained members answers you itself.
+   */
+  const directInputFor = useCallback(
+    (assistant: TeamAssistant, input: string): string => {
+      const direct = source ? directMemberInput(team.id, assistant.slot_id, input) : input;
+      // Slash commands go out bare; otherwise the member is told who is muted, so it does not hand them work.
+      const told =
+        mutedNames.length && !input.trimStart().startsWith('/')
+          ? buildEditedInput(direct, mutedNote(mutedNames))
+          : direct;
+      return withCatchUp(told, missedBy(toGroupMember(assistant)));
+    },
+    [missedBy, mutedNames, source, team.id]
+  );
+
+  /**
+   * Auto with group chat off: Workbarn picks the brand, model and effort of the message (as in a one-agent
+   * conversation), the member of that brand answers with that model and effort, and its tab is shown. Without a
+   * decision, a member of that brand, or for a slash command, the member you talk to answers as it is.
+   */
+  const autoSend = useCallback<GroupSend>(
+    async ({ input, files }) => {
+      if (!active) return;
+      const rootId = source?.conversationId ?? active.conversation_id;
+      const conversation = input.trimStart().startsWith('/')
+        ? null
+        : await getConversationOrNull(active.conversation_id);
+      const decision = conversation
+        ? await requestAutoDecision(
+            autoRequestOf(rootId, { ...partOf(conversation), backend: active.assistant_backend }, input, files)
+          )
+        : null;
+      if (conversation)
+        noteLatestAutoDecision(
+          rootId,
+          decision
+            ? {
+                backend: decision.backend,
+                model: decision.model,
+                effort: decision.effort,
+                reason: decision.reason,
+                ruleHit: decision.ruleHit,
+                at: Date.now(),
+              }
+            : { backend: active.assistant_backend, reason: '', ruleHit: 'fallback', at: Date.now() }
+        );
+      const target = decision ? autoMember(decision.backend, active, assistants, mutedSet) : active;
+      if (decision && target.assistant_backend === decision.backend)
+        await applyAutoSettings(target.conversation_id, decision).catch((): undefined => undefined);
+      const message = directInputFor(target, input);
+      if (target.role === 'leader')
+        await ipcBridge.team.sendMessage.invoke({ team_id: team.id, input: message, files });
+      else
+        await ipcBridge.team.sendMessageToAgent.invoke({
+          team_id: team.id,
+          slot_id: target.slot_id,
+          input: message,
+          files,
+        });
+      // Shown after the send box has let go of the sent text, so no draft moves along to the picked member.
+      if (target.slot_id !== active.slot_id) setTimeout(() => switchTab(target.slot_id), 0);
+    },
+    [active, assistants, directInputFor, mutedSet, source, switchTab, team.id]
+  );
+
+  /**
    * "Edit and re-run" of a message the user sent in this group chat, latest or earlier: the message and everything
    * after it are hidden, and the edited text goes again to the member it went to, through the Team API. With group
    * chat on it starts a new round led by that member, as a new message would.
@@ -600,23 +673,13 @@ export default function GroupChatPane({
         ))}
         {renderMemberChat(active, {
           messageSlot: timeline,
-          sendOverride: enabled && speaking.length > 1 ? startRound : undefined,
+          sendOverride: enabled && speaking.length > 1 ? startRound : auto && !enabled ? autoSend : undefined,
           sendBlockedHint: round
             ? t('update.workbarn.groupBusy')
             : mutedSet.has(active.slot_id)
               ? t('update.workbarn.groupMemberMuted', { name: active.assistant_name })
               : undefined,
-          // The member you pick also gets the group messages it has not seen (one shared record). In a conversation
-          // that gained members, it answers you itself instead of coordinating.
-          inputDecorator: (input) => {
-            const direct = source ? directMemberInput(team.id, active.slot_id, input) : input;
-            // Slash commands go out bare; otherwise the member is told who is muted, so it does not hand them work.
-            const told =
-              mutedNames.length && !input.trimStart().startsWith('/')
-                ? buildEditedInput(direct, mutedNote(mutedNames))
-                : direct;
-            return withCatchUp(told, missedBy(toGroupMember(active)));
-          },
+          inputDecorator: (input) => directInputFor(active, input),
         })}
       </div>
     </GroupEditContext.Provider>

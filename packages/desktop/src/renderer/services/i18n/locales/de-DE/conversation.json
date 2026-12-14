@@ -869,7 +869,12 @@
       "error": "Fehler",
       "noAnswer": "keine Antwort von Auto"
     },
-    "saveFailed": "Die Auto-Einstellung konnte nicht gespeichert werden. Bitte erneut versuchen."
+    "saveFailed": "Die Auto-Einstellung konnte nicht gespeichert werden. Bitte erneut versuchen.",
+    "team": {
+      "hint": "Ein: Workbarn wählt für jede Nachricht das antwortende Mitglied samt Modell und Denkaufwand. Nicht verfügbar, solange der Gruppenchat an ist.",
+      "groupOn": "Der Gruppenchat ist an: Die Mitglieder antworten gemeinsam, Auto ist nicht möglich. Schalte den Gruppenchat aus, um Auto zu nutzen.",
+      "turnedOff": "Gruppenchat ist an, Auto wurde ausgeschaltet."
+    }
   },
   "autoTasks": {
     "inProgress": "Aufgaben in Arbeit: {{count}}",

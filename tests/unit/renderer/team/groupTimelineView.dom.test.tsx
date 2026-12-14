@@ -1,9 +1,14 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
-const mocks = vi.hoisted(() => ({ navigate: vi.fn() }));
+const mocks = vi.hoisted(() => ({ navigate: vi.fn(), messageInfo: vi.fn() }));
+// Arco's static Message cannot mount under React 19 in jsdom; the switch's notice is checked through this stub.
+vi.mock('@arco-design/web-react', async () => {
+  const actual = await vi.importActual<typeof import('@arco-design/web-react')>('@arco-design/web-react');
+  return { ...actual, Message: { ...actual.Message, info: mocks.messageInfo } };
+});
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, unknown>) => (options ? `${key}:${JSON.stringify(options)}` : key),
@@ -30,7 +35,7 @@ vi.mock('@/renderer/pages/team/components/TeamAgentIdentity', () => ({
 import { ConversationProvider } from '@/renderer/hooks/context/ConversationContext';
 import GroupTimeline from '@/renderer/pages/team/groupChat/GroupTimeline';
 import GroupChatSwitch from '@/renderer/pages/team/groupChat/GroupChatSwitch';
-import { readGroupChatEnabled } from '@/renderer/pages/team/groupChat/groupChatStore';
+import { readGroupChatEnabled, readTeamAuto } from '@/renderer/pages/team/groupChat/groupChatStore';
 import type { GroupItem } from '@/renderer/pages/team/groupChat/timelineItems';
 
 const claude = { slotId: 's1', conversationId: 'c1', name: 'Claude Code', isLeader: true };
@@ -331,8 +336,22 @@ describe('the group chat switch', () => {
   it('is off by default and remembers the choice per team', () => {
     render(<GroupChatSwitch teamId='team-9' />);
     expect(readGroupChatEnabled('team-9')).toBe(false);
-    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(within(screen.getByTestId('group-chat-switch')).getByRole('switch'));
     expect(readGroupChatEnabled('team-9')).toBe(true);
     expect(readGroupChatEnabled('team-other')).toBe(false);
+  });
+
+  it('offers Auto while group chat is off, and greys it out and turns it off once group chat is on', () => {
+    render(<GroupChatSwitch teamId='team-10' />);
+    const autoSwitch = (): HTMLElement => within(screen.getByTestId('team-auto-switch')).getByRole('switch');
+    expect(autoSwitch()).not.toBeDisabled();
+    fireEvent.click(autoSwitch());
+    expect(readTeamAuto('team-10')).toBe(true);
+    expect(autoSwitch()).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(within(screen.getByTestId('group-chat-switch')).getByRole('switch'));
+    expect(readTeamAuto('team-10')).toBe(false);
+    expect(mocks.messageInfo).toHaveBeenCalledWith('conversation.auto.team.turnedOff');
+    expect(autoSwitch()).toBeDisabled();
+    expect(autoSwitch()).toHaveAttribute('aria-checked', 'false');
   });
 });

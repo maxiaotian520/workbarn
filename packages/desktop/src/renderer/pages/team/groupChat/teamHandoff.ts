@@ -122,3 +122,22 @@ export function withCatchUp(input: string, catchUp: string): string {
   if (!catchUp || input.trimStart().startsWith('/')) return input;
   return buildEditedInput(input, catchUp);
 }
+
+/**
+ * The member an Auto pick lands on (group chat off): the member you talk to when it is of the chosen brand, else the
+ * first other member of that brand that is not muted; with none, the member you talk to answers.
+ */
+export function autoMember<T extends { slot_id: string; assistant_backend: string }>(
+  backend: string,
+  active: T,
+  members: T[],
+  muted: ReadonlySet<string>
+): T {
+  if (active.assistant_backend === backend) return active;
+  return (
+    members.find(
+      (member) =>
+        member.slot_id !== active.slot_id && !muted.has(member.slot_id) && member.assistant_backend === backend
+    ) ?? active
+  );
+}

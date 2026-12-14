@@ -868,7 +868,12 @@
       "error": "오류 발생",
       "noAnswer": "Auto 응답 없음"
     },
-    "saveFailed": "Auto 설정을 저장하지 못했습니다. 다시 시도해 주세요."
+    "saveFailed": "Auto 설정을 저장하지 못했습니다. 다시 시도해 주세요.",
+    "team": {
+      "hint": "켜면 메시지마다 Workbarn가 멤버 중 답할 사람을 고르고 모델과 추론 강도도 정합니다. 그룹 채팅 중에는 쓸 수 없습니다.",
+      "groupOn": "그룹 채팅 중에는 멤버가 함께 답하므로 Auto를 쓸 수 없습니다. 그룹 채팅을 끄면 쓸 수 있습니다.",
+      "turnedOff": "그룹 채팅을 켜서 Auto가 꺼졌습니다."
+    }
   },
   "autoTasks": {
     "inProgress": "진행 중인 작업: {{count}}",

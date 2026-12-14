@@ -868,7 +868,12 @@
       "error": "判断出错",
       "noAnswer": "没有收到 Auto 的回答"
     },
-    "saveFailed": "Auto 开关没有保存成功，请再试一次"
+    "saveFailed": "Auto 开关没有保存成功，请再试一次",
+    "team": {
+      "hint": "打开后，每条消息由 Workbarn 在成员里挑一个来回答，并选好模型和推理强度。群聊开着时不能用。",
+      "groupOn": "群聊开着时，成员一起回答，不能用 Auto。关掉群聊后就可以开。",
+      "turnedOff": "已开群聊，Auto 已自动关闭。"
+    }
   },
   "autoTasks": {
     "inProgress": "{{count}} 个任务进行中",

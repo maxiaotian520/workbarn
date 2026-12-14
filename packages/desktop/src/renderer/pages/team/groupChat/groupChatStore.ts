@@ -42,10 +42,22 @@ const write = (key: string, value: unknown): void => {
 
 export const readGroupChatEnabled = (teamId: string): boolean =>
   read<{ enabled?: boolean }>(modeKey(teamId), {}).enabled === true;
-export const setGroupChatEnabled = (teamId: string, enabled: boolean): void => {
+const autoKey = (teamId: string): string => `workbarn.groupChat.${teamId}.auto`;
+/** Auto with group chat off: Workbarn picks which member answers each message, with its model and effort. */
+export const readTeamAuto = (teamId: string): boolean => read<{ on?: boolean }>(autoKey(teamId), {}).on === true;
+export const setTeamAuto = (teamId: string, on: boolean): void => write(autoKey(teamId), { on });
+
+/**
+ * Turns group chat on or off. Group chat and Auto exclude each other (the members answer together, so Auto has no
+ * one to pick): switching group chat on turns Auto off. Returns true when it did, so the caller can say so.
+ */
+export const setGroupChatEnabled = (teamId: string, enabled: boolean): boolean => {
   // Switching group chat off also stops a round in progress, so it cannot keep messaging members afterwards.
   if (!enabled) cancelGroupRound(teamId);
+  const autoTurnedOff = enabled && readTeamAuto(teamId);
+  if (autoTurnedOff) write(autoKey(teamId), { on: false });
   write(modeKey(teamId), { enabled });
+  return autoTurnedOff;
 };
 
 const mutedKey = (teamId: string): string => `workbarn.groupChat.${teamId}.muted`;
@@ -190,6 +202,8 @@ export function cancelGroupRound(teamId: string): void {
 
 type GroupChatState = {
   enabled: boolean;
+  /** Auto is on (only takes effect while group chat is off). */
+  auto: boolean;
   records: GroupRoundRecord[];
   round: RoundState;
   muted: string[];
@@ -198,6 +212,7 @@ type GroupChatState = {
 };
 const snapshotOf = (teamId: string): GroupChatState => ({
   enabled: readGroupChatEnabled(teamId),
+  auto: readTeamAuto(teamId),
   records: readGroupRecords(teamId),
   round: readGroupRound(teamId),
   muted: readMutedSlots(teamId),

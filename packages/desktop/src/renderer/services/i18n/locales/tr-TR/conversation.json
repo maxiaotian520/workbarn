@@ -870,7 +870,12 @@
       "error": "bir hata oluştu",
       "noAnswer": "Auto'dan yanıt yok"
     },
-    "saveFailed": "Auto ayarı kaydedilemedi. Lütfen tekrar deneyin."
+    "saveFailed": "Auto ayarı kaydedilemedi. Lütfen tekrar deneyin.",
+    "team": {
+      "hint": "Açık: Workbarn her mesajı hangi üyenin yanıtlayacağını, modelini ve düşünme düzeyini seçer. Grup sohbeti açıkken kullanılamaz.",
+      "groupOn": "Grup sohbeti açık: üyeler birlikte yanıtlar, Auto kullanılamaz. Auto için grup sohbetini kapatın.",
+      "turnedOff": "Grup sohbeti açıldı, Auto kapatıldı."
+    }
   },
   "autoTasks": {
     "inProgress": "Devam eden görevler: {{count}}",
