@@ -616,7 +616,9 @@
     "topicOpenItems": "Yanıtlanmamış sorular ve yapılacaklar",
     "topicMails": "Listede duran ilgili postalar",
     "topicExpires": "Bu kayıt {{date}} tarihine kadar saklanır",
-    "topicFailed": "Bu konu açılamadı; artık mevcut olmayabilir: {{reason}}"
+    "topicFailed": "Bu konu açılamadı; artık mevcut olmayabilir: {{reason}}",
+    "fileOpening": "Dosya açılıyor…",
+    "fileOpenFailed": "Dosya açılamadı: {{reason}}"
   },
   "workbench": {
     "description": "Workbarn’nin kendisini Claude Code veya Codex ile geliştirin. Her sohbet platform klasöründe tam yetkiyle çalışır ve değişiklikler geri alınabilir.",

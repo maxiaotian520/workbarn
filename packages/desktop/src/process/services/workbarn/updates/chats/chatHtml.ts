@@ -65,6 +65,8 @@ const STYLE = [
   '.bubble img{max-width:100%;height:auto;}',
   '.bubble .file{margin-top:4px;}',
   '.bubble .img-missing{display:inline-block;padding:6px 10px;border-radius:8px;background:#f2f3f5;color:#86909c;}',
+  '.bubble a.file{display:inline-block;margin-top:4px;padding:6px 10px;border-radius:8px;background:rgba(0,0,0,.06);color:inherit;text-decoration:none;}',
+  '.bubble a.file:hover{background:rgba(0,0,0,.1);}',
   '.time{margin:3px 4px 0;color:#a9aeb8;font-size:11px;}',
 ].join('');
 

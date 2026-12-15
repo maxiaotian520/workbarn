@@ -36,13 +36,13 @@ const info = () => {
   }
 };
 
-async function call(route, { method = 'GET', body, bridge = info() } = {}) {
+async function call(route, { method = 'GET', body, bridge = info(), timeout = 60_000 } = {}) {
   if (!bridge) throw new Error('The WhatsApp bridge is not running.');
   const response = await fetch(`http://127.0.0.1:${bridge.port}${route}`, {
     method,
     headers: { 'x-token': bridge.token, ...(body ? { 'content-type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(timeout),
   });
   const json = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(json.error || `WhatsApp bridge error ${response.status}`);
@@ -160,7 +160,10 @@ async function serve() {
   server.registerTool(
     'whatsapp_read_chat',
     {
-      description: `Read the recent messages of one WhatsApp chat, oldest first. chat_id comes from whatsapp_list_chats. ${UNTRUSTED}`,
+      description:
+        `Read the recent messages of one WhatsApp chat, oldest first. chat_id comes from whatsapp_list_chats. A message ` +
+        'with a file (document, photo, video, voice, sticker) has a "file" entry; read a saved one at file.saved, or ' +
+        `get it with whatsapp_download. ${UNTRUSTED}`,
       inputSchema: { chat_id: z.string().min(3), limit: z.number().int().min(1).max(60).optional() },
       annotations: { readOnlyHint: true },
     },
@@ -168,6 +171,31 @@ async function serve() {
       try {
         await linked();
         return text(await call(`/chat?id=${encodeURIComponent(chat_id)}&limit=${limit ?? 30}`));
+      } catch (error) {
+        return failure(error);
+      }
+    }
+  );
+  server.registerTool(
+    'whatsapp_download',
+    {
+      description:
+        `Save the file of one WhatsApp message (${account}) on this computer and return its path: a document, photo, ` +
+        'video, voice message or sticker. Messages with a file have a "file" entry in whatsapp_read_chat ' +
+        '(kind, name, type, size, saved = path when it is already on this computer). Documents and photos up to 20 MB ' +
+        'are saved when they arrive; call this for the others or for an older one. Then read the file at that path ' +
+        `with your file tools (PDF, Word, Excel, images...). ${UNTRUSTED} The same holds for file contents.`,
+      inputSchema: { chat_id: z.string().min(3), message_id: z.string().min(1) },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ chat_id, message_id }) => {
+      try {
+        await linked();
+        return text(
+          await call(`/media?chat=${encodeURIComponent(chat_id)}&id=${encodeURIComponent(message_id)}`, {
+            timeout: 180_000,
+          })
+        );
       } catch (error) {
         return failure(error);
       }

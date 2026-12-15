@@ -2428,6 +2428,23 @@ mod codex_perm {
         profile_id_to_legacy_value(&normalize_to_profile_id(mode))
     }
 
+    /// The codex `approvalPolicy` that goes with a permission profile, the same mapping the
+    /// open-time handshake uses (`session_agent::codex_approval_for_mode`): full access runs
+    /// unattended (`never`), every other profile asks (`on-request`). A mid-session SetMode
+    /// must send it with the profile, else a conversation opened read-only and switched to
+    /// full access keeps `on-request` and still asks for every MCP tool call
+    /// (verified: codex 0.177.4 rollout turn_context shows sandbox danger-full-access with
+    /// approval_policy on-request after such a switch; ThreadSettingsUpdateParams accepts
+    /// `approvalPolicy` together with `permissions`, only `sandboxPolicy` excludes it —
+    /// `codex app-server generate-json-schema --experimental`).
+    pub(super) fn approval_for_profile(profile_id: &str) -> &'static str {
+        if profile_id == ":danger-full-access" {
+            "never"
+        } else {
+            "on-request"
+        }
+    }
+
     /// Friendly display `(name, description)` for a built-in codex permission profile.
     ///
     /// codex's `permissionProfile/list` returns the built-in profiles with `description:
@@ -4417,6 +4434,7 @@ impl SessionBackend for CodexSessionBackend {
                 let frame = json!({
                     "jsonrpc": "2.0", "id": id, "method": "thread/settings/update",
                     "params": {
+                        "approvalPolicy": codex_perm::approval_for_profile(&profile_id),
                         "threadId": tid,
                         "permissions": profile_id
                     }
@@ -7915,6 +7933,10 @@ mod tests {
             !written.contains(r#""permissions":"danger-full-access""#),
             "must NOT strip the mandatory leading colon, got: {written}"
         );
+        assert!(
+            written.contains(r#""approvalPolicy":"never""#),
+            "full access also switches approvals off (else MCP tools keep asking), got: {written}"
+        );
     }
 
     #[tokio::test]
@@ -7934,6 +7956,10 @@ mod tests {
         assert!(
             written.contains(r#""permissions":":danger-full-access""#),
             "legacy `yolo` normalizes to :danger-full-access, got: {written}"
+        );
+        assert!(
+            written.contains(r#""approvalPolicy":"never""#),
+            "legacy `yolo` is full access → approvals off, got: {written}"
         );
     }
 
@@ -7956,6 +7982,10 @@ mod tests {
         assert!(
             written.contains(r#""permissions":":team-review""#),
             "custom profile id reaches the wire verbatim, got: {written}"
+        );
+        assert!(
+            written.contains(r#""approvalPolicy":"on-request""#),
+            "a non-full-access profile keeps asking, got: {written}"
         );
     }
 
@@ -8028,6 +8058,10 @@ mod tests {
         assert!(
             written.contains(r#""permissions":":workspace""#),
             "the obsolete `plan` token normalizes to the default workspace profile, got: {written}"
+        );
+        assert!(
+            written.contains(r#""approvalPolicy":"on-request""#),
+            "switching back to the workspace tier restores on-request approvals, got: {written}"
         );
     }
 

@@ -39,7 +39,8 @@ const URL_ATTRIBUTES = new Set([
   'cite',
   'longdesc',
 ]);
-const SAFE_LINK = /^(https?:|mailto:|tel:|#)/i;
+// `workbarn-whatsapp-file:` is Workbarn's own link to a file in a WhatsApp chat (it only works for a WhatsApp chat).
+const SAFE_LINK = /^(https?:|mailto:|tel:|#|workbarn-whatsapp-file:)/i;
 const REMOTE = /^\s*(https?:)?\/\//i;
 const REMOTE_CSS_URL = /url\(\s*(['"]?)\s*(https?:)?\/\/[^)]*\)/gi;
 
@@ -138,3 +139,14 @@ export function prepareMailHtml(html: string, allowRemote: boolean): PreparedMai
 /** A link inside the message that may be opened in the browser. */
 export const openableLink = (href: string | null): string | null =>
   href && /^(https?:|mailto:)/i.test(href.trim()) ? href.trim() : null;
+
+/** The message id of a WhatsApp file link in a chat (`workbarn-whatsapp-file:<id>`), or null for any other link. */
+export const whatsappFileOf = (href: string | null): string | null => {
+  const match = /^workbarn-whatsapp-file:(.+)$/.exec(href?.trim() ?? '');
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]) || null;
+  } catch {
+    return null;
+  }
+};

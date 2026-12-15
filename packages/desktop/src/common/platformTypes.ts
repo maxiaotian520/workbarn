@@ -220,6 +220,7 @@ export type PlatformAction =
   | 'inboxAction'
   | 'inboxReconnect'
   | 'inboxRead'
+  | 'inboxWhatsAppFile'
   | 'inboxDraft'
   | 'inboxSend'
   | 'inboxInsights'

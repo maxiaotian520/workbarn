@@ -616,7 +616,9 @@
     "topicOpenItems": "Open questions and to-dos",
     "topicMails": "Related mail still in the list",
     "topicExpires": "This record is kept until {{date}}",
-    "topicFailed": "This topic could not be opened; it may no longer exist: {{reason}}"
+    "topicFailed": "This topic could not be opened; it may no longer exist: {{reason}}",
+    "fileOpening": "Opening the file…",
+    "fileOpenFailed": "Could not open the file: {{reason}}"
   },
   "workbench": {
     "description": "Talk to Claude Code or Codex about Workbarn itself. Each conversation works in the platform with full permissions and can be reverted.",

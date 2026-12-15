@@ -5,14 +5,20 @@
 // - It never marks messages read and never shows the user as online, so the phone keeps its own notifications.
 // - Only 127.0.0.1 is served, and every request needs the random token in `<data>/daemon.json`.
 //
-//   node daemon.mjs --data <folder>      (started by server.mjs; one instance per folder)
+// - Files, photos and voice messages: their download keys are kept with the message; documents and photos up to
+//   20 MB are saved at once into the files folder (WhatsApp keeps media on its servers only for a few weeks), the
+//   rest when asked for (`/media`).
+//
+//   node daemon.mjs --data <folder> [--files <folder>]   (started by server.mjs; one instance per folder)
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import makeWASocket, {
   Browsers,
+  BufferJSON,
   DisconnectReason,
+  downloadMediaMessage,
   fetchLatestBaileysVersion,
   getContentType,
   jidNormalizedUser,
@@ -37,10 +43,27 @@ const STORE = path.join(DATA, 'store.json');
 const INFO = path.join(DATA, 'daemon.json');
 const LOCK = path.join(DATA, 'daemon.lock');
 const LOG = path.join(DATA, 'daemon.log');
+/**
+ * Downloaded files, outside the folder with the session keys: Workbarn's `<data>/mcp-auth/whatsapp/<account>` saves
+ * them in `<data>/platform/whatsapp-files/<account>`; any other folder in its own `files` subfolder.
+ */
+const FILES = (() => {
+  if (arg('--files')) return path.resolve(arg('--files'));
+  const data = path.resolve(DATA);
+  const authRoot = path.dirname(path.dirname(data));
+  return path.basename(authRoot).toLowerCase() === 'mcp-auth'
+    ? path.join(path.dirname(authRoot), 'platform', 'whatsapp-files', path.basename(data))
+    : path.join(data, 'files');
+})();
 
 /** Messages kept per chat and chats kept in total. */
 const PER_CHAT = 60;
 const MAX_CHATS = 400;
+/** Documents and photos up to this size are saved as soon as they arrive (if not older than AUTO_DAYS). */
+const AUTO_BYTES = 20 * 1024 * 1024;
+const AUTO_DAYS = 30;
+/** No file larger than this is downloaded at all. */
+const MAX_BYTES = 200 * 1024 * 1024;
 
 const log = (line) => {
   try {
@@ -151,6 +174,104 @@ function textOf(message) {
   return '';
 }
 
+const MEDIA_TYPES = {
+  imageMessage: 'image',
+  videoMessage: 'video',
+  audioMessage: 'audio',
+  documentMessage: 'document',
+  stickerMessage: 'sticker',
+};
+const EXTENSIONS = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'video/mp4': '.mp4',
+  'audio/ogg': '.ogg',
+  'audio/mpeg': '.mp3',
+  'audio/mp4': '.m4a',
+  'application/pdf': '.pdf',
+};
+
+/**
+ * A file, photo, video, voice message or sticker: what it is, and the keys needed to download it later (the message
+ * itself without its preview picture, stored with BufferJSON so the binary keys survive JSON). Null for text.
+ */
+function mediaOf(message) {
+  const content = normalizeMessageContent(message?.message);
+  if (!content) return null;
+  let type = getContentType(content);
+  let body = content[type];
+  if (type === 'documentWithCaptionMessage') {
+    type = 'documentMessage';
+    body = body?.message?.documentMessage;
+  }
+  if (!MEDIA_TYPES[type] || !body || typeof body !== 'object') return null;
+  const { jpegThumbnail: _thumb, thumbnailSha256: _sha, contextInfo: _context, ...stored } = body;
+  const voice = type === 'audioMessage' && body.ptt === true;
+  return {
+    kind: voice ? 'voice' : MEDIA_TYPES[type],
+    mimetype: String(body.mimetype ?? '').split(';')[0],
+    fileName: String(body.fileName ?? body.title ?? ''),
+    size: Number(body.fileLength ?? 0) || 0,
+    ref: JSON.stringify({ key: message.key, message: { [type]: stored } }, BufferJSON.replacer),
+  };
+}
+
+/** A name that is safe as a Windows file name. */
+const safeName = (name, fallback) =>
+  (String(name || '')
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
+    .replace(/[. ]+$/, '')
+    .trim()
+    .slice(0, 120) || fallback);
+
+/** Where a message's file is saved: `<files>/<chat>/<date>-<message id>-<name>`. */
+function mediaPath(chatKey, item) {
+  const media = item.media;
+  const ext = path.extname(media.fileName) || EXTENSIONS[media.mimetype] || '';
+  const base = media.fileName ? safeName(media.fileName, 'file') : `${media.kind}${ext}`;
+  const day = new Date(item.at).toISOString().slice(0, 10);
+  return path.join(FILES, safeName(chatKey.split('@')[0], 'chat'), `${day}-${safeName(item.id, 'id')}-${base}`);
+}
+
+const downloads = new Map();
+/** Downloads one message's file once (concurrent asks share the download); resolves to its path. */
+function downloadMedia(chatKey, item) {
+  if (item.media?.path && fs.existsSync(item.media.path)) return Promise.resolve(item.media.path);
+  const key = `${chatKey}/${item.id}`;
+  if (downloads.has(key)) return downloads.get(key);
+  const job = (async () => {
+    if (!item.media?.ref) throw new Error('This message has no file, or it arrived before files were kept.');
+    if (item.media.size > MAX_BYTES) throw new Error(`The file is larger than ${MAX_BYTES / 1024 / 1024} MB.`);
+    if (!sock || status !== 'open') throw new Error('WhatsApp is not connected right now.');
+    const message = JSON.parse(item.media.ref, BufferJSON.reviver);
+    const buffer = await downloadMediaMessage(message, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage });
+    const file = mediaPath(chatKey, item);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, buffer);
+    item.media.path = file;
+    item.media.size = buffer.length;
+    save();
+    log(`saved ${item.media.kind} ${path.basename(file)} (${buffer.length} bytes)`);
+    return file;
+  })();
+  downloads.set(key, job);
+  job.finally(() => downloads.delete(key)).catch(() => undefined);
+  return job;
+}
+
+/** Documents and photos up to AUTO_BYTES from the last AUTO_DAYS are saved as they arrive, one at a time. */
+let autoQueue = Promise.resolve();
+function autoDownload(chatKey, item) {
+  const media = item.media;
+  if (!media || (media.kind !== 'document' && media.kind !== 'image')) return;
+  if (!media.size || media.size > AUTO_BYTES || Date.now() - item.at > AUTO_DAYS * 86_400_000) return;
+  autoQueue = autoQueue
+    .then(() => downloadMedia(chatKey, item))
+    .catch((error) => log(`auto download failed (${item.id}): ${error?.message ?? error}`));
+}
+
 function addMessage(message, { live = false } = {}) {
   const key = message?.key;
   if (!key?.remoteJid || skip(key.remoteJid)) return;
@@ -161,17 +282,32 @@ function addMessage(message, { live = false } = {}) {
   if (!text) return;
   const id = chatId(raw);
   const row = chat(id);
-  if (row.messages.some((item) => item.id === key.id)) return;
+  const known = row.messages.find((item) => item.id === key.id);
+  if (known) {
+    // Seen before without its file details (stored before files were kept): add them now.
+    if (!known.media) {
+      const media = mediaOf(message);
+      if (media) {
+        known.media = media;
+        autoDownload(id, known);
+      }
+    }
+    return;
+  }
   const at = Number(message.messageTimestamp ?? 0) * 1000 || Date.now();
   const author = key.fromMe ? '' : jidNormalizedUser(key.participant || key.remoteJid);
   if (author && message.pushName && !store.contacts[author]) store.contacts[author] = message.pushName;
-  row.messages.push({
+  const media = mediaOf(message);
+  const item = {
     id: key.id,
     fromMe: Boolean(key.fromMe),
     sender: key.fromMe ? 'Me' : store.contacts[author] || message.pushName || nameOf(author),
     at,
     text: text.slice(0, 4000),
-  });
+    ...(media ? { media } : {}),
+  };
+  row.messages.push(item);
+  if (media) autoDownload(id, item);
   row.messages.sort((a, b) => a.at - b.at);
   if (row.messages.length > PER_CHAT) row.messages = row.messages.slice(-PER_CHAT);
   row.lastAt = Math.max(row.lastAt ?? 0, at);
@@ -325,6 +461,25 @@ const me = () => {
   return { phone: id ? '+' + id.split(':')[0].split('@')[0] : '', name: sock?.user?.name ?? '' };
 };
 
+/** A stored message as the API shows it: the file's details and saved path, never its download keys. */
+const publicMessage = (item) => {
+  const { media, ...rest } = item;
+  const shown = { ...rest, at: new Date(item.at).toISOString() };
+  if (!media) return shown;
+  const saved = media.path && fs.existsSync(media.path) ? media.path : '';
+  return {
+    ...shown,
+    file: {
+      kind: media.kind,
+      name: media.fileName || path.basename(saved),
+      type: media.mimetype,
+      size: media.size,
+      saved,
+      downloadable: Boolean(media.ref),
+    },
+  };
+};
+
 const summary = (row) => {
   const last = row.messages.at(-1) ?? null;
   return {
@@ -333,7 +488,7 @@ const summary = (row) => {
     isGroup: isGroup(row.id),
     unread: row.unread ?? 0,
     lastAt: row.lastAt ? new Date(row.lastAt).toISOString() : null,
-    last: last ? { ...last, at: new Date(last.at).toISOString() } : null,
+    last: last ? publicMessage(last) : null,
   };
 };
 
@@ -576,8 +731,17 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, {
         ...summary(row),
         me: me().phone,
-        messages: row.messages.slice(-limit).map((item) => ({ ...item, at: new Date(item.at).toISOString() })),
+        messages: row.messages.slice(-limit).map(publicMessage),
       });
+    }
+    if (req.method === 'GET' && url.pathname === '/media') {
+      const id = chatId(url.searchParams.get('chat') ?? '');
+      const row = store.chats[id];
+      const item = row?.messages.find((message) => message.id === url.searchParams.get('id'));
+      if (!item) return send(res, 404, { error: 'This message is not on this computer (only the newest messages of a chat are kept).' });
+      if (!item.media) return send(res, 400, { error: 'This message has no file.' });
+      const file = await downloadMedia(id, item);
+      return send(res, 200, { path: file, ...publicMessage(item).file });
     }
     if (req.method === 'POST' && url.pathname === '/send') {
       const body = await readBody(req);

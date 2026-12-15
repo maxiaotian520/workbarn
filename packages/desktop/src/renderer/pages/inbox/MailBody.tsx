@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Radio } from '@arco-design/web-react';
+import { Button, Message, Radio } from '@arco-design/web-react';
 import { PictureOne } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
 import { shell } from '@/common/adapter/ipcBridge';
 import type { InboxMessageDetail } from '@/common/platformTypes';
-import { openableLink, prepareMailHtml } from './mailHtml';
+import { openableLink, prepareMailHtml, whatsappFileOf } from './mailHtml';
 import styles from './Inbox.module.css';
 
 /** Upper bound for very long messages; normally the frame is exactly as tall as the message and its column scrolls. */
@@ -76,6 +76,20 @@ export default function MailBody({
     onResizeRef.current?.();
   }, [height, mode, detail]);
 
+  /** A file sent on WhatsApp: Workbarn saves it when needed, then opens it (or shows it in its folder). */
+  const openWhatsAppFile = async (messageId: string): Promise<void> => {
+    const close = Message.loading({ content: t('update.inbox.fileOpening'), duration: 0 });
+    try {
+      await window.workbarnAPI.request('inboxWhatsAppFile', { key: detail.key, messageId });
+    } catch (error) {
+      Message.error(
+        t('update.inbox.fileOpenFailed', { reason: error instanceof Error ? error.message : String(error) })
+      );
+    } finally {
+      close();
+    }
+  };
+
   const onLoad = (): void => {
     const document = frame.current?.contentDocument;
     if (!document) return;
@@ -84,6 +98,11 @@ export default function MailBody({
       const anchor = (event.target as Element | null)?.closest?.('a');
       if (!anchor) return;
       event.preventDefault();
+      const messageId = whatsappFileOf(anchor.getAttribute('href'));
+      if (messageId) {
+        void openWhatsAppFile(messageId);
+        return;
+      }
       const href = openableLink(anchor.getAttribute('href'));
       if (href) void shell.openExternal.invoke(href);
     });

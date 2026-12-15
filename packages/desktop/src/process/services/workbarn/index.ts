@@ -95,6 +95,10 @@ function cliEngine(value: unknown): CliEngine {
   throw new Error('Unknown CLI: ' + String(value));
 }
 
+/** File types a WhatsApp file may be opened as with a click (everything else is shown in its folder instead). */
+const SAFE_TO_OPEN =
+  /\.(pdf|docx?|xlsx?|pptx?|csv|txt|rtf|odt|ods|odp|jpe?g|png|gif|webp|heic|bmp|mp4|mov|m4v|webm|mp3|m4a|ogg|opus|wav|aac)$/i;
+
 /** Application-owned modules share one state store and never replace the running release in-place. */
 export class WorkbarnService {
   readonly apps: AppsService;
@@ -851,6 +855,18 @@ export class WorkbarnService {
         const detail = await this.inbox.readMessage(String(payload.key), { html: true });
         this.mailMemory.enqueue(String(payload.key));
         return detail;
+      }
+      case 'inboxWhatsAppFile': {
+        // Opens a file someone sent on WhatsApp: documents, pictures, audio and video open in their app; anything else
+        // (programs, scripts, unknown types) is only shown in its folder, so a sent program never runs by a click.
+        const file = await this.inbox.whatsappFile(String(payload.key), String(payload.messageId));
+        const { shell } = await import('electron');
+        if (SAFE_TO_OPEN.test(file)) {
+          const failed = await shell.openPath(file);
+          if (!failed) return { path: file, opened: 'file' };
+        }
+        shell.showItemInFolder(file);
+        return { path: file, opened: 'folder' };
       }
       case 'inboxDraft':
         return this.inbox.saveReplyDraft(String(payload.key), String(payload.body ?? ''));

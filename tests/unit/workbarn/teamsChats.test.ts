@@ -277,6 +277,48 @@ describe('WhatsApp chats', () => {
     expect(detail.html).toContain('background:#d9fdd3');
   });
 
+  it('shows WhatsApp files as open links and tells the AI where they are', () => {
+    const withFiles = JSON.stringify({
+      id: '15550002@s.whatsapp.net',
+      name: 'Ann',
+      isGroup: false,
+      messages: [
+        {
+          id: 'f/1',
+          fromMe: false,
+          sender: 'Ann',
+          at: '2026-11-03T10:00:00.000Z',
+          text: 'contract',
+          file: {
+            kind: 'document',
+            name: 'a<b>.pdf',
+            type: 'application/pdf',
+            size: 2048,
+            saved: 'D:\\x\\a.pdf',
+            downloadable: true,
+          },
+        },
+        {
+          id: 'f2',
+          fromMe: false,
+          sender: 'Ann',
+          at: '2026-11-03T10:01:00.000Z',
+          text: '',
+          file: { kind: 'video', name: '', size: 0, saved: '', downloadable: true },
+        },
+      ],
+    });
+    const detail = whatsappTranscript('whatsapp-me:15550002@s.whatsapp.net', withFiles);
+    expect(detail.body).toContain('contract [file saved at D:\\x\\a.pdf]');
+    expect(detail.body).toContain(
+      '[file not saved yet: whatsapp_download chat_id 15550002@s.whatsapp.net message_id f2]'
+    );
+    expect(detail.html).toContain('href="workbarn-whatsapp-file:f%2F1"');
+    expect(detail.html).toContain('a&lt;b&gt;.pdf');
+    expect(detail.html).not.toContain('a<b>.pdf');
+    expect(detail.html).toContain('href="workbarn-whatsapp-file:f2"');
+  });
+
   describe('in the Messages service', () => {
     let dir: string;
     beforeEach(() => {
@@ -324,6 +366,24 @@ describe('WhatsApp chats', () => {
         'whatsapp_send',
         { chat_id: '15550002@s.whatsapp.net', text: 'Yes, 7pm' },
       ]);
+    });
+
+    it('downloads a chat file through the connector and returns its local path', async () => {
+      const saved = path.join(dir, 'a.pdf');
+      const callTool = vi.fn(async (_c: MailConnection, tool: string) =>
+        tool === 'whatsapp_download' ? JSON.stringify({ path: saved, kind: 'document' }) : chats
+      );
+      const { service } = setup(callTool);
+      const key = 'whatsapp-me:15550002@s.whatsapp.net';
+      expect(await service.whatsappFile(key, 'f1')).toBe(saved);
+      expect(callTool.mock.calls.at(-1)?.slice(1)).toEqual([
+        'whatsapp_download',
+        { chat_id: '15550002@s.whatsapp.net', message_id: 'f1' },
+      ]);
+      callTool.mockImplementation(async () => 'Message not found');
+      await expect(service.whatsappFile(key, 'f1')).rejects.toThrow('Message not found');
+      callTool.mockImplementation(async () => JSON.stringify({ path: 'relative.pdf' }));
+      await expect(service.whatsappFile(key, 'f1')).rejects.toThrow('could not be saved');
     });
 
     it('links WhatsApp from the sign-in button', async () => {

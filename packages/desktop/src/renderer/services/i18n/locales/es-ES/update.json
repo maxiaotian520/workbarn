@@ -616,7 +616,9 @@
     "topicOpenItems": "Preguntas sin responder y tareas pendientes",
     "topicMails": "Correos relacionados que siguen en la lista",
     "topicExpires": "Este registro se guarda hasta el {{date}}",
-    "topicFailed": "No se pudo abrir este tema; puede que ya no exista: {{reason}}"
+    "topicFailed": "No se pudo abrir este tema; puede que ya no exista: {{reason}}",
+    "fileOpening": "Abriendo el archivo…",
+    "fileOpenFailed": "No se pudo abrir el archivo: {{reason}}"
   },
   "workbench": {
     "description": "Mejora el propio Workbarn con Claude Code o Codex. Cada conversación trabaja en la carpeta de la plataforma con permisos completos y los cambios se pueden revertir.",

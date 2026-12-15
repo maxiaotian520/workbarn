@@ -616,7 +616,9 @@
     "topicOpenItems": "没回答的问题和待办",
     "topicMails": "还在列表里的相关邮件",
     "topicExpires": "这份梳理保存到 {{date}}",
-    "topicFailed": "打不开这个主题，它可能已经不存在：{{reason}}"
+    "topicFailed": "打不开这个主题，它可能已经不存在：{{reason}}",
+    "fileOpening": "正在打开文件…",
+    "fileOpenFailed": "文件打不开：{{reason}}"
   },
   "workbench": {
     "description": "和 Claude Code 或 Codex 一起改进 Workbarn 本身。每个对话都在平台目录里以完整权限工作，改动可以退回。",

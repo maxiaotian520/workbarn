@@ -1008,6 +1008,29 @@ export class MailInboxService {
   }
 
   /**
+   * The file of one message of a WhatsApp chat, saved on this computer (the bridge downloads it when it is not there
+   * yet); resolves to its path. The chat is read afresh next time, so its bubble shows the file as saved.
+   */
+  async whatsappFile(key: string, messageId: string): Promise<string> {
+    const { box, id } = this.mailbox(key, findMailboxes(await this.deps.connections()));
+    if (box.provider !== 'whatsapp') throw new Error('Only WhatsApp chats have files here.');
+    const output = await this.deps.callTool(box.connection, 'whatsapp_download', {
+      chat_id: id,
+      message_id: messageId,
+    });
+    let file = '';
+    try {
+      const parsed = JSON.parse(output) as { path?: unknown };
+      file = typeof parsed.path === 'string' ? parsed.path : '';
+    } catch {
+      throw new Error(output.slice(0, 300) || 'The file could not be saved.');
+    }
+    if (!file || !path.isAbsolute(file)) throw new Error('The file could not be saved.');
+    this.dropTranscript(key);
+    return file;
+  }
+
+  /**
    * Full message for the reader; fetched each time it is opened and never stored here. With `html`, the formatted body
    * is fetched alongside the text (the text stays the source for memory and the AI); a failure there only means the
    * reader shows the text.

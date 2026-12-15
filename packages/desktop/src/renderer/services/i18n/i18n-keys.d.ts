@@ -3874,6 +3874,8 @@ export type I18nKey =
   | 'update.inbox.description'
   | 'update.inbox.draftFailed'
   | 'update.inbox.empty'
+  | 'update.inbox.fileOpenFailed'
+  | 'update.inbox.fileOpening'
   | 'update.inbox.flaggedFolder'
   | 'update.inbox.footer'
   | 'update.inbox.formatted'

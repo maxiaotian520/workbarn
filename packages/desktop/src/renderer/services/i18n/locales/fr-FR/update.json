@@ -616,7 +616,9 @@
     "topicOpenItems": "Questions sans réponse et tâches à faire",
     "topicMails": "Courriers liés encore dans la liste",
     "topicExpires": "Ce compte rendu est conservé jusqu’au {{date}}",
-    "topicFailed": "Impossible d’ouvrir ce sujet ; il n’existe peut-être plus : {{reason}}"
+    "topicFailed": "Impossible d’ouvrir ce sujet ; il n’existe peut-être plus : {{reason}}",
+    "fileOpening": "Ouverture du fichier…",
+    "fileOpenFailed": "Impossible d'ouvrir le fichier : {{reason}}"
   },
   "workbench": {
     "description": "Améliorez Workbarn lui-même avec Claude Code ou Codex. Chaque conversation travaille dans le dossier de la plateforme avec tous les droits, et les modifications peuvent être annulées.",

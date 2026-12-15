@@ -616,7 +616,9 @@
     "topicOpenItems": "未回答の質問と対応事項",
     "topicMails": "一覧に残っている関連メール",
     "topicExpires": "この記録は {{date}} まで保存されます",
-    "topicFailed": "このトピックを開けません。もう存在しない可能性があります：{{reason}}"
+    "topicFailed": "このトピックを開けません。もう存在しない可能性があります：{{reason}}",
+    "fileOpening": "ファイルを開いています…",
+    "fileOpenFailed": "ファイルを開けませんでした：{{reason}}"
   },
   "workbench": {
     "description": "Claude Code や Codex と一緒に Workbarn 自体を改善します。各会話はプラットフォームのフォルダーで完全な権限で動作し、変更は元に戻せます。",

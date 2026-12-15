@@ -10,6 +10,7 @@ import {
   settingFromExtra,
   settingFromOptions,
   takeAutoPick,
+  trustedSetting,
 } from './turnSettings';
 
 /**
@@ -52,7 +53,8 @@ const subscribe = (listener: () => void): (() => void) => {
 
 const readTurns = async (conversationId: string): Promise<TurnSetting[]> => {
   const rows = await window.workbarnAPI?.request('turnSettings', { conversationId }).catch((): undefined => undefined);
-  return Array.isArray(rows) ? (rows as TurnSetting[]) : [];
+  // Older records could carry another agent's model (read from a sibling part of the thread): not shown.
+  return Array.isArray(rows) ? (rows as TurnSetting[]).filter(trustedSetting) : [];
 };
 
 const readInfo = async (conversationId: string): Promise<ConversationInfo> => {
@@ -118,6 +120,7 @@ function confirmStoredTurn(conversationId: string, startedAt: number): void {
 }
 
 function recordTurn(conversationId: string, entry: TurnSetting): void {
+  if (!trustedSetting(entry)) return;
   const known = ensureLoaded(conversationId);
   known.turns = sorted([...known.turns.filter((row) => row.at !== entry.at), entry]);
   notify(conversationId);

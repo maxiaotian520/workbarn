@@ -616,7 +616,9 @@
     "topicOpenItems": "Offene Fragen und Aufgaben",
     "topicMails": "Zugehörige Mail, die noch in der Liste ist",
     "topicExpires": "Dieser Verlauf wird bis {{date}} aufbewahrt",
-    "topicFailed": "Dieses Thema ließ sich nicht öffnen; möglicherweise gibt es es nicht mehr: {{reason}}"
+    "topicFailed": "Dieses Thema ließ sich nicht öffnen; möglicherweise gibt es es nicht mehr: {{reason}}",
+    "fileOpening": "Datei wird geöffnet…",
+    "fileOpenFailed": "Die Datei konnte nicht geöffnet werden: {{reason}}"
   },
   "workbench": {
     "description": "Verbessern Sie Workbarn selbst mit Claude Code oder Codex. Jedes Gespräch arbeitet mit vollen Rechten im Plattformordner, und Änderungen lassen sich zurücknehmen.",

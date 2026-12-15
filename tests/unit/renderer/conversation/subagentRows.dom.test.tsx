@@ -12,6 +12,7 @@ import {
   autoMismatch,
   choiceLabel,
   combineSettings,
+  foreignModel,
   formatSetting,
   noteAutoPick,
   settingAt,
@@ -19,6 +20,7 @@ import {
   settingFromOptions,
   takeAutoPick,
   thinkingBrief,
+  trustedSetting,
 } from '@/renderer/pages/conversation/Messages/acp/turnSettings';
 import {
   resetTurnStore,
@@ -283,6 +285,25 @@ describe('turn settings', () => {
     expect(formatSetting(turn({}))).toBe('Opus 5.5 · high');
   });
 
+  it('knows which models belong to the other brand', () => {
+    expect(foreignModel('claude', 'gpt-6.1-sol')).toBe(true);
+    expect(foreignModel('claude', 'default')).toBe(false);
+    expect(foreignModel('claude', 'opus')).toBe(false);
+    expect(foreignModel('codex', 'claude-opus-5-5')).toBe(true);
+    expect(foreignModel('codex', 'gpt-6.1-sol')).toBe(false);
+    expect(foreignModel('gemini', 'gpt-6.1-sol')).toBe(false);
+    expect(foreignModel(undefined, 'gpt-6.1-sol')).toBe(false);
+    expect(trustedSetting(turn({ model: 'gpt-6.2-sol' }))).toBe(false);
+    expect(trustedSetting(turn({}))).toBe(true);
+    expect(settingFromExtra({ backend: 'claude', current_model_id: 'gpt-6.1-sol', thought_level: 'high' }, 9)).toEqual({
+      at: 9,
+      backend: 'claude',
+      model: undefined,
+      effort: 'high',
+      source: 'stored',
+    });
+  });
+
   it('finds the turn a row belongs to', () => {
     const turns = [turn({ at: 10_000 }), turn({ at: 20_000, model: 'sonnet' })];
     expect(settingAt(turns, 5000)).toBeUndefined();
@@ -424,6 +445,49 @@ describe('useTurnSettings', () => {
       modelLabel: 'Opus 5.5',
       auto: { reason: 'brain' },
     });
+  });
+
+  it('never labels a Claude turn with the Codex model of another part of its thread', async () => {
+    // What a sibling Codex part reports: its model, no effort yet.
+    liveOptions.value = [
+      {
+        id: 'model',
+        category: 'model',
+        option_type: 'select',
+        current_value: 'gpt-6.1-sol',
+        options: [{ value: 'gpt-6.1-sol', name: 'GPT-6.1-Sol' }],
+      } as AcpConfigOptionDto,
+    ];
+    conversationGet.mockResolvedValue({
+      extra: { backend: 'claude', workbarn_thread: 'root-1', current_model_id: 'default', thought_level: 'high' },
+    });
+    const { rerender } = renderHook(
+      ({ processing }: { processing: boolean }) => useTurnSettings('part-9', processing, []),
+      { initialProps: { processing: false } }
+    );
+    await waitFor(() => expect(conversationGet).toHaveBeenCalled());
+    await act(async () => {});
+    rerender({ processing: true });
+    await waitFor(() => expect(request).toHaveBeenCalledWith('turnSettingsNote', expect.anything()));
+    const entry = request.mock.calls.find(([action]) => action === 'turnSettingsNote')?.[1].entry as TurnSetting;
+    expect(entry).toMatchObject({ backend: 'claude', model: 'default', effort: 'high', source: 'stored' });
+    expect(entry.modelLabel).toBeUndefined();
+  });
+
+  it('hides records saved earlier with another brand model', async () => {
+    const now = Date.now();
+    request.mockImplementation(async (action: string) =>
+      action === 'turnSettings'
+        ? [
+            turn({ at: now - 20_000 }),
+            turn({ at: now - 10_000, model: 'gpt-6.1-sol', modelLabel: 'GPT-6.1-Sol', source: 'stored' }),
+          ]
+        : null
+    );
+    const list = [user(now - 20_000), user(now - 10_000), user(now)];
+    const { result } = renderHook(() => useTurnSettings('part-10', false, list));
+    await waitFor(() => expect(result.current.settingFor(now - 19_000)?.modelLabel).toBe('Opus 5.5'));
+    expect(result.current.settingFor(now - 9000)).toBeUndefined();
   });
 
   it('shows nothing for an older turn without a record, and the current settings for the newest one', async () => {

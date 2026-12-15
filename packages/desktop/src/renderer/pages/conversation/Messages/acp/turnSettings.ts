@@ -55,6 +55,24 @@ export function takeAutoPick(conversationId: string, rootId: string, backend: st
   return undefined;
 }
 
+const CODEX_MODEL = /^(gpt-|o\d|codex)/i;
+const CLAUDE_MODEL = /^(claude|opus|sonnet|haiku|fable)/i;
+
+/**
+ * True when `model` plainly belongs to the other CLI brand than `backend` (a Codex model on a Claude turn, or the
+ * reverse). Such a value was read from another conversation of the same thread and must never label this one.
+ */
+export function foreignModel(backend: string | undefined, model: string | undefined): boolean {
+  if (!backend || !model) return false;
+  if (backend === 'claude') return CODEX_MODEL.test(model);
+  if (backend === 'codex') return CLAUDE_MODEL.test(model);
+  return false;
+}
+
+/** A turn record whose model belongs to its agent (records made before this check may not). */
+export const trustedSetting = (setting: Pick<TurnSetting, 'backend' | 'model'>): boolean =>
+  !foreignModel(setting.backend, setting.model);
+
 type Choice = { value: string; name?: string | null; label?: string | null; description?: string | null };
 
 /** The name shown for a model choice; "Default (recommended)" names the model it stands for when the agent says so. */
@@ -83,6 +101,8 @@ export function settingFromOptions(
   const model = selected(options, 'model', ['model']);
   const effort = selected(options, 'thought_level', ['thought_level', 'reasoning_effort', 'effort']);
   if (!model.value && !effort.value) return null;
+  // Options of another agent (its model is the other brand's): none of their values describe this conversation.
+  if (foreignModel(backend, model.value)) return null;
   return {
     at,
     backend,
@@ -98,10 +118,12 @@ const text = (value: unknown): string | undefined => (typeof value === 'string' 
 
 /** The model and effort the conversation stored (used when the agent's own values were not loaded). */
 export function settingFromExtra(extra: Record<string, unknown> | undefined, at: number): TurnSetting | null {
-  const model = text(extra?.current_model_id);
+  const backend = text(extra?.backend);
+  const stored = text(extra?.current_model_id);
+  const model = foreignModel(backend, stored) ? undefined : stored;
   const effort = text(extra?.thought_level);
   if (!model && !effort) return null;
-  return { at, backend: text(extra?.backend), model, effort, source: 'stored' };
+  return { at, backend, model, effort, source: 'stored' };
 }
 
 /**

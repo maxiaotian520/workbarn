@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openableLink, prepareMailHtml } from '@renderer/pages/inbox/mailHtml';
+import { openableLink, prepareMailHtml, whatsappFileOf } from '@renderer/pages/inbox/mailHtml';
 
 const body = (document: string): Document => new DOMParser().parseFromString(document, 'text/html');
 
@@ -58,5 +58,17 @@ describe('preparing email HTML', () => {
     expect(openableLink('javascript:alert(1)')).toBeNull();
     expect(openableLink('file:///C:/x')).toBeNull();
     expect(openableLink(null)).toBeNull();
+  });
+  it('keeps WhatsApp file links and reads their message id', () => {
+    const { document } = prepareMailHtml(
+      '<p><a class="file" href="workbarn-whatsapp-file:ABC%2F1">doc.pdf</a></p>',
+      false
+    );
+    expect(body(document).querySelector('a.file')?.getAttribute('href')).toBe('workbarn-whatsapp-file:ABC%2F1');
+    expect(whatsappFileOf('workbarn-whatsapp-file:ABC%2F1')).toBe('ABC/1');
+    expect(whatsappFileOf('workbarn-whatsapp-file:%E0%A4%A')).toBeNull();
+    expect(whatsappFileOf('https://a.example')).toBeNull();
+    expect(whatsappFileOf(null)).toBeNull();
+    expect(openableLink('workbarn-whatsapp-file:ABC')).toBeNull();
   });
 });
