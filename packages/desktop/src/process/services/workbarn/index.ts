@@ -340,16 +340,7 @@ export class WorkbarnService {
   private workspace(payload: Record<string, unknown>): string {
     const selected = String(payload.root || this.root);
     const actual = fs.realpathSync(selected);
-    if (
-      !this.allowedWorkspaces.has(actual) &&
-      this.knowledge.store
-        .projects()
-        .some(
-          (project) =>
-            path.resolve(this.knowledge.store.resolveWorkspace(project)).toLowerCase() === actual.toLowerCase()
-        )
-    )
-      this.allowedWorkspaces.add(actual);
+    if (!this.allowedWorkspaces.has(actual) && this.knowledge.store.find(actual)) this.allowedWorkspaces.add(actual);
     if (!this.allowedWorkspaces.has(actual)) throw new Error('Choose this workspace through the folder picker first.');
     return actual;
   }

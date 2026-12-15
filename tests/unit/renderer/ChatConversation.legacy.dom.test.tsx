@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TChatConversation } from '@/common/config/storage';
 import ChatConversation from '@/renderer/pages/conversation/components/ChatConversation';
+import type { AgentThread } from '@/renderer/components/agentThread/useAgentThread';
 
 const usePresetAssistantInfoMock = vi.fn();
 const acpChatMock = vi.fn(() => <div data-testid='mock-acp-chat'>acp chat</div>);
@@ -140,6 +141,31 @@ describe('ChatConversation legacy runtime rendering', () => {
         assistantId: 'assistant-research',
       })
     );
+  });
+
+  it.each([true, false])('routes the send box through Auto only while Auto is on (auto: %s)', (auto) => {
+    const conversation = {
+      id: 'conv-acp',
+      user_id: 'user-1',
+      name: 'Auto chat',
+      type: 'acp',
+      model: {},
+      extra: { workspace: '/tmp/workbarn-history', backend: 'claude' },
+      status: 'finished',
+      source: 'workbarn',
+      created_at: 1,
+      modified_at: 1,
+      pinned: false,
+    } as TChatConversation;
+    const autoSend = vi.fn();
+    const prepareAuto = vi.fn();
+    const thread = { auto, autoSend, prepareAuto, agents: [], parts: undefined } as unknown as AgentThread;
+
+    render(<ChatConversation conversation={conversation} thread={thread} />);
+
+    const props = acpChatMock.mock.calls[0]?.[0] as { beforeSend?: unknown; onDraftChange?: unknown };
+    expect(props.beforeSend).toBe(auto ? autoSend : undefined);
+    expect(props.onDraftChange).toBe(auto ? prepareAuto : undefined);
   });
 
   it('passes the resolved assistant backend to the ACP model selector for ACP conversations', () => {

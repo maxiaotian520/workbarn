@@ -50,6 +50,30 @@ describe('model-independent project memory', () => {
     // A private project still reads its own memory.
     expect(store.context(first.id, 'project code')).toContain('SHARED_A_7391');
   });
+  it('keeps the platform memory for conversations that still work in the folder it was moved from', async () => {
+    const { store, a, root } = fixture();
+    const platform = await store.register(root);
+    // As after a migration: the registry was copied along and still records the old platform folder.
+    const file = path.join(store.base, 'registry.json');
+    const registry = JSON.parse(fs.readFileSync(file, 'utf8'));
+    registry.projects[0].workspace = a;
+    fs.writeFileSync(file, JSON.stringify(registry));
+    expect((await store.register(a)).id).toBe(platform.id);
+    expect(store.find(a)?.id).toBe('platform');
+    expect(store.find(root)?.id).toBe('platform');
+    expect(store.projects()).toHaveLength(1);
+  });
+  it('gives a folder to the project that lives there now before one that only used to', async () => {
+    const { store, a, b, root } = fixture();
+    await store.register(root);
+    const current = await store.register(a);
+    const file = path.join(store.base, 'registry.json');
+    const registry = JSON.parse(fs.readFileSync(file, 'utf8'));
+    registry.projects[0].workspace = a;
+    fs.writeFileSync(file, JSON.stringify(registry));
+    expect(store.find(a)?.id).toBe(current.id);
+    expect(store.find(b)).toBeUndefined();
+  });
   it('shares a saved fact without a native provider session id', async () => {
     const { store, a } = fixture();
     const project = await store.register(a);

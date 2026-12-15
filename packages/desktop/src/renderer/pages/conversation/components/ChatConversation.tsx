@@ -205,6 +205,8 @@ const ChatConversation: React.FC<{
             key={conversation.id}
             messageSlot={parts.length > 1 ? <ThreadTimeline parts={parts} /> : undefined}
             teamSendMessage={thread?.next ? thread.handOff : undefined}
+            beforeSend={thread?.auto ? thread.autoSend : undefined}
+            onDraftChange={thread?.auto ? thread.prepareAuto : undefined}
             conversation_id={conversation.id}
             workspace={conversation.extra?.workspace}
             backend={resolvedConversationBackend || 'claude'}
@@ -237,6 +239,9 @@ const ChatConversation: React.FC<{
     parts,
     thread?.next,
     thread?.handOff,
+    thread?.auto,
+    thread?.autoSend,
+    thread?.prepareAuto,
   ]);
 
   const sliderTitle = useMemo(() => {

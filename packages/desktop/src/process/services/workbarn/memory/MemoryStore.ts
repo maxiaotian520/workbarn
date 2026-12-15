@@ -97,7 +97,7 @@ export class MemoryStore {
     const actual = canonical(workspace);
     return locked(safePath(this.base, 'registry.lock'), () => {
       const registry = readJson<Registry>(this.registryFile(), { version: 1, projects: [] });
-      let project = registry.projects.find((row) => identity(this.resolveWorkspace(row)) === identity(actual));
+      let project = this.match(registry.projects, actual);
       if (!project) {
         const platform = identity(canonical(this.platformRoot)) === identity(actual);
         project = {
@@ -131,11 +131,21 @@ export class MemoryStore {
       return { ...project, workspace: actual };
     });
   }
+  /**
+   * The project a folder belongs to. The current location wins; after the platform folder was moved or copied, the
+   * location recorded at registration still counts, so conversations that keep working there keep their memory.
+   */
+  private match(projects: KnowledgeProject[], actual: string): KnowledgeProject | undefined {
+    const wanted = identity(actual);
+    return (
+      projects.find((row) => identity(this.resolveWorkspace(row)) === wanted) ??
+      projects.find((row) => identity(row.workspace) === wanted)
+    );
+  }
   /** The registered project for a folder, without registering it. */
   find(workspace: string): KnowledgeProject | undefined {
     if (!fs.existsSync(workspace)) return undefined;
-    const actual = identity(canonical(workspace));
-    const project = this.projects().find((row) => identity(this.resolveWorkspace(row)) === actual);
+    const project = this.match(this.projects(), canonical(workspace));
     return project ? { ...project, workspace: this.resolveWorkspace(project) } : undefined;
   }
   resolveWorkspace(project: KnowledgeProject): string {
