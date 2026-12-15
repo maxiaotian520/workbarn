@@ -9,7 +9,7 @@ type SqliteDatabase = {
   prepare: (sql: string) => { all: (...values: (string | number)[]) => Record<string, unknown>[] };
   close: () => void;
 };
-type Cursor = { timestamp: number; pending: string[]; fingerprints: Record<string, string> };
+type Cursor = { timestamp: number; pending: string[]; fingerprints: Record<string, string>; statusSweepAt?: number };
 type ConversationRecord = {
   id: string;
   name: string;
@@ -20,6 +20,12 @@ type ConversationRecord = {
 
 /** Rows archived between two breaks for the event loop: the app's window stays responsive during a long backlog. */
 export const ARCHIVE_YIELD_EVERY = 25;
+/**
+ * How often a pass also looks for unfinished rows (`pending`/`work`) the cursor has never seen. The Core database has
+ * no index on `status`, so that lookup reads every message (1.5 GB); every other pass only reads new rows and the
+ * ids it already tracks, both indexed. Run on every pass, the full read saturated the disk and froze the window.
+ */
+export const ARCHIVE_STATUS_SWEEP_MS = 10 * 60_000;
 /** Let timers, IPC and painting run before the archive continues (it runs in the app's main process). */
 export const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
@@ -78,11 +84,21 @@ export async function archiveSnapshot(store: MemoryStore, database: string): Pro
     const records = new Map<string, ConversationRecord>();
     try {
       const pending = cursor.pending.slice(0, 1000);
+      const sweep = Date.now() - (cursor.statusSweepAt ?? 0) >= ARCHIVE_STATUS_SWEEP_MS;
+      // Each branch is its own indexed lookup (an OR across columns would read the whole table).
+      const wanted = [
+        'SELECT rowid FROM messages WHERE created_at>=?',
+        ...(pending.length
+          ? ['SELECT rowid FROM messages WHERE id IN (' + pending.map(() => '?').join(',') + ')']
+          : []),
+        ...(sweep ? ["SELECT rowid FROM messages WHERE status IN ('pending','work')"] : []),
+      ].join(' UNION ');
       const rows = connection
         .prepare(
-          `SELECT m.*, c.name AS conversation_name, c.extra AS conversation_extra, c.type AS conversation_provider, c.status AS conversation_status FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE m.created_at>=? OR m.status IN ('pending','work') ${pending.length ? 'OR m.id IN (' + pending.map(() => '?').join(',') + ')' : ''} ORDER BY m.created_at ASC LIMIT 2000`
+          `SELECT m.*, c.name AS conversation_name, c.extra AS conversation_extra, c.type AS conversation_provider, c.status AS conversation_status FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE m.rowid IN (${wanted}) ORDER BY m.created_at ASC LIMIT 2000`
         )
         .all(Math.max(0, cursor.timestamp - 1000), ...pending);
+      if (sweep) cursor.statusSweepAt = Date.now();
       const pendingSet = new Set(pending);
       let seen = 0;
       for (const row of rows) {

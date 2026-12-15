@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { MemoryStore } from '@/process/services/workbarn/memory/MemoryStore';
-import { archiveSnapshot, leaseHolder } from '@/process/services/workbarn/memory/archive';
+import { ARCHIVE_STATUS_SWEEP_MS, archiveSnapshot, leaseHolder } from '@/process/services/workbarn/memory/archive';
 
 function fixture(): { store: MemoryStore; db: DatabaseSync; file: string; workspace: string } {
   const dir = path.join(process.cwd(), 'reports');
@@ -103,6 +103,37 @@ describe('automatic durable conversation archive', () => {
       const project = await store.register(workspace);
       expect(store.context(project.id, 'COMPLETE_LONG_REPLY')).toContain('COMPLETE_LONG_REPLY');
     } finally {
+      db.close();
+      store.close();
+    }
+  });
+  it('looks for unseen unfinished rows only once per sweep interval', async () => {
+    const { store, db, file, workspace } = fixture();
+    const now = vi.spyOn(Date, 'now');
+    try {
+      const insert = db.prepare('INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)');
+      insert.run('first', 'chat', JSON.stringify({ content: 'first reply' }), 'text', 'left', 'finish', 0, 5000);
+      now.mockReturnValue(1_000_000);
+      await archiveSnapshot(store, file);
+      // An unfinished row older than the cursor that no pass has seen: only the status sweep can find it.
+      insert.run('late', 'chat', JSON.stringify({ content: 'LATE_UNFINISHED' }), 'text', 'left', 'work', 0, 10);
+      now.mockReturnValue(1_000_000 + ARCHIVE_STATUS_SWEEP_MS - 1);
+      await archiveSnapshot(store, file);
+      const project = await store.register(workspace);
+      const cursorFile = path.join(store.base, 'archive-cursor.json');
+      expect(JSON.parse(fs.readFileSync(cursorFile, 'utf8')).pending).not.toContain('late');
+      now.mockReturnValue(1_000_000 + ARCHIVE_STATUS_SWEEP_MS);
+      await archiveSnapshot(store, file);
+      expect(JSON.parse(fs.readFileSync(cursorFile, 'utf8')).pending).toContain('late');
+      db.prepare('UPDATE messages SET content=?,status=? WHERE id=?').run(
+        JSON.stringify({ content: 'LATE_FINISHED_REPLY' }),
+        'finish',
+        'late'
+      );
+      await archiveSnapshot(store, file);
+      expect(store.context(project.id, 'LATE_FINISHED_REPLY')).toContain('LATE_FINISHED_REPLY');
+    } finally {
+      now.mockRestore();
       db.close();
       store.close();
     }
