@@ -131,9 +131,10 @@ export async function backupDesktop(root: string, runId: string): Promise<string
       filter: (file) => {
         const relative = path.relative(source, file).replaceAll('\\', '/');
         return (
-          !fs.lstatSync(file).isSymbolicLink() &&
           !/(^|\/)(runtime|builtin-skills)(\/|$)/.test(relative) &&
-          !/\.(db|sqlite)(-(wal|shm))?$|\.lock$/.test(relative)
+          !/\.(db|sqlite)(-(wal|shm))?$|\.lock$/.test(relative) &&
+          // Last: a lock file a running program holds may be gone by the time it would be looked at.
+          !fs.lstatSync(file).isSymbolicLink()
         );
       },
     });
@@ -156,7 +157,7 @@ export async function backupDesktop(root: string, runId: string): Promise<string
     const target = path.join(backup, 'knowledge');
     fs.cpSync(knowledge, target, {
       recursive: true,
-      filter: (file) => !fs.lstatSync(file).isSymbolicLink() && !/\.(sqlite|db)(-(wal|shm))?$|\.lock$/.test(file),
+      filter: (file) => !/\.(sqlite|db)(-(wal|shm))?$|\.lock$/.test(file) && !fs.lstatSync(file).isSymbolicLink(),
     });
     if (fs.existsSync(path.join(knowledge, 'memory.sqlite')))
       await backupDatabase(path.join(knowledge, 'memory.sqlite'), path.join(target, 'memory.sqlite'));
