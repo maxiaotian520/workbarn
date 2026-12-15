@@ -52,7 +52,13 @@ if($SourceRoot -eq $platformRoot){
   Confirm-Step 'Weekly worker'
   node packages/desktop/scripts/build-knowledge.cjs
   Confirm-Step 'Project memory and improvement workers'
-  rustc --edition=2024 -C opt-level=2 (Join-Path $PSScriptRoot 'native-codex.rs') -o (Join-Path $platformRoot 'runtime\codex-memory.exe')
+  # Open Codex chats keep the launcher running and Windows refuses to overwrite it; a running exe can be renamed.
+  $launcher=Join-Path $platformRoot 'runtime\codex-memory.exe'
+  if(Test-Path -LiteralPath $launcher){
+    Get-ChildItem -LiteralPath (Split-Path $launcher) -Filter 'codex-memory.exe.running*' | Remove-Item -Force -ErrorAction SilentlyContinue
+    try{[IO.File]::Open($launcher,'Open','ReadWrite','None').Dispose()}catch{Rename-Item -LiteralPath $launcher -NewName ('codex-memory.exe.running-'+[DateTime]::Now.Ticks)}
+  }
+  rustc --edition=2024 -C opt-level=2 (Join-Path $PSScriptRoot 'native-codex.rs') -o $launcher
   Confirm-Step 'Native Codex compatibility launcher'
   bun x esbuild scripts/workbarn/integrity-worker.ts --bundle --platform=node --format=cjs --external:better-sqlite3 --outfile=runtime/integrity-worker.cjs --tsconfig=tsconfig.json
   Confirm-Step 'Integrity worker'
