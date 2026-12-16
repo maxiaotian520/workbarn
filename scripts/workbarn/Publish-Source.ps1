@@ -6,10 +6,13 @@
 # pre-push hook (tools/hooks/pre-push -> tools/publish/check.py) refuses a push that would publish a secret or a
 # private file. Nothing is ever force-pushed: when the remote has commits this copy lacks, the push is skipped.
 #
-#   powershell -ExecutionPolicy Bypass -File scripts\workbarn\Publish-Source.ps1 [-Workspace <repo>] [-RunId <id>] [-Title <text>] [-DryRun]
+#   powershell -ExecutionPolicy Bypass -File scripts\workbarn\Publish-Source.ps1 [-Workspace <repo>] [-RunId <id>] [-Title <text>] [-PushOnly] [-DryRun]
+#
+# -PushOnly (the nightly task Workbarn-PublishNightly, 03:00): push only commits that already exist; uncommitted
+# changes are left alone, because another conversation may be in the middle of editing them.
 #
 # The outcome is appended to data\platform\publish.log and written to data\platform\publish-state.json.
-param([string]$Workspace, [string]$RunId = 'manual', [string]$Title = '', [string]$Branch = 'main', [switch]$DryRun)
+param([string]$Workspace, [string]$RunId = 'manual', [string]$Title = '', [string]$Branch = 'main', [switch]$PushOnly, [switch]$DryRun)
 $ErrorActionPreference = 'Stop'
 $platformRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 if (-not $Workspace) { $Workspace = $platformRoot }
@@ -19,7 +22,7 @@ $stateDir = Join-Path $platformRoot 'data\platform'
 $logFile = Join-Path $stateDir 'publish.log'
 
 # Folders and root files that hold code or its documentation. Anything else stays uncommitted.
-$codePaths = @('packages', 'core', 'scripts', 'tools', 'docs', 'resources', 'runtime', 'tests', 'examples', '.github',
+$codePaths = @('packages', 'core', 'connectors', 'scripts', 'tools', 'docs', 'resources', 'runtime', 'tests', 'examples', '.github',
   'README.md', 'README.zh-CN.md', 'Explanation.md', 'PROJECT_MAP.md', 'CONTRIBUTING.md', 'CONTRIBUTING.zh.md',
   'AGENTS.md', 'CLAUDE.md', 'NOTICE', 'LICENSE', 'package.json', 'bun.lock', 'justfile', 'tsconfig.json',
   'vitest.config.ts', 'playwright.config.ts', 'uno.config.ts', '.gitignore')
@@ -51,7 +54,8 @@ try {
   # Leftover changes of this release, limited to the code folders.
   $existing = @($codePaths | Where-Object { Test-Path -LiteralPath (Join-Path $Workspace $_) })
   $pending = (Invoke-Git (@('status', '--porcelain', '--') + $existing)).Text
-  if ($pending) {
+  if ($pending -and $PushOnly) { Write-Log ('push only: ' + @($pending -split "`n").Count + ' uncommitted code file(s) left for their own install') }
+  elseif ($pending) {
     $count = @($pending -split "`n").Count
     if ($DryRun) { Write-Log ('would commit ' + $count + ' changed code file(s)') }
     else {
@@ -64,7 +68,7 @@ try {
     }
   }
   $other = (Invoke-Git @('status', '--porcelain')).Text
-  if ($other) { Write-Log ('left uncommitted (outside the code folders): ' + ((@($other -split "`n") | Select-Object -First 5) -join '; ')) }
+  if ($other -and -not $PushOnly) { Write-Log ('left uncommitted (outside the code folders): ' + ((@($other -split "`n") | Select-Object -First 5) -join '; ')) }
 
   $fetch = Invoke-Git @('fetch', 'origin', $Branch)
   if ($fetch.Code -ne 0) { throw ('fetch failed: ' + $fetch.Text) }
