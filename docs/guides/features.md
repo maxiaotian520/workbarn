@@ -33,6 +33,18 @@ Every conversation, tool messages included, is stored as model-neutral JSON. Cha
 - Click "add member" in any conversation and it becomes a group chat with one shared record. Address a member by name, and change the leader at any time.
 - Members can be different agents, or further accounts of the same agent.
 
+## Auto mode and background workers
+
+Turn on **Auto** in a conversation to let Workbarn select an agent, model and thinking effort. Auto and teams serve different needs: teams let you choose the members; Auto chooses how to allocate work from the accounts and models available to it.
+
+- Independent tasks can be delegated to Claude Code and Codex background workers. Other compatible agents can be used in ordinary conversations; they are not all Auto worker backends.
+- Worker cards show progress, results and changes. Work is queued according to dependencies, available resources and account quota.
+- Code tasks use separate Git worktrees. Before merging, Workbarn runs the project tests or checks it detects; risk rules can require cross-brand review or your explicit approval, including when tests are unavailable.
+- The lead agent can change during a conversation, with context passed to its successor. This handoff is a summary, not a transfer of the old agent's full internal state.
+- Results still need review. Auto does not guarantee correct code or successful deployment.
+
+**Example instruction:** “Find why this import fails. Delegate an independent investigation, fix the cause, and review the diff before merging.”
+
 ## Task follow-up
 
 Workbarn keeps one task record per conversation and reads a hidden status line at the end of each answer: done, waiting for you, waiting for a restart, or waiting some minutes for a build.
@@ -70,6 +82,14 @@ The connections are optional programs in [`connectors/`](../../connectors/README
 
 Register a local web app (its address and source folder, optionally a start command) and open it inside the Workbarn window. Each app has a project conversation beside it, so the agent that maintains the app sits next to the app.
 
+To build your own tool:
+
+1. Open a project folder and ask a coding agent to create a local web app, such as a report viewer or an operations dashboard.
+2. Test it locally, then register its address, source folder and any start command in the App library.
+3. Open the app, use it, and request changes in the adjacent project conversation. Check the result before relying on it.
+
+The agent writes the code using its development tools. Workbarn provides the app view and project context; dependencies, servers and deployment remain part of your app's setup. Your own apps and business data are not bundled in this repository.
+
 ## MCP connections
 
 - A card library for MCP servers under Settings.
@@ -95,14 +115,18 @@ A microphone in the chat box (or `Ctrl+M`). Speech is recognised on your compute
 
 Workbarn is the mother ship; other Windows PCs run a small agent, the sub-ship ([`fleet/`](../../fleet/README.md)).
 
+This can support IT and forward-deployed engineering workflows: gather evidence from a user's machine, diagnose a problem, transfer a tool or configuration, and check the result with the user. It provides remote operations, not a ready-made enterprise deployment or ticketing system. Build the Fleet agent separately and enroll each device before using it.
+
 - Look at system information, list and read files, scan and clean disks, run commands, transfer files in both directions.
 - See and operate a user's screen with their knowledge, run something as the signed-in user, or drive a clean browser on the remote PC.
-- Every operation has a tier from 0 to 3: read-only runs by itself, tier 1 asks you once, tier 2 asks twice and makes you type the computer's name, tier 3 is refused.
+- Every operation has a tier from 0 to 3: tier 0 covers low-risk operations (including reading and some ordinary file creation) and runs automatically; tier 1 asks you once, tier 2 asks twice and makes you type the computer's name, tier 3 is refused.
 - Connections use TLS with a pinned certificate and can travel over Tailscale. Every request is written to an audit log.
 
 ## Desk assistant
 
 A small always-on-top ball on your desktop. Its badge counts reminders and conversations waiting for you; open it for conversation status, messages, apps, scheduled jobs and usage, or type an instruction straight into it. It can be switched off in Settings.
+
+Enable it under **Settings → System** in the desktop app. For example, leave the main window while an agent works, notice that it needs your answer, and open its conversation from the assistant. This feature needs the Windows desktop app; the browser-only WebUI has no desktop ball.
 
 ## Background activity
 
