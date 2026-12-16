@@ -9,6 +9,7 @@ import { foldThreads } from '@/renderer/components/agentThread/agentThread';
 import { ipcBridge } from '@/common';
 import type { TChatConversation } from '@/common/config/storage';
 import { addEventListener } from '@/renderer/utils/emitter';
+import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 
 /**
@@ -503,6 +504,49 @@ const clearGenerating = (conversation_id: string, source: GeneratingTransitionSo
   emitStoreChange();
 };
 
+/** When the last stream frame of each conversation arrived (for `settleStaleGenerating`). */
+const lastFrameAtByConversation = new Map<string, number>();
+/** How often the conversations shown as answering are checked against the backend. */
+export const STALE_GENERATING_CHECK_MS = 60_000;
+/** Only a conversation that has sent nothing for this long is checked (a live stream is never second-guessed). */
+export const STALE_GENERATING_QUIET_MS = 90_000;
+
+/**
+ * A conversation can stay "answering" forever when its finish frame never arrived: the realtime connection was
+ * dropped for backpressure (or a heartbeat timeout) and frames were lost, or the window missed them while it
+ * reconnected. Every conversation shown as answering that has been quiet for `quietMs` is asked about once: when
+ * the backend says it is no longer processing (or the conversation is gone), the mark is cleared. A frame that
+ * arrives meanwhile wins; one arriving later marks it again.
+ */
+export const settleStaleGenerating = async (
+  now: number = Date.now(),
+  quietMs: number = STALE_GENERATING_QUIET_MS
+): Promise<void> => {
+  const quiet = [...generatingConversationIdsState].filter(
+    (id) => now - (lastFrameAtByConversation.get(id) ?? 0) >= quietMs
+  );
+  await Promise.all(
+    quiet.map(async (conversation_id) => {
+      try {
+        const conversation = await getConversationOrNull(conversation_id);
+        if ((lastFrameAtByConversation.get(conversation_id) ?? 0) > now) return;
+        const runtime = conversation?.runtime;
+        const idle = !conversation || (runtime ? runtime.is_processing !== true : conversation.status !== 'pending');
+        if (!idle) return;
+        clearGenerating(conversation_id, 'reconcile');
+        if (!runtime || (runtime.pending_confirmations ?? 0) === 0) clearAllWaitingConfirmation(conversation_id);
+      } catch {
+        /* the backend is not reachable now: checked again next time */
+      }
+    })
+  );
+};
+
+/** Test hook: when the last frame of a conversation arrived. */
+export const setLastFrameAtForTest = (conversation_id: string, at: number): void => {
+  lastFrameAtByConversation.set(conversation_id, at);
+};
+
 /**
  * Pure decision helper: whether a runtime summary's `is_processing` bit
  * should light the sidebar spinner. Clearing is intentionally NOT handled
@@ -704,6 +748,7 @@ const initializeConversationListSyncStore = () => {
     if (!conversation_id) {
       return;
     }
+    lastFrameAtByConversation.set(conversation_id, Date.now());
 
     if (!conversation_idsState.has(conversation_id)) {
       refreshConversations();
@@ -747,6 +792,10 @@ const initializeConversationListSyncStore = () => {
       markGenerating(conversation_id, 'stream');
     }
   });
+  // Missed finish frames: checked regularly, and at once after the realtime connection came back.
+  setInterval(() => void settleStaleGenerating(), STALE_GENERATING_CHECK_MS);
+  // (Optional chaining: some test doubles of the bridge leave the realtime part out.)
+  ipcBridge.realtime?.reconnected?.on(() => void settleStaleGenerating(Date.now(), 0));
   ipcBridge.conversation.turnCompleted.on((event) => {
     if (isTerminalTurnState(event.state) && activeConversationIdState !== event.session_id) {
       markCompletionUnread(event.session_id);

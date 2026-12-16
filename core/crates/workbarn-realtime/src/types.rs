@@ -35,6 +35,9 @@ pub enum WebSocketCloseCode {
     NormalClosure = 1000,
     /// 1008 — policy violation (auth failure, heartbeat timeout).
     PolicyViolation = 1008,
+    /// 1013 — try again later: the server dropped the connection (backpressure, heartbeat timeout) and the client
+    /// should reconnect and resync.
+    TryAgainLater = 1013,
 }
 
 impl WebSocketCloseCode {

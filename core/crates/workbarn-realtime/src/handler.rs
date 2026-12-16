@@ -136,7 +136,7 @@ async fn send_loop(
             WsOutbound::TextThenClose(text, code, reason) => {
                 if sender.send(Message::Text(text.into())).await.is_err() {
                     debug!(%conn_id, "send loop: socket write failed, exiting");
-                    break;
+                    return;
                 }
                 Message::Close(Some(CloseFrame {
                     code: code.as_u16(),
@@ -146,9 +146,19 @@ async fn send_loop(
         };
         if sender.send(msg).await.is_err() {
             debug!(%conn_id, "send loop: socket write failed, exiting");
-            break;
+            return;
         }
     }
+    // The manager dropped this connection (backpressure, heartbeat timeout) while the socket is still open. Without
+    // a close frame the client would keep a socket that never receives anything again and never reconnect; closing
+    // it makes the client reconnect and resync.
+    debug!(%conn_id, "send loop: connection dropped by the manager, closing the socket");
+    let _ = sender
+        .send(Message::Close(Some(CloseFrame {
+            code: WebSocketCloseCode::TryAgainLater.as_u16(),
+            reason: "resync".into(),
+        })))
+        .await;
 }
 
 // -------------------------------------------------------------------

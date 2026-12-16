@@ -346,6 +346,21 @@ async fn unicast_reaches_only_target() {
 }
 
 #[tokio::test]
+async fn connection_dropped_by_the_manager_is_closed_so_the_client_reconnects() {
+    let (state, manager) = default_state();
+    let addr = start_server(state).await;
+
+    let (_tx, mut rx) = connect_with_token(addr, "valid-token").await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(manager.client_count(), 1);
+
+    // What backpressure and the heartbeat timeout do: drop the connection from the manager only.
+    manager.remove_client(ConnectionId(1));
+
+    assert_eq!(read_close(&mut rx).await, Some(1013));
+}
+
+#[tokio::test]
 async fn client_disconnect_removes_from_manager() {
     let (state, manager) = default_state();
     let addr = start_server(state).await;
