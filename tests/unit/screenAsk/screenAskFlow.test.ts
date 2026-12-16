@@ -141,7 +141,7 @@ const hooks = vi.hoisted(() => {
 });
 
 vi.mock('electron', () => ({
-  app: { getAppPath: () => 'D:/app', isPackaged: true },
+  app: { getAppPath: () => 'D:/app', isPackaged: true, isReady: () => true, whenReady: async () => {} },
   BrowserWindow: hooks.FakeWindow,
   desktopCapturer: {
     getSources: async (options: { thumbnailSize: { width: number; height: number } }) => {

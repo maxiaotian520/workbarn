@@ -69,6 +69,16 @@ function send(overlay: Overlay, name: string, data: unknown): void {
 function watchScreens(): void {
   if (screenWatched) return;
   screenWatched = true;
+  // The bridges are set up before Electron is ready, and the 'screen' module throws until then
+  // (a main-process error box that stops Workbarn from starting).
+  if (!app.isReady()) {
+    void app.whenReady().then(listenToScreens);
+    return;
+  }
+  listenToScreens();
+}
+
+function listenToScreens(): void {
   const changed = (): void => {
     if (!overlays.size) return;
     destroyOverlays();
