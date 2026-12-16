@@ -72,7 +72,6 @@ Enable it in **Settings → System → desktop assistant**. [What the assistant 
 | **Messages**             | Mail, Teams and WhatsApp in one place, with guarded mail sending            |
 | **MCP connections**      | Each server starts once and every conversation shares it                    |
 | **Voice input**          | Speech is recognised on your computer, never uploaded                       |
-| **Screen ask**           | Hold Alt 1 s, mark part of the screen, ask; the answer floats beside it     |
 | **Self-improvement**     | Ask an agent to change Workbarn itself, with a way back if it fails         |
 
 Details for each one: [Feature guide](docs/guides/features.md).
