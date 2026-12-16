@@ -72,7 +72,6 @@ Workbarn 把 Claude Code、Codex、Antigravity 等兼容的 agent CLI 放进同�
 | **消息**       | 邮件、Teams、WhatsApp 汇总在一处，邮件发送有确认保护 |
 | **MCP 连接**   | 每个连接只启动一次，所有对话共用                     |
 | **语音输入**   | 在本机识别，不上传                                   |
-| **截图问 AI**  | 按住 Alt 1 秒框选屏幕提问，回答浮在旁边，点一下消失  |
 | **自我改进**   | 让 agent 改 Workbarn 本身，失败可以退回              |
 
 每项的详细说明见 [功能详解](docs/guides/features.zh-CN.md)。
