@@ -45,6 +45,7 @@ import {
   notifyDeskInboxChanged,
   notifyRemindersDue,
 } from '@process/deskAssistant';
+import { handleScreenAskRequest, initScreenAsk, SCREEN_ASK_ACTIONS } from '@process/screenAsk';
 
 let mainWindowRef: BrowserWindow | null = null;
 
@@ -171,6 +172,10 @@ export function initApplicationBridge(): void {
     },
     t: (key, options) => String(i18n.t(key, options)),
   });
+  // 截图问 AI (screen ask): the marked images are kept beside the desk assistant's state.
+  initScreenAsk({
+    imageFolder: path.join(process.env.WORKBARN_TEST_STATE_ROOT || path.join(root, 'data', 'platform'), 'screen-ask'),
+  });
   service.onInboxInsights(() => notifyDeskInboxChanged());
   // A message read, moved or answered in Workbarn leaves the desk assistant's lists at once.
   service.inbox.onSaved = () => notifyDeskInboxChanged();
@@ -243,6 +248,8 @@ export function initApplicationBridge(): void {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Invalid module request.');
     // 桌面小助手: its state, its window, and opening the main window on one of its items.
     if (DESK_ACTIONS.has(action)) return handleDeskRequest(action, payload, event.sender);
+    // 截图问 AI: the selection overlays, the answer bubbles and the settings.
+    if (SCREEN_ASK_ACTIONS.has(action)) return handleScreenAskRequest(action, payload, event.sender);
     // 任务管家: the task state beside a send box, and "the user pressed stop" (no automatic follow-up then).
     // Auto agent phase 2: the worker tasks of one conversation (progress card).
     if (action === 'autoTasks') return autoTasksView(String(payload.rootId ?? ''));

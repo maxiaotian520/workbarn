@@ -41,10 +41,16 @@ import './utils/ui/runtimePatches';
 // the start-up work only the main window needs is skipped.
 const isDeskAssistantWindow = window.location.hash.startsWith('#/desk-assistant');
 const isDeskConversationWindow = window.location.hash.startsWith('#/desk-conversation');
-/** Any window Workbarn opens beside its main window for the desk assistant. */
-const isDeskWindow = isDeskAssistantWindow || isDeskConversationWindow;
+// 截图问 AI's windows (the selection overlay and the answer bubble) are transparent windows of the same kind.
+const isScreenAskWindow = window.location.hash.startsWith('#/screen-ask/');
+/** Any window Workbarn opens beside its main window (desk assistant, screen ask). */
+const isDeskWindow = isDeskAssistantWindow || isDeskConversationWindow || isScreenAskWindow;
 if (isDeskWindow)
-  document.documentElement.dataset.window = isDeskAssistantWindow ? 'desk-assistant' : 'desk-conversation';
+  document.documentElement.dataset.window = isDeskAssistantWindow
+    ? 'desk-assistant'
+    : isScreenAskWindow
+      ? 'screen-ask'
+      : 'desk-conversation';
 
 // Browser adapter setup
 import '@/common/adapter/browser';
@@ -504,9 +510,9 @@ const BackendStartupFailureDialog: React.FC<{ failure: BackendStartupFailureInfo
 
 if (!isDeskWindow) void registerPwa();
 
-// Files dropped anywhere go to the nearest chat input; the window never opens a dropped file itself. The ball has
-// no chat input; the conversation window has one and needs this like the main window.
-if (!isDeskAssistantWindow) installFileDropForwarder();
+// Files dropped anywhere go to the nearest chat input; the window never opens a dropped file itself. The ball and
+// the screen ask windows have no chat input; the conversation window has one and needs this like the main window.
+if (!isDeskAssistantWindow && !isScreenAskWindow) installFileDropForwarder();
 const root = createRoot(document.getElementById('root')!);
 root.render(
   <BackendStartupGate

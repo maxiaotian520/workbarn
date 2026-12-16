@@ -86,7 +86,21 @@ export const useAcpModelInfo = ({
   });
   const { model, thoughtLevel, setStatus, setConfigOption, isLoading } = runtimeConfig;
   const isConfigOptionBlocked = runtimeConfig.isConfigOptionBlocked ?? (() => false);
-  const [legacyModelInfo, setLegacyModelInfo] = useState<AcpModelInfo | null>(null);
+  // The streamed model belongs to the conversation that reported it: after an agent switch the same header shows the
+  // next part, which must not keep showing the previous part's model (a Codex model under a Claude agent).
+  const [legacyState, setLegacyState] = useState<{ conversation_id: string; info: AcpModelInfo } | null>(null);
+  const legacyModelInfo = legacyState?.conversation_id === conversation_id ? legacyState.info : null;
+  const setLegacyModelInfo = useCallback(
+    (update: AcpModelInfo | null | ((previous: AcpModelInfo | null) => AcpModelInfo | null)) => {
+      setLegacyState((state) => {
+        const previous = state?.conversation_id === conversation_id ? state.info : null;
+        const info = typeof update === 'function' ? update(previous) : update;
+        if (info === previous && state?.conversation_id === conversation_id) return state;
+        return info ? { conversation_id, info } : null;
+      });
+    },
+    [conversation_id]
+  );
 
   const configModelInfo = useMemo<AcpModelInfo | null>(() => {
     if (!model) return null;
@@ -114,7 +128,7 @@ export const useAcpModelInfo = ({
     if (!enabled) {
       setLegacyModelInfo(null);
     }
-  }, [enabled]);
+  }, [enabled, setLegacyModelInfo]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -135,7 +149,7 @@ export const useAcpModelInfo = ({
       }
     };
     return ipcBridge.acpConversation.responseStream.on(handler);
-  }, [conversation_id, enabled, initialModelId]);
+  }, [conversation_id, enabled, initialModelId, setLegacyModelInfo]);
 
   const model_info = configModelInfo ?? legacyModelInfo ?? persistedModelInfo;
 

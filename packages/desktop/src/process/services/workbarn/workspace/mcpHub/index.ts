@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { McpHub, type StdioSpec } from './McpHub';
+import { McpHub, specKey, type StdioSpec } from './McpHub';
 import { userClaudeConfigFile } from '../cliHomes';
 
 export { McpHub, specKey, type StdioSpec, type RouteAnswer, type HubServerState } from './McpHub';
@@ -102,9 +102,12 @@ export function connectionSpecs(rows: ConnectionRow[], wanted: string[]): StdioS
   return wanted.map((name) => byName.get(name)).filter((spec): spec is StdioSpec => Boolean(spec));
 }
 
-/** Reads the always-on connections from WorkbarnCore's database (read only; nothing when it cannot be read). */
-function readConnections(database: string, wanted: string[]): StdioSpec[] {
-  if (!wanted.length || !fs.existsSync(database)) return [];
+/**
+ * Reads Settings → Tools connections from WorkbarnCore's database (read only; nothing when it cannot be read): the
+ * ones named, or every switched-on stdio connection when `wanted` is `'all'`.
+ */
+function readConnections(database: string, wanted: string[] | 'all'): StdioSpec[] {
+  if ((wanted !== 'all' && !wanted.length) || !fs.existsSync(database)) return [];
   try {
     const db = new DatabaseSync(database, { readOnly: true });
     try {
@@ -113,7 +116,7 @@ function readConnections(database: string, wanted: string[]): StdioSpec[] {
           'SELECT name, transport_type, transport_config FROM mcp_servers WHERE enabled=1 AND deleted_at IS NULL'
         )
         .all() as ConnectionRow[];
-      return connectionSpecs(rows, wanted);
+      return connectionSpecs(rows, wanted === 'all' ? rows.map((row) => String(row.name)) : wanted);
     } finally {
       db.close();
     }
@@ -121,6 +124,62 @@ function readConnections(database: string, wanted: string[]): StdioSpec[] {
     console.warn('[McpHub] always-on connections not read:', (error as Error)?.message);
     return [];
   }
+}
+
+/** Connections a conversation used within this long are started with the hub. */
+export const WARM_RECENT_MS = 14 * 24 * 60 * 60_000;
+/** Connections warmed at once at start-up. */
+const WARM_PARALLEL = 4;
+/** A server's last use is written again only after this long (one write per server per hour at most). */
+const USAGE_WRITE_EVERY_MS = 60 * 60_000;
+
+/** `data/platform/mcp-hub-usage.json`: hub id → name and last use. Ids and names only, never commands or keys. */
+export type HubUsage = Record<string, { name: string; lastUsed: string }>;
+
+/**
+ * The Settings → Tools connections to start with the hub: those a conversation used recently (matched by hub id,
+ * which is the same for the same name, command, arguments and environment), or every one when nothing was recorded
+ * yet (the first start after this was installed).
+ */
+export function connectionsToWarm(
+  connections: StdioSpec[],
+  usage: HubUsage,
+  now = Date.now(),
+  recentMs = WARM_RECENT_MS
+): StdioSpec[] {
+  // The in-app browser's launcher is per conversation (see McpHub `neverShared`), never a shared server to warm.
+  const shared = connections.filter((spec) => spec.name !== 'workbarn-browser');
+  if (!Object.keys(usage).length) return shared;
+  return shared.filter((spec) => {
+    const seen = usage[specKey(spec)];
+    return Boolean(seen) && now - Date.parse(seen.lastUsed) < recentMs;
+  });
+}
+
+function usageRecorder(file: string): { read: () => HubUsage; used: (server: { id: string; name: string }) => void } {
+  let usage: HubUsage = {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) usage = parsed as HubUsage;
+  } catch {
+    /* Nothing recorded yet. */
+  }
+  return {
+    read: () => usage,
+    used: ({ id, name }) => {
+      const now = Date.now();
+      const seen = usage[id];
+      if (seen && seen.name === name && now - Date.parse(seen.lastUsed) < USAGE_WRITE_EVERY_MS) return;
+      usage = { ...usage, [id]: { name, lastUsed: new Date(now).toISOString() } };
+      try {
+        const temporary = `${file}.${process.pid}.tmp`;
+        fs.writeFileSync(temporary, JSON.stringify(usage, null, 2));
+        fs.renameSync(temporary, file);
+      } catch (error) {
+        console.warn('[McpHub] usage not recorded:', (error as Error)?.message);
+      }
+    },
+  };
 }
 
 let hub: McpHub | null = null;
@@ -144,16 +203,20 @@ export async function startMcpHub(platformRoot: string): Promise<string | null> 
   } as HubConfig);
   const desktopData = process.env.WORKBARN_APP_DATA_DIR || path.join(platformRoot, 'data', 'desktop');
   const database = path.join(desktopData, 'workbarn', 'workbarn-backend.db');
+  const usage = usageRecorder(path.join(platformRoot, 'data', 'platform', 'mcp-hub-usage.json'));
   const candidate = new McpHub({
     claudeServers,
     alwaysServers: () => readConnections(database, config().always),
     excluded: () => config().exclude,
+    used: usage.used,
   });
   try {
     const url = await candidate.start();
     hub = candidate;
     process.env[HUB_ENV] = url;
     void candidate.warm(claudeServers());
+    // Settings → Tools connections start on first use otherwise: after a restart the first chat waited ~25 s for them.
+    void candidate.warm(connectionsToWarm(readConnections(database, 'all'), usage.read()), WARM_PARALLEL);
     return url;
   } catch (error) {
     console.warn('[McpHub] not started; MCP servers start per conversation:', (error as Error)?.message);

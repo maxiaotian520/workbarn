@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { confirmWithUser } from '../mail-guard/confirm.mjs';
+import { allowLocation, checkSendFile, fileLines } from '../mail-guard/sendFile.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const arg = (flag) => {
@@ -229,6 +230,51 @@ async function serve() {
         if (!approved) return { isError: true, ...text('The user declined sending this message. Nothing was sent.') };
         const sent = await call('/send', { method: 'POST', body: { chat_id, text: message } });
         return text(`Sent (message id: ${sent.id}).`);
+      } catch (error) {
+        return failure(error);
+      }
+    }
+  );
+  server.registerTool(
+    'whatsapp_send_file',
+    {
+      description:
+        'Send a file from this computer (a document, PDF, spreadsheet, image...) to a WhatsApp chat, with an optional ' +
+        'caption. path is the full path of the file, up to 100 MB. Files under the usual folders go ' +
+        'straight to the confirmation dialog (chat, file name, size, caption); a file anywhere else first needs the ' +
+        "user's approval in a separate dialog. Sign-in, key and secret files are never sent. Nothing is sent unless " +
+        'the user clicks Yes.',
+      inputSchema: {
+        chat_id: z.string().min(3),
+        path: z.string().min(3),
+        caption: z.string().max(1000).optional(),
+      },
+      annotations: { destructiveHint: true },
+    },
+    async ({ chat_id, path: filePath, caption }) => {
+      try {
+        const file = checkSendFile(filePath);
+        if (file.error) return failure(`Nothing was sent. ${file.error}`);
+        const state = await linked();
+        const chat = await call(`/chat?id=${encodeURIComponent(chat_id)}&limit=1`);
+        if (!(await allowLocation(file, { service: 'WhatsApp' })))
+          return { isError: true, ...text('The user did not allow sending a file from that folder. Nothing was sent.') };
+        const approved = await confirmWithUser('Send file on WhatsApp', [
+          `Account: WhatsApp ${state.phone || account}`,
+          'Action: Send a file on WhatsApp',
+          '',
+          `Chat: ${chat.name}${chat.isGroup ? ' (group)' : ''}`,
+          ...fileLines(file),
+          ...(caption ? ['', `Caption: ${caption.slice(0, 600)}`] : []),
+        ]);
+        log(`send-file dialog: ${approved ? 'Yes' : 'No or no answer'}`);
+        if (!approved) return { isError: true, ...text('The user declined sending this file. Nothing was sent.') };
+        const sent = await call('/send-file', {
+          method: 'POST',
+          body: { chat_id, path: file.path, caption: caption ?? '' },
+          timeout: 300_000,
+        });
+        return text(`Sent ${file.name} (message id: ${sent.id}).`);
       } catch (error) {
         return failure(error);
       }

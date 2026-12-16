@@ -37,10 +37,16 @@ import { installQuitCleanup } from './process/startup/quitCleanup';
 import { startTaskLoop, stopTaskLoop } from './process/startup/taskLoop';
 import { startMcpHub, stopMcpHub } from './process/services/workbarn/workspace/mcpHub';
 import { setInstallerCloseTarget } from './process/services/workbarn/workspace/browser/host/frameWindows';
-import { applyCliHomes, conversationSessions } from './process/services/workbarn/workspace/cliHomes';
+import {
+  applyCliHomes,
+  conversationSessions,
+  disableSlowClaudePlugins,
+  workbarnClaudeFolders,
+} from './process/services/workbarn/workspace/cliHomes';
 import { APP_SPEECH_SCHEME } from './process/services/speech/appSpeech';
 import { notifyTask } from './process/startup/taskLoop/notify';
 import { destroyDeskAssistant, setDeskAssistantMainWindow, startDeskAssistant } from './process/deskAssistant';
+import { destroyScreenAsk, setScreenAskMainWindow, startScreenAsk, startScreenAskCapture } from './process/screenAsk';
 import { shouldRegisterBackendStartup } from './process/startup/singleInstanceGating';
 import { ProcessConfig } from './process/utils/initStorage';
 import type { BackendStartupFailureInfo } from './common/types/platform/electron';
@@ -99,6 +105,7 @@ import {
   refreshTrayMenu,
   setCloseToTrayEnabled,
   setIsQuitting,
+  setTrayScreenAskStart,
 } from './process/utils/tray';
 import { readCloseToTraySetting } from './process/utils/closeToTraySetting';
 // @ts-expect-error - electron-squirrel-startup doesn't have types
@@ -572,6 +579,11 @@ const createWindow = ({ showOnReady = true }: { showOnReady?: boolean } = {}): v
   bindMainWindowReferences(mainWindow);
   // The desk assistant opens this window, and closes with it.
   setDeskAssistantMainWindow(mainWindow);
+  // The screen ask's overlays and answer bubbles load the same interface as this window.
+  setScreenAskMainWindow(mainWindow);
+  setTrayScreenAskStart(
+    () => void startScreenAskCapture().catch((error: unknown) => console.warn('[ScreenAsk] capture failed:', error))
+  );
 
   setupApplicationMenu();
 
@@ -961,6 +973,13 @@ const handleAppReady = async (): Promise<void> => {
         );
         const sessions = await conversationSessions(database).catch((): undefined => undefined);
         applyCliHomes(process.env.WORKBARN_PROJECT_ROOT, process.env, os.homedir(), sessions);
+        for (const folder of workbarnClaudeFolders(process.env.WORKBARN_PROJECT_ROOT)) {
+          try {
+            disableSlowClaudePlugins(folder);
+          } catch (error) {
+            console.warn('[Workbarn] Claude plugin settings unchanged:', folder, error);
+          }
+        }
       } catch (error) {
         console.warn('[Workbarn] CLI folders unchanged:', error);
       }
@@ -1179,6 +1198,12 @@ const handleAppReady = async (): Promise<void> => {
         } catch (error) {
           console.error('[DeskAssistant] Failed to initialize:', error);
         }
+        // 截图问 AI: the Alt key watcher, unless the user switched it off.
+        try {
+          await startScreenAsk();
+        } catch (error) {
+          console.error('[ScreenAsk] Failed to start:', error);
+        }
       })();
     }, 3000);
 
@@ -1303,6 +1328,7 @@ installQuitCleanup({
   },
   destroyTray: () => {
     destroyDeskAssistant();
+    destroyScreenAsk();
     destroyTray();
   },
   disposeCronResumeListener: () => {

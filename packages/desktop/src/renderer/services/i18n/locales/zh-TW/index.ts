@@ -18,6 +18,7 @@ import guid from './guid.json';
 import agent from './agent.json';
 import team from './team.json';
 import desk from './desk.json';
+import screenAsk from './screenAsk.json';
 
 import fleet from './fleet.json';
 
@@ -42,4 +43,5 @@ export default {
   agent,
   team,
   desk,
+  screenAsk,
 };

@@ -79,6 +79,46 @@ function syncSettings(engine: CliEngine, from: string, dir: string): void {
   fs.writeFileSync(file, JSON.stringify({ ...settings, disableRemoteControl: true }, null, 2));
 }
 
+/**
+ * Plugins Workbarn's Claude Code never starts, whatever the account syncs from claude.ai. Claude Code waits for a
+ * plugin's MCP server before a new session's first turn: desktop-commander runs `npx -y …@latest`, which checks the
+ * registry on every start (8–26 s measured, up to the 30 s timeout), so every new or restarted chat waited for it. Its
+ * tools (shell, files) duplicate what Claude Code has built in. The user's own `~/.claude` is not touched.
+ */
+export const DISABLED_CLAUDE_PLUGINS = ['desktop-commander@synced'];
+
+/** Turns the plugins in `DISABLED_CLAUDE_PLUGINS` off in one Claude Code folder's `settings.json`; true when written. */
+export function disableSlowClaudePlugins(dir: string): boolean {
+  const file = path.join(dir, 'settings.json');
+  let settings: Record<string, unknown> = {};
+  try {
+    settings = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+  } catch {
+    /* No settings yet (or unreadable: rewritten with only what Workbarn needs). */
+  }
+  const enabled =
+    settings.enabledPlugins && typeof settings.enabledPlugins === 'object' && !Array.isArray(settings.enabledPlugins)
+      ? (settings.enabledPlugins as Record<string, unknown>)
+      : {};
+  if (DISABLED_CLAUDE_PLUGINS.every((id) => enabled[id] === false)) return false;
+  const next = { ...enabled, ...Object.fromEntries(DISABLED_CLAUDE_PLUGINS.map((id) => [id, false])) };
+  fs.writeFileSync(file, JSON.stringify({ ...settings, enabledPlugins: next }, null, 2));
+  return true;
+}
+
+/** Every Claude Code folder Workbarn runs: its own (`data/cli-home/claude`) and each extra account's. */
+export function workbarnClaudeFolders(platformRoot: string): string[] {
+  const accounts = path.join(platformRoot, 'data', 'platform', 'accounts');
+  const extra = fs.existsSync(accounts)
+    ? fs
+        .readdirSync(accounts, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && entry.name.startsWith('claude-'))
+        .map((entry) => path.join(accounts, entry.name))
+    : [];
+  const own = cliHomeDir(platformRoot, 'claude');
+  return [...(fs.existsSync(own) ? [own] : []), ...extra];
+}
+
 /** Written into a CLI folder once Workbarn's existing records were copied into it. */
 const MOVED_MARK = '.workbarn-records-moved';
 const UUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/;

@@ -11,6 +11,8 @@ export type DeskWindowOp =
   | 'ready'
   | 'expand'
   | 'collapse'
+  /** The user drags the panel's edge or corner: `width`, `height` (`done` at the end), or `reset`. */
+  | 'resize'
   | 'dragStart'
   | 'dragEnd'
   | 'menu'

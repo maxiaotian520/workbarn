@@ -1,0 +1,34 @@
+{
+  "trayStart": "Demander à l'IA à propos de l'écran",
+  "conversationTitle": "Question sur l'écran : {{question}}",
+  "select": {
+    "toolbar": "Outils de sélection",
+    "rect": "Rectangle (R)",
+    "freehand": "Main levée (F)",
+    "cancel": "Annuler (Échap)",
+    "rectHint": "Faites glisser pour marquer une zone · Tab change de mode · Clic droit ou Échap pour revenir",
+    "freehandHint": "Maintenez et entourez une zone ; relâchez pour fermer le tracé · Tab change de mode",
+    "placeholder": "Que voulez-vous demander sur cette zone ?",
+    "send": "Envoyer",
+    "agentTooltip": "Agent qui répond",
+    "dialog": "Poser une question sur la zone marquée",
+    "submitFailed": "Envoi impossible : {{reason}}"
+  },
+  "answer": {
+    "looking": "Analyse de l'image…",
+    "noAnswer": "Pas encore de réponse — consultez-la dans Workbarn",
+    "permission": "Votre confirmation est nécessaire — cliquez ici pour l'ouvrir dans Workbarn",
+    "copy": "Copier la réponse",
+    "copied": "Copié",
+    "open": "Ouvrir dans Workbarn",
+    "closeHint": "Cliquez pour fermer",
+    "failed": "Impossible de poser la question : {{reason}}",
+    "noAgents": "Aucun agent disponible. Configurez-en un dans Workbarn d'abord."
+  },
+  "settings": {
+    "enable": "Demander à l'IA à propos de l'écran : maintenez seulement Alt un instant pour capturer et demander",
+    "enableDescription": "Maintenez Alt → marquez un rectangle ou une zone à main levée → posez la question → la réponse flotte à côté ; cliquez pour la fermer",
+    "hold": "Maintien",
+    "seconds": "{{count}} s"
+  }
+}

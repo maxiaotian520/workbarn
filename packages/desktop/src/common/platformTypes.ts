@@ -219,6 +219,7 @@ export type PlatformAction =
   | 'inboxAdRule'
   | 'inboxAction'
   | 'inboxReconnect'
+  | 'inboxAddAccount'
   | 'inboxRead'
   | 'inboxWhatsAppFile'
   | 'inboxDraft'
@@ -231,6 +232,15 @@ export type PlatformAction =
   | 'deskAssistantOpen'
   | 'deskAssistantWindow'
   | 'deskAssistantSend'
+  | 'screenAskStart'
+  | 'screenAskShot'
+  | 'screenAskReady'
+  | 'screenAskCancel'
+  | 'screenAskSubmit'
+  | 'screenAskTicket'
+  | 'screenAskAnswerWindow'
+  | 'screenAskSettings'
+  | 'screenAskSettingsSet'
   | 'accountPrepare'
   | 'accountLogin'
   | 'accountRemove'
@@ -599,6 +609,8 @@ export type CliUsage = {
 export type CliUsageState = Record<CliEngine, CliUsage> & { gemini?: CliUsage; cursor?: CliUsage };
 /** A source Workbarn reads for the Messages page: one of its own Gmail, Outlook (+Teams) or WhatsApp connections. */
 export type InboxProvider = 'gmail' | 'outlook' | 'teams' | 'whatsapp';
+/** A mailbox the user can add on the Messages page: a work or school Microsoft account, a personal one, or Gmail. */
+export type InboxAccountKind = 'outlook-work' | 'outlook-personal' | 'gmail';
 /** Transient gateway/service errors that are safe to retry for inbox listing, including nested MCP error text. */
 export const isInboxServiceUnavailable = (error: string | null): boolean =>
   /\b(?:502|503|504)\b|Bad Gateway|Service Unavailable|Gateway Timeout/i.test(error ?? '');

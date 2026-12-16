@@ -1,0 +1,34 @@
+{
+  "trayStart": "Ekran hakkında yapay zekâya sor",
+  "conversationTitle": "Ekran sorusu: {{question}}",
+  "select": {
+    "toolbar": "Seçim araçları",
+    "rect": "Dikdörtgen (R)",
+    "freehand": "Serbest (F)",
+    "cancel": "İptal (Esc)",
+    "rectHint": "Bir alanı işaretlemek için sürükleyin · Tab ile mod değiştirin · Geri için sağ tık veya Esc",
+    "freehandHint": "Basılı tutup alanın çevresini çizin; bırakınca kapanır · Tab ile mod değiştirin",
+    "placeholder": "Bu alan hakkında ne sormak istiyorsunuz?",
+    "send": "Gönder",
+    "agentTooltip": "Yanıtlayacak ajan",
+    "dialog": "İşaretlenen alan hakkında sor",
+    "submitFailed": "Gönderilemedi: {{reason}}"
+  },
+  "answer": {
+    "looking": "Görüntüye bakılıyor…",
+    "noAnswer": "Henüz yanıt yok — Workbarn'da görüntüleyin",
+    "permission": "Onayınız gerekiyor — Workbarn'da açmak için buraya tıklayın",
+    "copy": "Yanıtı kopyala",
+    "copied": "Kopyalandı",
+    "open": "Workbarn'da aç",
+    "closeHint": "Kapatmak için tıklayın",
+    "failed": "Sorulamadı: {{reason}}",
+    "noAgents": "Kullanılabilir ajan yok. Önce Workbarn'da bir ajan ayarlayın."
+  },
+  "settings": {
+    "enable": "Ekran hakkında yapay zekâya sor: yalnızca Alt tuşunu bir süre basılı tutarak ekran görüntüsüyle sorun",
+    "enableDescription": "Alt'ı basılı tutun → dikdörtgen veya serbest bir alan işaretleyin → sorun → yanıt yanında belirir; kapatmak için tıklayın",
+    "hold": "Basılı tutma",
+    "seconds": "{{count}} sn"
+  }
+}

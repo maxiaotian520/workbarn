@@ -32,6 +32,7 @@ import BrowserDataSection from './BrowserDataSection';
 import DeskAssistantSwitch from './DeskAssistantSwitch';
 import DirInputItem from './DirInputItem';
 import PreferenceRow from './PreferenceRow';
+import ScreenAskSwitch from './ScreenAskSwitch';
 import VoiceInputSection from './VoiceInputSection';
 
 /**
@@ -380,6 +381,13 @@ const SystemModalContent: React.FC = () => {
             label: t('desk.settings.enable'),
             description: t('desk.settings.enableDescription'),
             component: <DeskAssistantSwitch />,
+          },
+          // 截图问 AI: hold Alt alone anywhere on the desktop (a desktop-app feature, like the desk assistant).
+          {
+            key: 'screenAsk',
+            label: t('screenAsk.settings.enable'),
+            description: t('screenAsk.settings.enableDescription'),
+            component: <ScreenAskSwitch />,
           },
         ]
       : []),

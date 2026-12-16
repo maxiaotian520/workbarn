@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { MemoryStore } from '@/process/services/workbarn/memory/MemoryStore';
-import { MemoryIntelligence } from '@/process/services/workbarn/memory/intelligence';
+import { MAIL_SCOPE, MemoryStore } from '@/process/services/workbarn/memory/MemoryStore';
+import { JOBS_FULL_SCAN_MS, MemoryIntelligence } from '@/process/services/workbarn/memory/intelligence';
 import { validateFacts } from '@/process/services/workbarn/memory/intelligence/extraction';
 import type { MemoryFact, ProjectMemoryEntry } from '@/common/platformTypes';
 
@@ -235,5 +235,96 @@ describe('portable hybrid memory and knowledge lifecycle', () => {
     expect(() => engine.configure({ maxCallsPerHour: 0 })).toThrow('Invalid');
     expect(() => engine.configure({ model: '--bad-option' })).toThrow('Invalid');
     expect(engine.settings().engine).toBe('claude');
+  });
+});
+
+describe('send path and background scans stay off the wide rows', () => {
+  const plan = (store: MemoryStore, sql: string, ...args: string[]): string =>
+    store.database
+      .prepare('EXPLAIN QUERY PLAN ' + sql)
+      .all(...args)
+      .map((row) => String(row.detail))
+      .join('\n');
+  it('reads vector candidates and changed entries from narrow indexes', async () => {
+    const { store } = await fixture();
+    expect(
+      plan(store, 'SELECT scope,id,content_hash FROM memory_vectors WHERE scope IN (?) AND model=?', 'a', 'm')
+    ).toContain('COVERING INDEX memory_vectors_cover');
+    expect(
+      plan(
+        store,
+        "SELECT e.rowid FROM entries e LEFT JOIN memory_index_state i ON e.scope=i.scope AND e.id=i.id WHERE i.id IS NULL OR i.stamp != e.updated_at || ':' || e.revision LIMIT 5"
+      )
+    ).toContain('COVERING INDEX entries_index_stamp');
+  });
+  it('indexes a row whose payload lags behind its columns once, by the columns', async () => {
+    const { store, scope } = await fixture();
+    const entry = await source(store, scope);
+    store.database
+      .prepare(
+        "UPDATE entries SET deleted=1,revision=revision+1,updated_at='2099-01-01T00:00:00.000Z' WHERE scope=? AND id=?"
+      )
+      .run(scope, entry.id);
+    expect(store.index.sync(100)).toBe(1);
+    expect(store.index.sync(100)).toBe(0);
+    expect(Number(store.database.prepare('SELECT count(*) AS n FROM memory_fts WHERE id=?').get(entry.id)?.n)).toBe(0);
+  });
+  it('sees a vector written after the candidates were cached', async () => {
+    const { store, scope } = await fixture();
+    const first = await source(store, scope, 'Keep the application source unchanged');
+    store.index.saveVector(scope, first, vector(0));
+    store.index.cacheQuery(scope, 'meaning only', vector(1));
+    expect(store.search(scope, 'meaning only').map((e) => e.id)).not.toContain(first.id);
+    const second = await source(store, scope, 'Ship the installer on Fridays');
+    store.index.saveVector(scope, second, vector(1));
+    expect(store.search(scope, 'meaning only').map((e) => e.id)).toContain(second.id);
+  });
+  it('embeds only the query on the send, and the background pass embeds pending memories including mail', async () => {
+    const { store, engine, scope } = await fixture();
+    vi.spyOn(engine.embeddings, 'available').mockReturnValue(true);
+    const embed = vi
+      .spyOn(engine.embeddings, 'embed')
+      .mockImplementation(async (texts: string[]) => texts.map((_, i) => vector(i)));
+    const own = await source(store, scope, 'Deploy from the release branch');
+    const mail = await store.remember(MAIL_SCOPE, { title: 'Invoice', text: 'Supplier invoice arrives monthly' });
+    expect(await engine.prepareQuery(scope, 'release branch')).toBe('hybrid');
+    expect(embed).toHaveBeenLastCalledWith(['release branch']);
+    engine.configure({ enabled: false });
+    await engine.runOnce();
+    const vectors = (): string[] =>
+      store.database
+        .prepare('SELECT scope,id FROM memory_vectors')
+        .all()
+        .map((row) => String(row.scope) + '/' + String(row.id));
+    expect(vectors()).toEqual(expect.arrayContaining([scope + '/' + own.id, MAIL_SCOPE + '/' + mail.id]));
+  });
+  it('offers only new entries to the job queue between full scans', async () => {
+    const { store, engine, scope } = await fixture();
+    const jobs = (): string[] =>
+      store.database
+        .prepare('SELECT id FROM memory_jobs WHERE scope=?')
+        .all(scope)
+        .map((row) => String(row.id));
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const old = await store.remember(scope, { title: 'Note', text: 'a plain note', kind: 'fact' });
+      engine.scan();
+      expect(jobs()).not.toContain(old.id);
+      // An older entry that becomes eligible later keeps its rowid: only a full pass offers it.
+      store.database
+        .prepare("UPDATE entries SET payload=json_set(payload,'$.kind','request') WHERE scope=? AND id=?")
+        .run(scope, old.id);
+      const fresh = await source(store, scope, 'a new request');
+      clock.mockReturnValue(now + JOBS_FULL_SCAN_MS - 1);
+      engine.scan();
+      expect(jobs()).toContain(fresh.id);
+      expect(jobs()).not.toContain(old.id);
+      clock.mockReturnValue(now + JOBS_FULL_SCAN_MS);
+      engine.scan();
+      expect(jobs()).toContain(old.id);
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

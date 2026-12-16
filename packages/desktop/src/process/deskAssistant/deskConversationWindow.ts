@@ -73,6 +73,13 @@ let focusOnShow = false;
 let closedListener: (() => void) | null = null;
 /** The panel is open: the window is kept ready beside it. */
 let panelOpen = false;
+/** Told when the window loses the keyboard (the panel closes when it went to no window of the desk assistant). */
+let blurListener: () => void = () => {};
+
+/** Listens for the window losing the keyboard. */
+export function onConversationBlur(listener: () => void): void {
+  blurListener = listener;
+}
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 
 function stopIdleTimer(): void {
@@ -182,6 +189,7 @@ function create(bounds: Rect, entry: string | undefined): void {
   if (process.platform !== 'darwin') created.removeMenu();
   created.setAlwaysOnTop(true, process.platform === 'darwin' ? 'floating' : 'pop-up-menu');
   created.on('page-title-updated', (event) => event.preventDefault());
+  created.on('blur', () => blurListener());
   created.webContents.once('did-finish-load', () => {
     if (!created.isDestroyed()) created.webContents.setZoomFactor(getZoomFactor());
   });

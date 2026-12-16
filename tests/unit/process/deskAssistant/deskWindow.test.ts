@@ -6,6 +6,18 @@ const hooks = vi.hoisted(() => {
   type Handler = (...args: unknown[]) => void;
   class FakeWindow {
     static instances: FakeWindow[] = [];
+    /** The window that has the keyboard (null: another program). */
+    static focused: FakeWindow | null = null;
+    static getFocusedWindow(): FakeWindow | null {
+      return FakeWindow.focused;
+    }
+    focus(): void {
+      FakeWindow.focused = this;
+    }
+    /** Runs the handlers registered for one window event. */
+    emit(name: string): void {
+      for (const handler of this.handlers.get(name) ?? []) handler();
+    }
     bounds: { x: number; y: number; width: number; height: number };
     focusable: boolean;
     visible = false;
@@ -129,6 +141,7 @@ const ballBounds = (x: number, y: number): Bounds => ({ x, y, width: BALL, heigh
 
 beforeEach(async () => {
   hooks.FakeWindow.instances.length = 0;
+  hooks.FakeWindow.focused = null;
   hooks.workArea = { x: 0, y: 0, width: 1920, height: 1040 };
   hooks.cursor = { x: 0, y: 0 };
   hooks.zoom = 1;
@@ -248,6 +261,99 @@ describe('opening and closing the panel', () => {
 
   it('cannot open a panel when there is no window', () => {
     expect(() => desk.expandDeskWindow()).toThrow('The desk assistant is not shown.');
+  });
+});
+
+describe('closing the panel by a click elsewhere', () => {
+  const collapsedEvents = (): number =>
+    created().webContents.sent.filter(([, payload]) => payload.includes('desk-assistant:collapsed')).length;
+
+  beforeEach(() => vi.useFakeTimers());
+
+  it('takes the keyboard when it was opened by a click, but not when the pointer only rests on the ball', () => {
+    create();
+    desk.expandDeskWindow();
+    expect(hooks.FakeWindow.focused).toBeNull();
+    desk.collapseDeskWindow();
+    desk.expandDeskWindow(undefined, true);
+    expect(hooks.FakeWindow.focused).toBe(created());
+  });
+
+  it('closes and tells the page when the keyboard went to another program or window', () => {
+    create({ x: 300, y: 400 });
+    desk.showDeskWindow();
+    desk.expandDeskWindow(undefined, true);
+    hooks.FakeWindow.focused = null;
+    created().emit('blur');
+    expect(created().bounds.width).toBeGreaterThan(BALL);
+    vi.advanceTimersByTime(desk.FOCUS_LEFT_MS);
+    expect([created().bounds, collapsedEvents()]).toEqual([ballBounds(300, 400), 1]);
+  });
+
+  it('stays open when the keyboard went to the conversation beside it, or came back to the panel', () => {
+    create({ x: 300, y: 400 });
+    desk.showDeskWindow();
+    desk.expandDeskWindow(undefined, true);
+    const beside = new hooks.FakeWindow({ x: 0, y: 0, width: 10, height: 10 });
+    desk.setDeskCompanion(() => beside as never);
+    hooks.FakeWindow.focused = beside;
+    hooks.FakeWindow.instances.at(0)!.emit('blur');
+    vi.advanceTimersByTime(desk.FOCUS_LEFT_MS);
+    hooks.FakeWindow.focused = hooks.FakeWindow.instances.at(0)!;
+    desk.deskFocusLeft();
+    vi.advanceTimersByTime(desk.FOCUS_LEFT_MS);
+    expect(hooks.FakeWindow.instances.at(0)!.bounds.width).toBeGreaterThan(BALL);
+  });
+
+  it('does nothing for the ball alone', () => {
+    create({ x: 300, y: 400 });
+    desk.showDeskWindow();
+    created().emit('blur');
+    vi.advanceTimersByTime(desk.FOCUS_LEFT_MS);
+    expect(collapsedEvents()).toBe(0);
+  });
+});
+
+describe('resizing the panel', () => {
+  it('takes the size the user dragged it to, keeps the ball in its corner, and remembers it at the end', () => {
+    const saved: unknown[] = [];
+    desk.createDeskWindow({
+      position: { x: 1700, y: 900 },
+      onMoved: () => {},
+      onPanelResized: (size) => saved.push(size),
+    });
+    desk.expandDeskWindow();
+    const before = { ...created().bounds };
+    desk.resizeDeskPanel({ width: 600, height: 700 });
+    const after = created().bounds;
+    expect([after.width, after.height]).toEqual([600 + 2 * 16, 16 + 700 + 8 + BALL]);
+    expect([after.x + after.width, after.y + after.height]).toEqual([
+      before.x + before.width,
+      before.y + before.height,
+    ]);
+    expect(saved).toEqual([]);
+    desk.resizeDeskPanel({ width: 600, height: 700 }, true);
+    expect(saved).toEqual([{ width: 600, height: 700 }]);
+  });
+
+  it('keeps the chosen size the next time it opens, whatever the content asks for', () => {
+    desk.createDeskWindow({ position: { x: 1700, y: 900 }, onMoved: () => {}, panelSize: { width: 500, height: 420 } });
+    desk.expandDeskWindow(580);
+    expect([created().bounds.width, created().bounds.height]).toEqual([500 + 32, 16 + 420 + 8 + BALL]);
+  });
+
+  it('never gets smaller than 320 × 300, and goes back to the normal size on request', () => {
+    const saved: unknown[] = [];
+    desk.createDeskWindow({
+      position: { x: 1700, y: 900 },
+      onMoved: () => {},
+      onPanelResized: (size) => saved.push(size),
+    });
+    desk.expandDeskWindow();
+    desk.resizeDeskPanel({ width: 50, height: 50 });
+    expect([created().bounds.width, created().bounds.height]).toEqual([320 + 32, 16 + 300 + 8 + BALL]);
+    desk.resizeDeskPanel(null, true);
+    expect([created().bounds.width, created().bounds.height, saved]).toEqual([400 + 32, 16 + 480 + 8 + BALL, [null]]);
   });
 });
 

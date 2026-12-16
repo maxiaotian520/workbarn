@@ -110,6 +110,9 @@ vi.mock('@process/deskAssistant/deskWindow', () => ({
   endDeskDrag: hooks.endDeskDrag,
   refitDeskWindow: hooks.refitDeskWindow,
   deskPanel: () => hooks.panel,
+  resizeDeskPanel: vi.fn(),
+  setDeskCompanion: vi.fn(),
+  deskFocusLeft: vi.fn(),
   onDeskPanelChange: (listener: (panel: unknown) => void) => {
     hooks.panelListener = listener;
     return () => {};
@@ -132,6 +135,8 @@ vi.mock('@process/deskAssistant/deskConversationWindow', () => ({
   prewarmConversationWindow: hooks.prewarm,
   dismissConversation: () => hooks.endConversation('dismissed'),
   closeConversationWindow: () => hooks.endConversation('destroyed'),
+  conversationWindow: () => null,
+  onConversationBlur: vi.fn(),
 }));
 
 type Service = typeof import('@process/deskAssistant');

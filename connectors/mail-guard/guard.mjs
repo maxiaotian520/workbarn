@@ -5,8 +5,11 @@
 //
 //   node guard.mjs --label "Work Outlook (me@company.com)" -- <command> [args...]
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
+import { CHAT_SEND_FILE_TOOL, sendChatFile } from './chatSend.mjs';
 import { confirmWithUser } from './confirm.mjs';
 
 export const MS365_POLICY = {
@@ -70,6 +73,78 @@ export function chatImageError(args) {
     return 'This connection may only download images from Teams chats (/chats/{id}/messages/{id}/hostedContents/{id}/$value).';
   return null;
 }
+
+// download-chat-file: a file someone attached in a Teams chat lives in the sender's OneDrive. The guard reads the
+// message itself and saves only an attachment that is really on it, through download-bytes-to-file, so the bytes go
+// straight to disk (no base64 through the agent) and no other OneDrive or SharePoint file can be reached this way.
+// Enabled with `--chat-files <folder>`; the connection also needs the Files.Read.All scope.
+export const CHAT_FILE_TOOL = {
+  name: 'download-chat-file',
+  description:
+    'Save a file someone sent in a Teams chat to this computer and return its local path, so it can be opened and read. ' +
+    'chatId and messageId come from list-chat-messages; attachmentId is the id of an attachment with contentType "reference" on that message. ' +
+    '[Workbarn: only files attached to messages in your own Teams chats; a file saved before is returned again without downloading.]',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      chatId: { type: 'string', description: 'Teams chat id (the "id" of the chat).' },
+      messageId: { type: 'string', description: 'Id of the chat message that carries the file.' },
+      attachmentId: { type: 'string', description: 'Id of the file attachment on that message.' },
+    },
+    required: ['chatId', 'messageId', 'attachmentId'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: true },
+};
+const CHAT_FILE_TIMEOUT_MS = 10 * 60_000;
+
+export function chatFileArgsError(args) {
+  if (!args || typeof args !== 'object') return 'chatId, messageId and attachmentId are required.';
+  if (Object.keys(args).some((key) => !['chatId', 'messageId', 'attachmentId'].includes(key)))
+    return 'Only chatId, messageId and attachmentId are allowed.';
+  for (const key of ['chatId', 'messageId', 'attachmentId'])
+    if (typeof args[key] !== 'string' || !args[key].trim() || /[/\\?#]|\.\./.test(args[key]))
+      return `A valid ${key} is required.`;
+  return null;
+}
+
+/** Microsoft Graph share id for a sharing link: "u!" followed by the unpadded base64url of the link. */
+export const shareId = (url) => 'u!' + Buffer.from(url, 'utf8').toString('base64url');
+
+/** The shared file on a chat message, or why it cannot be downloaded. `urls` are the link as sent, then encoded. */
+export function findChatFile(message, attachmentId) {
+  const list = Array.isArray(message?.attachments) ? message.attachments : [];
+  const attachment = list.find((item) => item?.id === attachmentId);
+  if (!attachment) return { error: 'This message has no attachment with that id.' };
+  if (attachment.contentType !== 'reference') return { error: 'This attachment is not a shared file.' };
+  let url;
+  try {
+    url = new URL(String(attachment.contentUrl ?? ''));
+  } catch {
+    return { error: 'The attachment has no file link.' };
+  }
+  if (url.protocol !== 'https:' || !/(^|\.)sharepoint\.com$/i.test(url.hostname))
+    return { error: 'Only files stored in OneDrive or SharePoint can be downloaded.' };
+  const fallbackName = decodeURIComponent(url.pathname.split('/').pop() || 'file');
+  return {
+    name: String(attachment.name || fallbackName),
+    urls: [...new Set([String(attachment.contentUrl), url.href])],
+  };
+}
+
+const safeName = (text, max) =>
+  String(text)
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
+    .replace(/[. ]+$/, '')
+    .slice(0, max) || '_';
+
+/** Where a chat file is saved: `<folder>/<chat>/<message>-<file name>`. */
+export const chatFilePath = (folder, chatId, messageId, name) =>
+  path.join(
+    folder,
+    safeName(chatId.replace(/^19:/, '').replace(/@.*$/, ''), 90),
+    `${safeName(messageId, 40)}-${safeName(name, 150)}`
+  );
 
 function draftEditError(name, args) {
   if (!args || typeof args.messageId !== 'string' || !args.messageId.trim()) return 'A messageId is required.';
@@ -162,6 +237,9 @@ export async function describeCall(label, name, args, lookup) {
     return { lines };
   }
   if (name === 'send-chat-message') {
+    // Files and inline content would not show in this dialog: they only go out through send-chat-file.
+    if ((Array.isArray(body.attachments) && body.attachments.length) || (Array.isArray(body.hostedContents) && body.hostedContents.length))
+      return { lines, refuse: 'send-chat-message sends text only; use send-chat-file to send a file. Nothing was sent.' };
     const chat = parseResult(await lookup('get-chat', { chatId: args?.chatId, expand: ['members'] })).json ?? {};
     const members = (Array.isArray(chat.members) ? chat.members : [])
       .map((member) => member?.displayName)
@@ -212,24 +290,91 @@ export function createGuard({
   confirm = confirmWithUser,
   policy = MS365_POLICY,
   draftEditingEnabled = false,
+  chatFilesDir = '',
+  chatSendEnabled = false,
 }) {
   const listIds = new Set();
   const internal = new Map();
   let internalId = 0;
-  const lookup = (name, args) =>
+  const lookup = (name, args, timeoutMs = 30000) =>
     new Promise((resolve) => {
       const id = `guard-${++internalId}`;
-      internal.set(id, resolve);
+      const timer = setTimeout(() => internal.has(id) && (internal.delete(id), resolve(null)), timeoutMs);
+      internal.set(id, (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      });
       toChild({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
-      setTimeout(() => internal.has(id) && (internal.delete(id), resolve(null)), 30000);
     });
   const refuse = (id, text) =>
     toClient({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text }] } });
+
+  async function downloadChatFile(message) {
+    const args = message.params?.arguments;
+    const error = chatFileArgsError(args);
+    if (error) return refuse(message.id, error);
+    const found = await lookup('get-chat-message', { chatId: args.chatId, chatMessageId: args.messageId });
+    const parsed = found && !found.isError ? parseResult(found).json : null;
+    if (!parsed)
+      return refuse(
+        message.id,
+        'This Teams message could not be read: ' + clip(found ? parseResult(found).text : 'no answer', 300)
+      );
+    const file = findChatFile(parsed, args.attachmentId);
+    if (file.error) return refuse(message.id, file.error);
+    const target = chatFilePath(chatFilesDir, args.chatId, args.messageId, file.name);
+    const saved = (alreadySaved) =>
+      toClient({
+        jsonrpc: '2.0',
+        id: message.id,
+        result: {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                path: target,
+                name: file.name,
+                bytes: fs.statSync(target).size,
+                ...(alreadySaved ? { alreadySaved: true } : {}),
+              }),
+            },
+          ],
+        },
+      });
+    if (fs.existsSync(target)) return saved(true);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    let last = '';
+    for (const url of file.urls) {
+      const result = await lookup(
+        'download-bytes-to-file',
+        { target: `/shares/${shareId(url)}/driveItem/content`, outputPath: target },
+        CHAT_FILE_TIMEOUT_MS
+      );
+      if (result && !result.isError && fs.existsSync(target)) return saved(false);
+      last = result ? parseResult(result).text : 'The download did not finish within 10 minutes.';
+      try {
+        // A half-written file must not be taken for a saved one next time.
+        fs.rmSync(target, { force: true });
+      } catch {
+        /* still being written */
+      }
+    }
+    const denied = /\b(401|403)\b|accessDenied|Forbidden|scope/i.test(last)
+      ? ' This connection may need to be signed in again with file access (Files.Read.All).'
+      : '';
+    return refuse(message.id, 'The file could not be downloaded: ' + clip(last, 400) + denied);
+  }
 
   async function fromClient(message) {
     if (message.method === 'tools/list') listIds.add(message.id);
     if (message.method !== 'tools/call') return toChild(message);
     const name = message.params?.name;
+    if (name === CHAT_FILE_TOOL.name && chatFilesDir) return downloadChatFile(message);
+    if (name === CHAT_SEND_FILE_TOOL.name && chatSendEnabled) {
+      const outcome = await sendChatFile({ args: message.params?.arguments, label, lookup, confirm });
+      if (outcome.error) return refuse(message.id, outcome.error);
+      return toClient({ jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: outcome.text }] } });
+    }
     if (DRAFT_ONLY_TOOLS.has(name) && draftEditingEnabled) {
       const error = draftEditError(name, message.params?.arguments);
       if (error) return refuse(message.id, error);
@@ -293,6 +438,10 @@ export function createGuard({
                 ? { ...tool, description: (tool.description ?? '') + NOTE }
                 : tool
         );
+      if (chatFilesDir && !message.result.tools.some((tool) => tool.name === CHAT_FILE_TOOL.name))
+        message.result.tools.push(CHAT_FILE_TOOL);
+      if (chatSendEnabled && !message.result.tools.some((tool) => tool.name === CHAT_SEND_FILE_TOOL.name))
+        message.result.tools.push(CHAT_SEND_FILE_TOOL);
     }
     toClient(message);
   }
@@ -303,7 +452,9 @@ function main() {
   const split = process.argv.indexOf('--');
   const labelAt = process.argv.indexOf('--label');
   if (split < 0 || split === process.argv.length - 1) {
-    console.error('Usage: guard.mjs --label <text> -- <command> [args...]');
+    console.error(
+      'Usage: guard.mjs --label <text> [--allow-draft-editing] [--chat-files <folder>] [--send-chat-files] -- <command> [args...]'
+    );
     process.exit(2);
   }
   const label = labelAt >= 0 && labelAt < split ? process.argv[labelAt + 1] : 'mailbox';
@@ -311,9 +462,14 @@ function main() {
   const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
   const write = (stream) => (message) => stream.write(JSON.stringify(message) + '\n');
   const draftEditingEnabled = process.argv.slice(2, split).includes('--allow-draft-editing');
+  const filesAt = process.argv.indexOf('--chat-files');
+  const chatFilesDir = filesAt >= 0 && filesAt < split - 1 ? path.resolve(process.argv[filesAt + 1]) : '';
+  const chatSendEnabled = process.argv.slice(2, split).includes('--send-chat-files');
   const guard = createGuard({
     label,
     draftEditingEnabled,
+    chatFilesDir,
+    chatSendEnabled,
     toClient: write(process.stdout),
     toChild: write(child.stdin),
   });

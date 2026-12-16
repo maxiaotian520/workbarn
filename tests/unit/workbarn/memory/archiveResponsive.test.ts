@@ -119,6 +119,28 @@ describe('archive scheduling', () => {
     knowledge.store.close();
   });
 
+  it('leaves archiving to a live background worker instead of running it in the window process', async () => {
+    const knowledge = service();
+    const capture = vi.spyOn(knowledge, 'capture').mockResolvedValue(0);
+    const lease = path.join(knowledge.store.base, 'archive-worker.json');
+    fs.writeFileSync(
+      lease,
+      JSON.stringify({ pid: process.pid, worker: 'other-release-worker.cjs', heartbeatAt: new Date().toISOString() })
+    );
+    knowledge.observe('POST', '/api/conversations/x/messages', {}, {});
+    await wait(80);
+    expect(capture).not.toHaveBeenCalled();
+    // The worker went quiet (no heartbeat for over a minute): the window process archives again.
+    fs.writeFileSync(
+      lease,
+      JSON.stringify({ pid: process.pid, worker: 'w.cjs', heartbeatAt: new Date(Date.now() - 120_000).toISOString() })
+    );
+    knowledge.observe('POST', '/api/conversations/x/messages', {}, {});
+    await wait(80);
+    expect(capture).toHaveBeenCalledTimes(1);
+    knowledge.store.close();
+  });
+
   it('a request during a pass makes exactly one more pass afterwards', async () => {
     const knowledge = service();
     let finish: (value: number) => void = () => undefined;

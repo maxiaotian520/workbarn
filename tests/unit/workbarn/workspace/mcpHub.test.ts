@@ -8,6 +8,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import {
   claudeStdioServers,
   connectionSpecs,
+  connectionsToWarm,
   expandEnv,
   parseHubConfig,
   McpHub,
@@ -152,6 +153,38 @@ describe('MCP hub', () => {
     expect(fs.readFileSync(launches, 'utf8').trim().split('\n')).toHaveLength(2);
   });
 
+  it('warms connections several at a time, keeps them running and records which ones conversations use', async () => {
+    const mail = fakeServer();
+    const chat = fakeServer();
+    const used: Array<{ id: string; name: string }> = [];
+    const hub = new McpHub({
+      claudeServers: () => [],
+      excluded: () => new Set(['skipped']),
+      used: (server) => used.push(server),
+      log: () => {},
+    });
+    hubs.push(hub);
+    await hub.start();
+    const specs = [
+      { ...mail.spec, name: 'mail' },
+      { ...chat.spec, name: 'chat' },
+      { ...fakeServer().spec, name: 'skipped' },
+      { ...fakeServer().spec, name: 'workbarn-team' },
+    ];
+    await hub.warm(specs, 4);
+    expect(hub.status().map((row) => [row.name, row.state])).toEqual([
+      ['mail', 'running'],
+      ['chat', 'running'],
+    ]);
+    // Warmed servers are never stopped as idle, and a conversation reuses the warmed copy.
+    hub.stopIdle(Date.now() + 1, 0);
+    expect(hub.status().every((row) => row.state === 'running')).toBe(true);
+    const url = hub.route('claude', [{ ...mail.spec, name: 'mail' }]).routes.mail;
+    await connect(url);
+    expect(fs.readFileSync(mail.launches, 'utf8').trim().split('\n')).toHaveLength(1);
+    expect(used).toEqual([{ id: specKey({ ...mail.spec, name: 'mail' }), name: 'mail' }]);
+  });
+
   it('answers only with its secret and on loopback', async () => {
     const hub = await startHub();
     const url = new URL(hub.baseUrl);
@@ -211,5 +244,20 @@ describe('MCP hub configuration', () => {
     expect(connectionSpecs(rows, ['remote', 'missing', 'broken', 'shape-viewer'])).toEqual([
       { name: 'shape-viewer', command: 'python.exe', args: ['look_server.py'], env: { A: 'x' } },
     ]);
+  });
+
+  it('warms every connection on the first start, afterwards only the ones used in the last two weeks', () => {
+    const mail: StdioSpec = { name: 'mail', command: 'node', args: ['mail.js'], env: {} };
+    const chat: StdioSpec = { name: 'chat', command: 'node', args: ['chat.js'], env: {} };
+    const browser: StdioSpec = { name: 'workbarn-browser', command: 'node', args: ['browser.js'], env: {} };
+    const now = Date.parse('2026-12-15T12:00:00Z');
+    expect(connectionsToWarm([mail, chat, browser], {}, now)).toEqual([mail, chat]);
+    const usage = {
+      [specKey(mail)]: { name: 'mail', lastUsed: '2026-12-14T12:00:00Z' },
+      [specKey(chat)]: { name: 'chat', lastUsed: '2026-11-20T12:00:00Z' },
+    };
+    expect(connectionsToWarm([mail, chat, browser], usage, now)).toEqual([mail]);
+    // A connection whose command changed since it was used has a new id and waits for its first use.
+    expect(connectionsToWarm([{ ...mail, args: ['mail2.js'] }], usage, now)).toEqual([]);
   });
 });

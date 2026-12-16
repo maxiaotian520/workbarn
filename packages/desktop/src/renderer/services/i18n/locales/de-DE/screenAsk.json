@@ -1,0 +1,34 @@
+{
+  "trayStart": "KI zum Bildschirm fragen",
+  "conversationTitle": "Bildschirmfrage: {{question}}",
+  "select": {
+    "toolbar": "Auswahlwerkzeuge",
+    "rect": "Rechteck (R)",
+    "freehand": "Freihand (F)",
+    "cancel": "Abbrechen (Esc)",
+    "rectHint": "Ziehen, um einen Bereich zu markieren · Tab wechselt den Modus · Rechtsklick oder Esc geht zurück",
+    "freehandHint": "Gedrückt halten und einen Bereich umkreisen; loslassen schließt die Schleife · Tab wechselt den Modus",
+    "placeholder": "Was möchten Sie zu diesem Bereich fragen?",
+    "send": "Senden",
+    "agentTooltip": "Agent, der antwortet",
+    "dialog": "Zum markierten Bereich fragen",
+    "submitFailed": "Senden fehlgeschlagen: {{reason}}"
+  },
+  "answer": {
+    "looking": "Bild wird angesehen…",
+    "noAnswer": "Noch keine Antwort – in Workbarn ansehen",
+    "permission": "Ihre Bestätigung ist nötig – hier klicken, um es in Workbarn zu öffnen",
+    "copy": "Antwort kopieren",
+    "copied": "Kopiert",
+    "open": "In Workbarn öffnen",
+    "closeHint": "Zum Schließen klicken",
+    "failed": "Frage fehlgeschlagen: {{reason}}",
+    "noAgents": "Kein Agent verfügbar. Richten Sie zuerst einen in Workbarn ein."
+  },
+  "settings": {
+    "enable": "KI zum Bildschirm fragen: nur Alt kurz gedrückt halten, um einen Ausschnitt zu fragen",
+    "enableDescription": "Alt gedrückt halten → Rechteck oder Freihandbereich markieren → fragen → die Antwort schwebt daneben; zum Schließen klicken",
+    "hold": "Haltedauer",
+    "seconds": "{{count}} s"
+  }
+}

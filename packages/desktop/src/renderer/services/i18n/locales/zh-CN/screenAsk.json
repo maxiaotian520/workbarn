@@ -1,0 +1,34 @@
+{
+  "trayStart": "截图问 AI",
+  "conversationTitle": "截图提问：{{question}}",
+  "select": {
+    "toolbar": "选区工具",
+    "rect": "方块（R）",
+    "freehand": "自定义（F）",
+    "cancel": "取消（Esc）",
+    "rectHint": "拖动框选区域 · Tab 切换方式 · 右键或 Esc 返回",
+    "freehandHint": "按住鼠标圈出区域，松手自动闭合 · Tab 切换方式",
+    "placeholder": "想问这块图什么？",
+    "send": "发送",
+    "agentTooltip": "回答的 agent",
+    "dialog": "针对选区提问",
+    "submitFailed": "发送失败：{{reason}}"
+  },
+  "answer": {
+    "looking": "正在看图…",
+    "noAnswer": "还没有回答，在 Workbarn 里查看",
+    "permission": "需要你确认，点这里在 Workbarn 打开",
+    "copy": "复制回答",
+    "copied": "已复制",
+    "open": "在 Workbarn 打开",
+    "closeHint": "点一下关闭",
+    "failed": "提问失败：{{reason}}",
+    "noAgents": "没有可用的 agent，请先在 Workbarn 里设置。"
+  },
+  "settings": {
+    "enable": "截图问 AI：只按住 Alt 键一会儿就截图提问",
+    "enableDescription": "按住 Alt → 选方块或自定义区域 → 提问 → 回答浮在旁边，点一下消失",
+    "hold": "按住时长",
+    "seconds": "{{count}} 秒"
+  }
+}

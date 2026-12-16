@@ -736,14 +736,15 @@ export const fleetController = {
       fs.rmSync(msiTarget, { force: true });
     }
 
+    // Employee-facing: English only (the agent itself is English only too).
     const readme = [
-      'Workbarn 子舰（Fleet Agent）',
+      'IT Repair Helper (Fleet Agent)',
       '',
       tailscaleMsiBundled
-        ? '先把压缩包解压（右键 →「全部解压缩」），再双击解压出来的 fleet-agent.exe。tailscale.msi 必须和它在同一个文件夹，不要在压缩包里直接双击。'
-        : '先把压缩包解压（右键 →「全部解压缩」），再双击解压出来的 fleet-agent.exe。',
-      '安装时会弹一次管理员确认：助手会装成系统服务（开机自动运行），右下角托盘显示它的图标。',
-      '配置已内嵌在 exe 里；它会自动连回母舰并用注册码报到。',
+        ? 'First extract the zip (right-click > "Extract All"), then double-click the extracted fleet-agent.exe. tailscale.msi must stay in the same folder; do not run it from inside the zip.'
+        : 'First extract the zip (right-click > "Extract All"), then double-click the extracted fleet-agent.exe.',
+      'Windows asks once for administrator approval: the helper installs as a system service (starts with Windows) and shows an icon in the system tray.',
+      'The settings are built into the exe; it connects back to IT automatically and registers with its enrollment code.',
     ].join('\r\n');
     fs.writeFileSync(path.join(bundleDir, 'README.txt'), readme);
 

@@ -36,6 +36,7 @@
     "agent",
     "team",
     "fleet",
-    "desk"
+    "desk",
+    "screenAsk"
   ]
 }

@@ -402,6 +402,49 @@ describe('Messages page', () => {
     await waitFor(() => expect(request).toHaveBeenCalledWith('inboxReconnect', { accountId: 'whatsapp-me' }));
   });
 
+  it('lists the accounts with their state, signs Outlook in again and adds a mailbox from the Accounts dialog', async () => {
+    const next = state();
+    next.accounts.push({
+      id: 'outlook-me#teams',
+      provider: 'teams',
+      email: 'me@outlook.com',
+      checkedAt: '2026-10-28T01:00:00Z',
+      error: null,
+    });
+    const request = renderWith(<InboxPage />, next);
+    await waitFor(() => expect(screen.getAllByTestId('inbox-row')).toHaveLength(2));
+    // The failing Outlook mailbox offers a sign-in right in its warning too.
+    expect(screen.getByTestId('inbox-sign-in')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('inbox-accounts'));
+    const dialog = await screen.findByTestId('inbox-accounts-list');
+    expect(dialog.textContent).toContain('update.inbox.accountBroken');
+    expect(screen.getByTestId('inbox-account-gmail-me').textContent).toContain('update.inbox.accountOk');
+    // Teams signs in with its Outlook connection, so it has no button of its own.
+    expect(screen.getByTestId('inbox-account-outlook-me#teams').textContent).toContain(
+      'update.inbox.accountTeamsShared:me@outlook.com'
+    );
+    expect(screen.queryByTestId('inbox-account-sign-in-outlook-me#teams')).toBeNull();
+    fireEvent.click(screen.getByTestId('inbox-account-sign-in-outlook-me'));
+    await waitFor(() => expect(request).toHaveBeenCalledWith('inboxReconnect', { accountId: 'outlook-me' }));
+    expect(hooks.message.loading).toHaveBeenCalledWith(
+      expect.objectContaining({ content: 'update.inbox.signInMicrosoft:me@outlook.com' })
+    );
+
+    // Adding: the button waits for a real address, then adds it (work Outlook by default) and clears the field.
+    const submit = screen.getByTestId('inbox-add-submit');
+    const field = screen.getByTestId('inbox-add-email') as HTMLInputElement;
+    fireEvent.change(field, { target: { value: 'not an address' } });
+    expect(submit.hasAttribute('disabled')).toBe(true);
+    fireEvent.change(field, { target: { value: ' it@example.com ' } });
+    await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('inboxAddAccount', { kind: 'outlook-work', email: 'it@example.com' })
+    );
+    await waitFor(() => expect(hooks.message.success).toHaveBeenCalledWith('update.inbox.added:it@example.com'));
+    await waitFor(() => expect(field.value).toBe(''));
+  });
+
   it('tells the user to connect a mailbox when none is connected', async () => {
     renderWith(<InboxPage />, {
       accounts: [],

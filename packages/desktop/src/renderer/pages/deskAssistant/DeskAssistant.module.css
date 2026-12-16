@@ -71,6 +71,82 @@
   padding: 8px 16px 16px;
 }
 
+/* The panel's free edges and their corner (away from the ball) can be dragged to resize it. */
+.panelWrap {
+  position: relative;
+}
+
+.resizer {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+}
+
+.resizeLeft,
+.resizeRight {
+  top: 16px;
+  bottom: 16px;
+  width: 12px;
+  cursor: ew-resize;
+}
+
+.resizeLeft {
+  left: 8px;
+}
+
+.resizeRight {
+  right: 8px;
+}
+
+.resizeTop,
+.resizeBottom {
+  left: 16px;
+  right: 16px;
+  height: 12px;
+  cursor: ns-resize;
+}
+
+.resizeTop {
+  top: 8px;
+}
+
+.resizeBottom {
+  bottom: 8px;
+}
+
+.resizeTopLeft,
+.resizeTopRight,
+.resizeBottomLeft,
+.resizeBottomRight {
+  width: 18px;
+  height: 18px;
+  z-index: 3;
+}
+
+.resizeTopLeft {
+  top: 6px;
+  left: 6px;
+  cursor: nwse-resize;
+}
+
+.resizeBottomRight {
+  bottom: 6px;
+  right: 6px;
+  cursor: nwse-resize;
+}
+
+.resizeTopRight {
+  top: 6px;
+  right: 6px;
+  cursor: nesw-resize;
+}
+
+.resizeBottomLeft {
+  bottom: 6px;
+  left: 6px;
+  cursor: nesw-resize;
+}
+
 /* ----------------------------------------------------------------------------------------------------------------
  * The ball
  * ------------------------------------------------------------------------------------------------------------- */

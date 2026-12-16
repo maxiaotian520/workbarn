@@ -203,10 +203,33 @@ describe('the ball', () => {
 
   it('opens the panel on a click and closes it on the next one', async () => {
     await openPanel();
-    expect(requests('deskAssistantWindow')).toContainEqual({ op: 'expand' });
+    // Opened by a click: it takes the keyboard, so a click elsewhere closes it.
+    expect(requests('deskAssistantWindow')).toContainEqual({ op: 'expand', focus: true });
     fireEvent.click(screen.getByTestId('desk-ball'));
     await waitFor(() => expect(screen.queryByTestId('desk-panel')).toBeNull());
     expect(requests('deskAssistantWindow')).toContainEqual({ op: 'collapse' });
+  });
+
+  it('closes the panel on a click in the empty room around it, not on a click inside it', async () => {
+    await openPanel();
+    fireEvent.pointerDown(screen.getByTestId('desk-panel'), { button: 0 });
+    expect(screen.getByTestId('desk-panel')).toBeTruthy();
+    fireEvent.pointerDown(screen.getByTestId('desk-assistant'), { button: 0 });
+    await waitFor(() => expect(screen.queryByTestId('desk-panel')).toBeNull());
+    expect(requests('deskAssistantWindow')).toContainEqual({ op: 'collapse' });
+  });
+
+  it('resizes the panel by dragging its free corner, and gives the normal size back on a double-click', async () => {
+    await openPanel();
+    const corner = screen.getByTestId('desk-resize-corner');
+    const panel = screen.getByTestId('desk-panel');
+    panel.getBoundingClientRect = () => ({ width: 400, height: 480 }) as DOMRect;
+    fireEvent.pointerDown(corner, { button: 0, screenX: 1000, screenY: 500, pointerId: 1 });
+    fireEvent.pointerUp(corner, { screenX: 900, screenY: 400, pointerId: 1 });
+    // The ball is in the bottom-right corner: dragging the top-left corner up and left makes the panel bigger.
+    expect(requests('deskAssistantWindow')).toContainEqual({ op: 'resize', width: 500, height: 580, done: true });
+    fireEvent.doubleClick(corner);
+    expect(requests('deskAssistantWindow')).toContainEqual({ op: 'resize', reset: true });
   });
 
   it('closes the panel from the collapse button in its head', async () => {

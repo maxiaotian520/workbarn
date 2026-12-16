@@ -15,6 +15,11 @@ const SEMANTIC_MIN_SCORE = 0.38;
 export const SEARCH_SYNC_INTERVAL_MS = 30_000;
 type CachedVector = { hash: string; vector: Float32Array; norm: number };
 type SemanticHit = { scope: string; id: string; score: number };
+type Candidate = { scope: string; id: string; hash: string };
+/** Changes whenever a vector or an index-state row is added, replaced or removed, by any process. */
+const CANDIDATES_VERSION_SQL =
+  'SELECT (SELECT max(rowid) FROM memory_vectors) AS v,(SELECT count(*) FROM memory_vectors) AS vc,' +
+  '(SELECT max(rowid) FROM memory_index_state) AS s,(SELECT count(*) FROM memory_index_state) AS sc';
 
 /** Derived, rebuildable indexes. The entries and normalized archives remain authoritative. */
 export class HybridIndex {
@@ -26,14 +31,24 @@ export class HybridIndex {
   private readonly vectors = new Map<string, CachedVector>();
   private vectorRowid = 0;
   private lastSearchSync = 0;
+  /**
+   * The vector candidates of recent scope lists, kept while the vector and index-state tables are unchanged. Reading
+   * the ~50 000 candidate rows again took most of a send's memory time though they rarely change between sends.
+   */
+  private readonly candidates = new Map<string, { version: string; rows: Candidate[] }>();
   constructor(readonly db: DatabaseSync) {
     db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(scope UNINDEXED,id UNINDEXED,tokens);
       CREATE TABLE IF NOT EXISTS memory_index_state(scope TEXT,id TEXT,stamp TEXT,content_hash TEXT,PRIMARY KEY(scope,id));
       CREATE TABLE IF NOT EXISTS memory_vectors(scope TEXT,id TEXT,content_hash TEXT,model TEXT,vector TEXT,PRIMARY KEY(scope,id));
-      CREATE TABLE IF NOT EXISTS memory_queries(scope TEXT,hash TEXT,model TEXT,vector TEXT,at TEXT,PRIMARY KEY(scope,hash));`);
+      CREATE TABLE IF NOT EXISTS memory_queries(scope TEXT,hash TEXT,model TEXT,vector TEXT,at TEXT,PRIMARY KEY(scope,hash));
+      CREATE INDEX IF NOT EXISTS memory_vectors_cover ON memory_vectors(scope,id,model,content_hash);
+      CREATE INDEX IF NOT EXISTS entries_index_stamp ON entries(scope,id,updated_at,revision);
+      CREATE INDEX IF NOT EXISTS memory_index_state_cover ON memory_index_state(scope,id,stamp,content_hash);`);
+    // These indexes keep the send path off the wide rows: a vector row carries ~8 KB of JSON and an entry its whole
+    // payload, so the candidate join and the change scan below read every row (hundreds of MB) without them.
     this.sync(500);
   }
-  upsert(scope: string, entry: ProjectMemoryEntry): void {
+  upsert(scope: string, entry: ProjectMemoryEntry, stamp = entry.updatedAt + ':' + entry.revision): void {
     const source = this.db.prepare('SELECT rowid FROM entries WHERE scope=? AND id=?').get(scope, entry.id);
     if (!source) return;
     this.db.prepare('DELETE FROM memory_fts WHERE rowid=?').run(source.rowid);
@@ -43,16 +58,29 @@ export class HybridIndex {
         .run(source.rowid, scope, entry.id, searchTerms(entry.title + '\n' + entry.text).join(' '));
     this.db
       .prepare('INSERT OR REPLACE INTO memory_index_state VALUES(?,?,?,?)')
-      .run(scope, entry.id, entry.updatedAt + ':' + entry.revision, contentHash(entry));
+      .run(scope, entry.id, stamp, contentHash(entry));
     if (entry.deleted) this.db.prepare('DELETE FROM memory_vectors WHERE scope=? AND id=?').run(scope, entry.id);
   }
   sync(limit = 200): number {
-    const rows = this.db
-      .prepare(`SELECT e.scope,e.payload FROM entries e LEFT JOIN memory_index_state i ON e.scope=i.scope AND e.id=i.id
-      WHERE i.id IS NULL OR i.stamp != e.updated_at || ':' || e.revision LIMIT ?`)
+    // Only the small stamp index is scanned; payloads are read for the changed rows alone.
+    const changed = this.db
+      .prepare(`SELECT e.rowid AS r FROM entries e LEFT JOIN memory_index_state i INDEXED BY memory_index_state_cover
+      ON e.scope=i.scope AND e.id=i.id WHERE i.id IS NULL OR i.stamp != e.updated_at || ':' || e.revision LIMIT ?`)
       .all(limit);
-    for (const row of rows) this.upsert(String(row.scope), JSON.parse(String(row.payload)) as ProjectMemoryEntry);
-    return rows.length;
+    const read = this.db.prepare('SELECT scope,payload,updated_at,revision,deleted FROM entries WHERE rowid=?');
+    for (const { r } of changed) {
+      const row = read.get(Number(r));
+      if (!row) continue;
+      const entry = JSON.parse(String(row.payload)) as ProjectMemoryEntry;
+      // The row's own columns are the truth for the stamp and the deletion: a row whose payload lags behind them
+      // (an older soft delete) was otherwise re-indexed on every pass, a write every few seconds.
+      this.upsert(
+        String(row.scope),
+        { ...entry, deleted: Number(row.deleted) !== 0 },
+        String(row.updated_at) + ':' + String(row.revision)
+      );
+    }
+    return changed.length;
   }
   cacheQuery(scope: string, query: string, vector: number[]): void {
     this.validate(vector);
@@ -138,17 +166,11 @@ export class HybridIndex {
     for (const value of query) sum += value * value;
     if (!Number.isFinite(sum) || sum <= 0) return [];
     const queryNorm = Math.sqrt(sum);
-    const marks = scopes.map(() => '?').join(',');
     const hits: SemanticHit[] = [];
     // Entries are not joined here: their large payload makes every row slow to reach. Deleted entries lose their
     // vector on write; `live` re-checks deleted/status for the best hits only.
-    for (const row of this.db
-      .prepare(`SELECT v.scope,v.id,v.content_hash FROM memory_vectors v JOIN memory_index_state i ON v.scope=i.scope AND v.id=i.id
-      WHERE v.scope IN (${marks}) AND v.model=? AND v.content_hash=i.content_hash`)
-      .all(...scopes, EMBEDDING_MODEL)) {
-      const scope = String(row.scope),
-        id = String(row.id);
-      const cached = this.vectorFor(scope, id, String(row.content_hash));
+    for (const { scope, id, hash: content } of this.candidateRows(scopes)) {
+      const cached = this.vectorFor(scope, id, content);
       if (!cached) continue;
       let dot = 0;
       for (let index = 0; index < 384; index++) dot += query[index] * cached.vector[index];
@@ -157,6 +179,22 @@ export class HybridIndex {
     }
     hits.sort((a, b) => b.score - a.score);
     return this.live(hits, limit, includeHistorical);
+  }
+  /** Current vectors of `scopes` (vector hash equals the entry's indexed hash), from the cache while unchanged. */
+  private candidateRows(scopes: string[]): Candidate[] {
+    const version = JSON.stringify(this.db.prepare(CANDIDATES_VERSION_SQL).get() ?? {});
+    const key = scopes.join('\u0000');
+    const cached = this.candidates.get(key);
+    if (cached?.version === version) return cached.rows;
+    const rows = this.db
+      .prepare(`SELECT v.scope,v.id,v.content_hash FROM memory_vectors v INDEXED BY memory_vectors_cover JOIN memory_index_state i INDEXED BY memory_index_state_cover
+      ON v.scope=i.scope AND v.id=i.id WHERE v.scope IN (${scopes.map(() => '?').join(',')}) AND v.model=? AND v.content_hash=i.content_hash`)
+      .all(...scopes, EMBEDDING_MODEL)
+      .map((row) => ({ scope: String(row.scope), id: String(row.id), hash: String(row.content_hash) }));
+    this.candidates.delete(key);
+    this.candidates.set(key, { version, rows });
+    if (this.candidates.size > 8) this.candidates.delete(this.candidates.keys().next().value as string);
+    return rows;
   }
   /**
    * The first `limit` hits (in order) whose entry still exists, is not deleted and, unless `includeHistorical`, is
@@ -183,14 +221,9 @@ export class HybridIndex {
     if (!scopes.length) return 0;
     this.syncForSearch();
     this.refreshVectors();
-    const marks = scopes.map(() => '?').join(',');
-    const rows = this.db
-      .prepare(`SELECT v.scope,v.id,v.content_hash FROM memory_vectors v JOIN memory_index_state i ON v.scope=i.scope AND v.id=i.id
-      WHERE v.scope IN (${marks}) AND v.model=? AND v.content_hash=i.content_hash`)
-      .all(...scopes, EMBEDDING_MODEL);
+    const rows = this.candidateRows(scopes);
     for (let start = 0; start < rows.length; start += batch) {
-      for (const row of rows.slice(start, start + batch))
-        this.vectorFor(String(row.scope), String(row.id), String(row.content_hash));
+      for (const row of rows.slice(start, start + batch)) this.vectorFor(row.scope, row.id, row.hash);
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
     return this.vectors.size;
@@ -208,8 +241,8 @@ export class HybridIndex {
   }
   pending(scope: string, limit = 32): ProjectMemoryEntry[] {
     return this.db
-      .prepare(`SELECT e.payload FROM entries e JOIN memory_index_state i ON e.scope=i.scope AND e.id=i.id
-      LEFT JOIN memory_vectors v ON e.scope=v.scope AND e.id=v.id
+      .prepare(`SELECT e.payload FROM entries e JOIN memory_index_state i INDEXED BY memory_index_state_cover ON e.scope=i.scope AND e.id=i.id
+      LEFT JOIN memory_vectors v INDEXED BY memory_vectors_cover ON e.scope=v.scope AND e.id=v.id
       WHERE e.scope=? AND e.deleted=0 AND (v.id IS NULL OR v.content_hash!=i.content_hash OR v.model!=?)
       ORDER BY e.pinned DESC,e.updated_at DESC LIMIT ?`)
       .all(scope, EMBEDDING_MODEL, limit)

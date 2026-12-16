@@ -1,0 +1,34 @@
+{
+  "trayStart": "화면에 대해 AI에게 묻기",
+  "conversationTitle": "화면 질문: {{question}}",
+  "select": {
+    "toolbar": "선택 도구",
+    "rect": "사각형 (R)",
+    "freehand": "자유형 (F)",
+    "cancel": "취소 (Esc)",
+    "rectHint": "드래그해 영역 선택 · Tab으로 전환 · 오른쪽 클릭 또는 Esc로 돌아가기",
+    "freehandHint": "누른 채로 영역을 둘러 그리고, 놓으면 자동으로 닫힘 · Tab으로 전환",
+    "placeholder": "이 영역에 대해 무엇을 물어볼까요?",
+    "send": "보내기",
+    "agentTooltip": "답변할 에이전트",
+    "dialog": "선택한 영역에 대해 질문",
+    "submitFailed": "보내지 못했습니다: {{reason}}"
+  },
+  "answer": {
+    "looking": "이미지를 보는 중…",
+    "noAnswer": "아직 답변이 없습니다. Workbarn에서 확인하세요",
+    "permission": "확인이 필요합니다. 여기를 눌러 Workbarn에서 여세요",
+    "copy": "답변 복사",
+    "copied": "복사됨",
+    "open": "Workbarn에서 열기",
+    "closeHint": "클릭하면 닫힘",
+    "failed": "질문하지 못했습니다: {{reason}}",
+    "noAgents": "사용할 수 있는 에이전트가 없습니다. 먼저 Workbarn에서 설정하세요."
+  },
+  "settings": {
+    "enable": "화면에 대해 AI에게 묻기: Alt 키만 잠시 누르면 화면을 캡처해 질문",
+    "enableDescription": "Alt 길게 누르기 → 사각형 또는 자유형 영역 선택 → 질문 → 답변이 옆에 떠 있고, 클릭하면 사라짐",
+    "hold": "누르는 시간",
+    "seconds": "{{count}}초"
+  }
+}

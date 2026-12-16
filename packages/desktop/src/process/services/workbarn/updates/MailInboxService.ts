@@ -15,6 +15,16 @@ import type {
 import { imageDataUri, inlineTeamsImages, parseTeamsChats, teamsAccountId, teamsTranscript } from './chats/teamsChats';
 import { isWhatsAppConnection, parseWhatsAppChats, whatsappTranscript } from './chats/whatsappChats';
 import { teamsChatFacts, whatsappChatFacts, type ChatFact } from './inbox/chatFacts';
+import {
+  hasOwnOutlookAuth,
+  isEmail,
+  loginCommand,
+  loginFailure,
+  MAIL_ACCOUNT_KINDS,
+  normalizeEmail,
+  type MailAccountKind,
+  type NewConnection,
+} from './inbox/mailAccounts';
 import { connectStdio, createMcpPool } from './inbox/mcpPool';
 
 /** How often the inboxes are checked while Workbarn runs; overlapping checks share one run (see `check`). */
@@ -64,6 +74,8 @@ type Deps = {
   notify: (count: number, first: InboxMessage) => void;
   /** Runs a connector's own sign-in (Gmail opens Google in the browser); resolves when it has saved the sign-in. */
   login?: (connection: MailConnection) => Promise<void>;
+  /** Adds and changes mailbox connections in Workbarn's backend (the Messages page's Accounts dialog). */
+  admin?: ConnectionAdmin;
   now: () => Date;
   /** Delay before the single retry of a transient inbox listing failure. */
   wait?: (milliseconds: number) => Promise<void>;
@@ -78,6 +90,20 @@ type Deps = {
    * them shows them at once.
    */
   prefetch?: boolean;
+};
+
+/** What adding a mailbox or moving an Outlook sign-in into its own folder needs from Workbarn's backend. */
+export type ConnectionAdmin = {
+  /** The connection for a new mailbox (see `buildMailConnection`), next to the connections that exist. */
+  build: (kind: MailAccountKind, email: string, existing: MailConnection[]) => NewConnection;
+  /** Saves a new connection and returns it as the backend lists it. */
+  create: (item: NewConnection) => Promise<MailConnection>;
+  /** Removes a connection (a new mailbox whose first sign-in failed) and the sign-in files made for it. */
+  remove: (connection: MailConnection) => Promise<void>;
+  /** Replaces a connection's environment and returns the updated connection. */
+  setEnv: (connection: MailConnection, env: Record<string, string>) => Promise<MailConnection>;
+  /** Environment that gives an Outlook mailbox its own sign-in folder. */
+  outlookEnv: (email: string) => Record<string, string>;
 };
 
 /** Whether the mailbox owner answered a mail: yes, not yet, or the mail itself is gone. */
@@ -710,15 +736,44 @@ export class MailInboxService {
   }
 
   /**
-   * Signs a Gmail mailbox in again (its sign-in expired or was revoked) or links WhatsApp (QR code in the browser),
-   * then checks the mailboxes.
+   * Signs a mailbox in again (its sign-in expired or was revoked): Gmail and Outlook open their sign-in page in the
+   * browser, WhatsApp shows its QR code; a Teams account signs in with its Outlook connection. An Outlook mailbox that
+   * still shares the old common sign-in cache is first given its own folder, so this sign-in cannot log another
+   * mailbox out. Then checks the mailboxes.
    */
   async reconnect(accountId: string): Promise<InboxState> {
     const box = findMailboxes(await this.deps.connections()).find((item) => item.id === accountId);
-    if (!box || (box.provider !== 'gmail' && box.provider !== 'whatsapp'))
-      throw new Error('Only Gmail or WhatsApp can be signed in again here.');
+    if (!box) throw new Error('This account is no longer connected.');
     if (!this.deps.login) throw new Error('Signing in is not available.');
-    await this.deps.login(box.connection);
+    let connection = box.connection;
+    const admin = this.deps.admin;
+    if (admin && (box.provider === 'outlook' || box.provider === 'teams') && !hasOwnOutlookAuth(connection))
+      connection = await admin.setEnv(connection, { ...connection.env, ...admin.outlookEnv(box.email) });
+    await this.deps.login(connection);
+    return this.check();
+  }
+
+  /**
+   * Adds a mailbox the user typed in: creates its connection, opens its sign-in page and checks the mailboxes. A
+   * sign-in that does not finish removes the connection again, so a failed try leaves nothing behind.
+   */
+  async addAccount(kind: MailAccountKind, rawEmail: string): Promise<InboxState> {
+    const admin = this.deps.admin;
+    if (!admin || !this.deps.login) throw new Error('Adding accounts is not available.');
+    if (!MAIL_ACCOUNT_KINDS.includes(kind)) throw new Error('Unknown account type.');
+    const email = normalizeEmail(rawEmail);
+    if (!isEmail(email)) throw new Error(`"${rawEmail.trim()}" is not an email address.`);
+    const connections = await this.deps.connections();
+    const provider: InboxProvider = kind === 'gmail' ? 'gmail' : 'outlook';
+    if (findMailboxes(connections).some((box) => box.provider === provider && normalizeEmail(box.email) === email))
+      throw new Error(`${email} is already added.`);
+    const created = await admin.create(admin.build(kind, email, connections));
+    try {
+      await this.deps.login(created);
+    } catch (error) {
+      await admin.remove(created).catch((): undefined => undefined);
+      throw error;
+    }
     return this.check();
   }
 
@@ -1322,7 +1377,11 @@ const INBOX_POOL = createMcpPool({
   callTimeoutMs: CALL_TIMEOUT_MS,
 });
 
-/** Starts a connector's sign-in (`--login`) and waits up to 11 minutes for it to finish. */
+/**
+ * Starts a connector's sign-in (`--login`; Microsoft with `--auth-browser`) and waits up to 11 minutes for it to
+ * finish. Microsoft's connector exits normally also when the sign-in did not work and prints the result as JSON, which
+ * is checked here.
+ */
 export async function connectionLogin(connection: MailConnection): Promise<void> {
   const { spawn } = await import('node:child_process');
   const env: Record<string, string> = {};
@@ -1331,13 +1390,18 @@ export async function connectionLogin(connection: MailConnection): Promise<void>
   Object.assign(env, connection.env);
   // A running connection still holds the old sign-in.
   await INBOX_POOL.drop(connection);
+  const { command, args } = loginCommand(connection);
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(connection.command, [...connection.args, '--login'], { env, windowsHide: true });
+    const child = spawn(command, args, { env, windowsHide: true });
     let output = '';
+    let result = '';
     const keep = (chunk: Buffer): void => {
       output = (output + chunk.toString()).slice(-1000);
     };
-    child.stdout.on('data', keep);
+    child.stdout.on('data', (chunk: Buffer) => {
+      result = (result + chunk.toString()).slice(-4000);
+      keep(chunk);
+    });
     child.stderr.on('data', keep);
     const timer = setTimeout(() => {
       child.kill();
@@ -1349,7 +1413,9 @@ export async function connectionLogin(connection: MailConnection): Promise<void>
     });
     child.on('close', (code) => {
       clearTimeout(timer);
-      if (code === 0) resolve();
+      const failure = code === 0 ? loginFailure(result) : null;
+      if (code === 0 && !failure) resolve();
+      else if (failure) reject(new Error(failure));
       else
         reject(
           new Error(

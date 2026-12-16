@@ -20,6 +20,19 @@ $bundle=Join-Path $platformRoot 'resources\bundled-workbarncore\win32-x64'
 # First build on this computer: fetch the bundled Node.js and prepare the worker runtime.
 if(-not(Test-Path -LiteralPath (Join-Path $bundle 'managed-resources\manifest.json')) -or -not(Test-Path -LiteralPath (Join-Path $platformRoot 'runtime\node.exe'))){& (Join-Path $PSScriptRoot 'Setup-Runtime.ps1')}
 Set-Location -LiteralPath $SourceRoot
+# What this build is made of: the uncommitted files as they are now, with their content hash. Publishing the release
+# later commits only files that still have this content; edits made after this point (another conversation's work in
+# progress) are left for their own build.
+$snapshotDir=Join-Path $platformRoot ('.updates\reports\'+(Split-Path -Leaf $ReleaseRoot))
+[IO.Directory]::CreateDirectory($snapshotDir)|Out-Null
+$snapshot=[ordered]@{head=(git -C $SourceRoot rev-parse HEAD);takenAt=(Get-Date).ToUniversalTime().ToString('o');files=[ordered]@{}}
+foreach($entry in ((git -C $SourceRoot status --porcelain=v1 -z -uall --no-renames) -split "`0")){
+  if($entry.Length -lt 4){continue}
+  $file=$entry.Substring(3)
+  $full=Join-Path $SourceRoot $file
+  $snapshot.files[$file]=if(Test-Path -LiteralPath $full -PathType Leaf){(git -C $SourceRoot hash-object -- $file)}else{'deleted'}
+}
+[IO.File]::WriteAllText((Join-Path $snapshotDir 'source-snapshot.json'),($snapshot|ConvertTo-Json -Depth 4),[Text.UTF8Encoding]::new($false))
 if(-not (Test-Path -LiteralPath (Join-Path $SourceRoot 'node_modules'))){bun install --frozen-lockfile;Confirm-Step 'Dependencies'}
 bun run i18n:types;Confirm-Step 'Translation types'
 node scripts/check-i18n.js;Confirm-Step 'Translations'
@@ -47,6 +60,10 @@ node (Join-Path $platformRoot 'packages\desktop\scripts\Build-Desktop.cjs') $Rel
 $releaseWorkers=Join-Path $ReleaseRoot 'resources\workbarn'
 [IO.Directory]::CreateDirectory($releaseWorkers)|Out-Null
 bun x esbuild packages/desktop/src/process/services/workbarn/memory/worker.ts --bundle --platform=node --format=cjs --target=node24 --external:better-sqlite3 ('--outfile='+(Join-Path $releaseWorkers 'knowledge-worker.cjs')) --tsconfig=tsconfig.json --log-level=warning;Confirm-Step 'Release memory worker'
+# Screen ask: the Alt key watcher (one Rust file, no crates); the main process starts it from resources\workbarn.
+$altHold=Join-Path $releaseWorkers 'screen-ask-alt-hold.exe'
+rustc --edition=2024 -C opt-level=2 (Join-Path $SourceRoot 'packages\desktop\native\screen-ask\alt-hold.rs') -o $altHold;Confirm-Step 'Screen ask Alt key watcher'
+Remove-Item -LiteralPath ([IO.Path]::ChangeExtension($altHold,'.pdb')) -Force -ErrorAction SilentlyContinue
 if($SourceRoot -eq $platformRoot){
   bun x esbuild packages/desktop/src/process/services/workbarn/updates/updateWorker.ts --bundle --platform=node --format=cjs --external:better-sqlite3 --outfile=runtime/update-worker.cjs --tsconfig=tsconfig.json
   Confirm-Step 'Weekly worker'

@@ -31,10 +31,12 @@ import {
 } from './deskState';
 import {
   closeConversationWindow,
+  conversationWindow,
   conversationWindowReady,
   dismissConversation,
   followDeskPanel,
   isConversationWindowSender,
+  onConversationBlur,
   openConversationId,
   prewarmConversationWindow,
   showConversation,
@@ -43,6 +45,7 @@ import {
   collapseDeskWindow,
   createDeskWindow,
   DESK_COLLAPSED_EVENT,
+  deskFocusLeft,
   deskPanel,
   deskWindow,
   destroyDeskWindow,
@@ -51,7 +54,9 @@ import {
   isDeskWindowSender,
   onDeskPanelChange,
   refitDeskWindow,
+  resizeDeskPanel,
   sendToDeskWindow,
+  setDeskCompanion,
   showDeskWindow,
   startDeskDrag,
 } from './deskWindow';
@@ -476,7 +481,20 @@ function windowRequest(payload: Record<string, unknown>, sender: WebContents): u
       return null;
     case 'expand':
       // `height`: how tall the panel's content would like it (the window keeps it within its limits).
-      return { anchor: expandDeskWindow(typeof payload.height === 'number' ? payload.height : undefined) };
+      // `focus`: opened by a click, the panel takes the keyboard (and closes when it goes elsewhere).
+      return {
+        anchor: expandDeskWindow(
+          typeof payload.height === 'number' ? payload.height : undefined,
+          payload.focus === true
+        ),
+      };
+    case 'resize':
+      // The user drags the panel's edge or corner (`done` at the end of the drag); `reset` goes back to normal.
+      resizeDeskPanel(
+        payload.reset === true ? null : { width: Number(payload.width), height: Number(payload.height) },
+        payload.done === true || payload.reset === true
+      );
+      return null;
     case 'collapse':
       collapseDeskWindow();
       return null;
@@ -528,16 +546,21 @@ function stopTimers(): void {
   fallbackTimer = null;
 }
 
-function show(position?: { x: number; y: number }): void {
+function show(position?: { x: number; y: number }, panelSize?: { width: number; height: number }): void {
   if (deskWindow() || !mainWindow || mainWindow.isDestroyed()) return;
   lastPushed = '';
   const window = createDeskWindow({
     // The same interface entry as the main window.
     entry: interfaceEntry(),
     position,
+    panelSize,
     onMoved: (place) =>
       void ProcessConfig.set('deskAssistant.position', place).catch((error: unknown) =>
         console.warn('[DeskAssistant] Failed to remember the position:', error)
+      ),
+    onPanelResized: (size) =>
+      void ProcessConfig.set('deskAssistant.panelSize', size ?? undefined).catch((error: unknown) =>
+        console.warn('[DeskAssistant] Failed to remember the panel size:', error)
       ),
   });
   window.once('closed', () => {
@@ -564,7 +587,7 @@ export async function setDeskAssistantEnabled(enabled: boolean): Promise<void> {
     return;
   }
   started = true;
-  show(await ProcessConfig.get('deskAssistant.position'));
+  show(await ProcessConfig.get('deskAssistant.position'), await ProcessConfig.get('deskAssistant.panelSize'));
 }
 
 /** Shows the desk assistant at startup when it is switched on. Not in validation runs. */
@@ -572,7 +595,7 @@ export async function startDeskAssistant(): Promise<void> {
   if (process.env.WORKBARN_E2E_TEST === '1') return;
   started = true;
   if (!(await getDeskAssistantEnabled())) return;
-  show(await ProcessConfig.get('deskAssistant.position'));
+  show(await ProcessConfig.get('deskAssistant.position'), await ProcessConfig.get('deskAssistant.panelSize'));
 }
 
 /** Closes the desk assistant when Workbarn quits. */
@@ -641,6 +664,9 @@ export function initDeskAssistant(dependencies: DeskAssistantDeps): void {
   // The window is not one of the bridge's windows (it would get every chat stream): the theme is passed on by hand.
   onThemeChanged((theme) => sendToDeskWindow(THEME_EVENT, theme));
   // The conversation window stands beside the panel: it moves with it, hides with it and comes back with it.
+  // A click outside the panel and the conversation beside it closes the panel, like a menu.
+  setDeskCompanion(conversationWindow);
+  onConversationBlur(deskFocusLeft);
   onDeskPanelChange((panel) => {
     followDeskPanel(panel);
     // A click on a row should show its conversation at once: the window is made ready while the panel is open.

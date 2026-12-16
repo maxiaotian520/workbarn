@@ -114,6 +114,7 @@
     "markRead": "Mark as read"
   },
   "collapse": "Collapse",
+  "resize": "Drag to resize the panel; double-click for the default size",
   "groups": {
     "waiting": "Waiting for you",
     "done": "Just finished",

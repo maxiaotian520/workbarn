@@ -1,6 +1,19 @@
 import { LocalFileLinkModeContext } from '@/renderer/components/Markdown/LocalFileLink';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Dropdown, Empty, Menu, Message, Radio, Spin, Tag } from '@arco-design/web-react';
+import {
+  Alert,
+  Button,
+  Dropdown,
+  Empty,
+  Input,
+  Menu,
+  Message,
+  Modal,
+  Radio,
+  Select,
+  Spin,
+  Tag,
+} from '@arco-design/web-react';
 import {
   Copy,
   Delete,
@@ -12,6 +25,7 @@ import {
   Mail,
   MailOpen,
   MessageOne,
+  People,
   Peoples,
   Refresh,
   ShoppingBag,
@@ -24,6 +38,7 @@ import { useSWRConfig } from 'swr';
 import { shell } from '@/common/adapter/ipcBridge';
 import type {
   InboxAccount,
+  InboxAccountKind,
   InboxAction,
   InboxCategory,
   InboxMessage,
@@ -231,6 +246,147 @@ function MessageCard({
   );
 }
 
+const ACCOUNT_KINDS: InboxAccountKind[] = ['outlook-work', 'outlook-personal', 'gmail'];
+const KIND_LABEL: Record<InboxAccountKind, string> = {
+  'outlook-work': 'update.inbox.kindOutlookWork',
+  'outlook-personal': 'update.inbox.kindOutlookPersonal',
+  gmail: 'update.inbox.kindGmail',
+};
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * The Accounts dialog: every mailbox and chat account with its state and a sign-in button, and a form to add an
+ * Outlook or Gmail mailbox by hand (its sign-in page opens in the browser).
+ */
+function AccountsDialog({
+  visible,
+  accounts,
+  signingIn,
+  onClose,
+  onSignIn,
+  onAdd,
+}: {
+  visible: boolean;
+  accounts: InboxAccount[];
+  signingIn: string | null;
+  onClose: () => void;
+  onSignIn: (account: InboxAccount) => void;
+  onAdd: (kind: InboxAccountKind, email: string) => Promise<boolean>;
+}): React.ReactElement {
+  const { t } = useTranslation();
+  const [kind, setKind] = useState<InboxAccountKind>('outlook-work');
+  const [email, setEmail] = useState('');
+  const [adding, setAdding] = useState(false);
+  const valid = EMAIL.test(email.trim());
+  const outlookOf = (account: InboxAccount): InboxAccount | undefined =>
+    accounts.find((item) => item.provider === 'outlook' && item.email === account.email);
+  const submit = async (): Promise<void> => {
+    if (!valid) return;
+    setAdding(true);
+    try {
+      if (await onAdd(kind, email.trim())) setEmail('');
+    } finally {
+      setAdding(false);
+    }
+  };
+  return (
+    <Modal
+      visible={visible}
+      title={t('update.inbox.accountsTitle')}
+      onCancel={onClose}
+      footer={null}
+      style={{ width: 640 }}
+      data-testid='inbox-accounts-dialog'
+    >
+      <div className='text-13px text-t-secondary mb-12px'>{t('update.inbox.accountsHint')}</div>
+      <div className='flex flex-col gap-8px' data-testid='inbox-accounts-list'>
+        {accounts.map((account) => {
+          const sharesOutlook = account.provider === 'teams' && outlookOf(account);
+          return (
+            <div
+              key={account.id}
+              className='flex items-center gap-10px px-12px py-8px rd-8px bg-fill-2'
+              data-testid={'inbox-account-' + account.id}
+            >
+              <ProviderMark provider={account.provider} />
+              <div className='flex-1 min-w-0'>
+                <div className='text-14px'>
+                  {PROVIDER_LABEL[account.provider]} <span className='text-t-secondary'>{account.email}</span>
+                </div>
+                <div
+                  className={classNames('text-12px truncate', account.error ? 'text-danger' : 'text-t-secondary')}
+                  title={account.error ?? undefined}
+                >
+                  {account.error
+                    ? t('update.inbox.accountBroken', { reason: account.error })
+                    : sharesOutlook
+                      ? t('update.inbox.accountTeamsShared', { email: account.email })
+                      : t('update.inbox.accountOk')}
+                </div>
+              </div>
+              {!sharesOutlook && (
+                <Button
+                  size='small'
+                  type={account.error ? 'primary' : 'secondary'}
+                  loading={signingIn === account.id}
+                  disabled={signingIn !== null && signingIn !== account.id}
+                  onClick={() => onSignIn(account)}
+                  data-testid={'inbox-account-sign-in-' + account.id}
+                >
+                  {t(account.provider === 'whatsapp' ? 'update.inbox.signInWhatsApp' : 'update.inbox.signInAgain')}
+                </Button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className='mt-20px mb-8px text-14px font-500'>{t('update.inbox.addAccount')}</div>
+      <div className='flex items-center gap-8px'>
+        <Select
+          value={kind}
+          onChange={(value: InboxAccountKind) => setKind(value)}
+          style={{ width: 230 }}
+          data-testid='inbox-add-kind'
+        >
+          {ACCOUNT_KINDS.map((item) => (
+            <Select.Option key={item} value={item}>
+              {t(KIND_LABEL[item])}
+            </Select.Option>
+          ))}
+        </Select>
+        <Input
+          className='flex-1'
+          value={email}
+          onChange={setEmail}
+          onPressEnter={() => void submit()}
+          placeholder={t('update.inbox.addEmailPlaceholder')}
+          data-testid='inbox-add-email'
+        />
+        <Button
+          type='primary'
+          loading={adding}
+          disabled={!valid || (signingIn !== null && !adding)}
+          onClick={() => void submit()}
+          data-testid='inbox-add-submit'
+        >
+          {t('update.inbox.addSubmit')}
+        </Button>
+      </div>
+      <div className='text-12px text-t-secondary mt-8px'>
+        {t(kind === 'gmail' ? 'update.inbox.addGmailNote' : 'update.inbox.addOutlookNote')}
+      </div>
+    </Modal>
+  );
+}
+
+/** What the user is told while a sign-in page is open in the browser. */
+const signInHintKey = (provider: InboxProvider): string =>
+  provider === 'whatsapp'
+    ? 'update.inbox.signInQr'
+    : provider === 'gmail'
+      ? 'update.inbox.signInGoogleAs'
+      : 'update.inbox.signInMicrosoft';
+
 /** Messages: the newest inbox mail of Workbarn's Gmail and Outlook connections; open one to read and reply. */
 export default function InboxPage(): React.ReactElement {
   const { t } = useTranslation();
@@ -309,14 +465,15 @@ export default function InboxPage(): React.ReactElement {
   );
 
   const [signingIn, setSigningIn] = useState<string | null>(null);
+  const [accountsOpen, setAccountsOpen] = useState(false);
   /**
-   * Opens Google sign-in for a Gmail mailbox whose sign-in expired, or WhatsApp's QR code for linking, and reads it
-   * again once signed in.
+   * Opens the sign-in page of a mailbox whose sign-in expired (Google or Microsoft in the browser), or WhatsApp's QR
+   * code for linking, and reads it again once signed in.
    */
   const signIn = async (account: InboxAccount): Promise<void> => {
     setSigningIn(account.id);
     const hint = Message.loading({
-      content: t(account.provider === 'whatsapp' ? 'update.inbox.signInQr' : 'update.inbox.signInBrowser'),
+      content: t(signInHintKey(account.provider), { email: account.email }),
       duration: 0,
     });
     try {
@@ -324,6 +481,26 @@ export default function InboxPage(): React.ReactElement {
       Message.success(t('update.inbox.signedIn', { email: account.email }));
     } catch (error) {
       Message.error(t('update.inbox.actionFailed', { reason: error instanceof Error ? error.message : String(error) }));
+    } finally {
+      hint();
+      setSigningIn(null);
+    }
+  };
+
+  /** Adds a mailbox the user typed in and opens its sign-in page; true when it is connected. */
+  const addAccount = async (kind: InboxAccountKind, email: string): Promise<boolean> => {
+    setSigningIn('new');
+    const hint = Message.loading({
+      content: t(kind === 'gmail' ? 'update.inbox.signInGoogleAs' : 'update.inbox.signInMicrosoft', { email }),
+      duration: 0,
+    });
+    try {
+      apply((await window.workbarnAPI.request('inboxAddAccount', { kind, email })) as InboxState);
+      Message.success(t('update.inbox.added', { email }));
+      return true;
+    } catch (error) {
+      Message.error(t('update.inbox.actionFailed', { reason: error instanceof Error ? error.message : String(error) }));
+      return false;
     } finally {
       hint();
       setSigningIn(null);
@@ -475,6 +652,14 @@ export default function InboxPage(): React.ReactElement {
             actions={
               <div className='flex items-center gap-16px'>
                 <Button
+                  icon={<People />}
+                  status={failing.length > 0 ? 'warning' : 'default'}
+                  onClick={() => setAccountsOpen(true)}
+                  data-testid='inbox-accounts'
+                >
+                  {t('update.inbox.accounts')}
+                </Button>
+                <Button
                   icon={<Browser />}
                   type={browserOpen ? 'primary' : 'secondary'}
                   onClick={() => setBrowserOpen((value) => !value)}
@@ -494,6 +679,14 @@ export default function InboxPage(): React.ReactElement {
             }
           />
         </div>
+        <AccountsDialog
+          visible={accountsOpen}
+          accounts={accounts}
+          signingIn={signingIn}
+          onClose={() => setAccountsOpen(false)}
+          onSignIn={(account) => void signIn(account)}
+          onAdd={addAccount}
+        />
         <div className={classNames(styles.body, styles.bodyRow)}>
           <div className={styles.bodyMain}>
             {reading ? (
@@ -611,8 +804,7 @@ export default function InboxPage(): React.ReactElement {
                                     : t('update.inbox.accountFailed', { email: account.email, reason: account.error })
                                 }
                                 action={
-                                  !isInboxServiceUnavailable(account.error) &&
-                                  (account.provider === 'gmail' || account.provider === 'whatsapp') ? (
+                                  !isInboxServiceUnavailable(account.error) ? (
                                     <Button
                                       size='mini'
                                       type='primary'

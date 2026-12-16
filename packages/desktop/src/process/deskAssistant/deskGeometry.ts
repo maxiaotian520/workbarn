@@ -19,6 +19,9 @@ export const BALL_SIZE = 64;
 export const PANEL_SIZE: Size = { width: 400, height: 480 };
 /** How tall the panel may get when its content needs more room. */
 export const PANEL_MAX_HEIGHT = 600;
+/** The smallest and largest panel the user can drag it to (its edges and corner can be dragged). */
+export const PANEL_MIN_SIZE: Size = { width: 320, height: 300 };
+export const PANEL_LIMIT_SIZE: Size = { width: 1400, height: 1400 };
 /** Space between the ball and its panel. */
 export const PANEL_GAP = 8;
 /** Transparent room the window keeps around the panel, for the panel's shadow. */
@@ -37,17 +40,30 @@ export function panelHeightFor(wanted?: number): number {
   return Number.isFinite(height) ? clamp(Math.round(height), PANEL_SIZE.height, PANEL_MAX_HEIGHT) : PANEL_SIZE.height;
 }
 
+/** A panel size the user dragged to, kept within the limits; null when it is not a usable size. */
+export function clampPanelSize(size: unknown): Size | null {
+  if (!size || typeof size !== 'object') return null;
+  const { width, height } = size as Partial<Size>;
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return null;
+  return {
+    width: clamp(Math.round(Number(width)), PANEL_MIN_SIZE.width, PANEL_LIMIT_SIZE.width),
+    height: clamp(Math.round(Number(height)), PANEL_MIN_SIZE.height, PANEL_LIMIT_SIZE.height),
+  };
+}
+
 /**
  * Window sizes for a zoom factor: the interface keeps its size in interface pixels whatever the zoom.
- * `panelHeight` (interface pixels) is what the panel's content asks for; see `panelHeightFor`.
+ * `panelHeight` (interface pixels) is what the panel's content asks for; see `panelHeightFor`. `chosen` is the size
+ * the user dragged the panel to: it wins over both.
  */
-export function deskSizes(zoom: number, panelHeight?: number): DeskSizes {
+export function deskSizes(zoom: number, panelHeight?: number, chosen?: Size | null): DeskSizes {
   const factor = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const size = clampPanelSize(chosen) ?? { width: PANEL_SIZE.width, height: panelHeightFor(panelHeight) };
   return {
     ball: Math.round(BALL_SIZE * factor),
     panel: {
-      width: Math.round(PANEL_SIZE.width * factor),
-      height: Math.round(panelHeightFor(panelHeight) * factor),
+      width: Math.round(size.width * factor),
+      height: Math.round(size.height * factor),
     },
     gap: Math.round(PANEL_GAP * factor),
     margin: Math.round(SHADOW_MARGIN * factor),

@@ -1,0 +1,34 @@
+{
+  "trayStart": "Preguntar a la IA sobre la pantalla",
+  "conversationTitle": "Pregunta sobre la pantalla: {{question}}",
+  "select": {
+    "toolbar": "Herramientas de selección",
+    "rect": "Rectángulo (R)",
+    "freehand": "Libre (F)",
+    "cancel": "Cancelar (Esc)",
+    "rectHint": "Arrastra para marcar un área · Tab cambia el modo · Clic derecho o Esc para volver",
+    "freehandHint": "Mantén pulsado y rodea un área; suelta para cerrar el trazo · Tab cambia el modo",
+    "placeholder": "¿Qué quieres preguntar sobre esta área?",
+    "send": "Enviar",
+    "agentTooltip": "Agente que responde",
+    "dialog": "Preguntar sobre el área marcada",
+    "submitFailed": "No se pudo enviar: {{reason}}"
+  },
+  "answer": {
+    "looking": "Mirando la imagen…",
+    "noAnswer": "Aún no hay respuesta: consúltala en Workbarn",
+    "permission": "Necesita tu confirmación: haz clic aquí para abrirlo en Workbarn",
+    "copy": "Copiar respuesta",
+    "copied": "Copiado",
+    "open": "Abrir en Workbarn",
+    "closeHint": "Haz clic para cerrar",
+    "failed": "No se pudo preguntar: {{reason}}",
+    "noAgents": "No hay ningún agente disponible. Configura uno en Workbarn primero."
+  },
+  "settings": {
+    "enable": "Preguntar a la IA sobre la pantalla: mantén pulsada solo la tecla Alt un momento para capturar y preguntar",
+    "enableDescription": "Mantén Alt → marca un rectángulo o un área libre → pregunta → la respuesta flota al lado; haz clic para cerrarla",
+    "hold": "Mantener",
+    "seconds": "{{count}} s"
+  }
+}

@@ -19,7 +19,8 @@ body,
 
 /*
  * The desk assistant's windows (pages/deskAssistant) are transparent around what they show: the ball with its panel,
- * and the conversation window. No minimum width and no page background there. `main.tsx` marks the document before
+ * and the conversation window. So are the screen ask windows (pages/screenAsk): the selection overlay and the answer
+ * bubble. No minimum width and no page background there. `main.tsx` marks the document before
  * anything is drawn.
  */
 html[data-window='desk-assistant'],
@@ -27,7 +28,10 @@ html[data-window='desk-assistant'] body,
 html[data-window='desk-assistant'] #root,
 html[data-window='desk-conversation'],
 html[data-window='desk-conversation'] body,
-html[data-window='desk-conversation'] #root {
+html[data-window='desk-conversation'] #root,
+html[data-window='screen-ask'],
+html[data-window='screen-ask'] body,
+html[data-window='screen-ask'] #root {
   min-width: 0;
   /* Also against a theme's own CSS, which is applied with !important and may paint the page. */
   background: transparent !important;

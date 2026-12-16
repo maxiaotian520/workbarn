@@ -114,6 +114,7 @@
     "markRead": "Marcar como leído"
   },
   "collapse": "Contraer",
+  "resize": "Arrastra para cambiar el tamaño; doble clic para el tamaño predeterminado",
   "groups": {
     "waiting": "Te esperan",
     "done": "Recién terminadas",

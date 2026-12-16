@@ -1,0 +1,229 @@
+/*
+ * 截图问 AI: the selection overlay (a frozen screenshot covering one display, dimmed except for the marked part) and
+ * the answer bubble (a translucent card in a transparent window beside the marked spot).
+ *
+ * Colours are theme tokens only, so the light and the dark theme both work.
+ */
+
+/* ----------------------------------------------------------------------------------------------------------------
+ * Selection overlay
+ * ------------------------------------------------------------------------------------------------------------- */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+}
+
+.surface {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+}
+
+.shot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.mask {
+  fill: color-mix(in srgb, var(--color-black) 45%, transparent);
+  fill-rule: evenodd;
+}
+
+.outline {
+  fill: none;
+  stroke: rgb(var(--primary-6));
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.sizeTag {
+  position: absolute;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-black) 70%, transparent);
+  color: var(--color-white);
+  font-size: 11px;
+  line-height: 18px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.toolbar {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  transform: translateX(-50%);
+  cursor: default;
+}
+
+.toolbarButtons {
+  padding: 4px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 8px;
+  background: var(--color-bg-2);
+  box-shadow: var(--workbarn-overlay-shadow);
+}
+
+.hint {
+  padding: 2px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-black) 60%, transparent);
+  color: var(--color-white);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.card {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 360px;
+  padding: 10px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 10px;
+  background: var(--color-bg-2);
+  box-shadow: var(--workbarn-overlay-shadow);
+  cursor: default;
+}
+
+.cardRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ----------------------------------------------------------------------------------------------------------------
+ * Answer bubble
+ * ------------------------------------------------------------------------------------------------------------- */
+
+.bubbleRoot {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+.bubble {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 220px;
+  max-width: 480px;
+  /* Fixed limits (not the window's size): the window itself takes the size the card reports. */
+  max-height: 420px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-border-2) 70%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-bg-2) 82%, transparent);
+  box-shadow: var(--workbarn-overlay-shadow);
+  color: var(--color-text-1);
+  cursor: pointer;
+  backdrop-filter: blur(14px);
+}
+
+.bubbleHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.question {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.answer {
+  min-height: 0;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 20px;
+  overscroll-behavior: contain;
+}
+
+.waiting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-2);
+  font-size: 13px;
+}
+
+.dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.dots span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgb(var(--primary-6));
+  animation: screen-ask-dot 1.2s infinite ease-in-out;
+}
+
+.dots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.dots span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes screen-ask-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dots span {
+    animation: none;
+  }
+}
+
+.notice {
+  color: var(--color-text-2);
+  font-size: 13px;
+}

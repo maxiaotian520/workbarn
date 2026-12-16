@@ -4,7 +4,16 @@ import { app, BrowserWindow, screen } from 'electron';
 import { ADAPTER_BRIDGE_EVENT_KEY } from '@/common/adapter/constant';
 import { markSatelliteWindow } from '@process/services/workbarn/workspace/browser/host/frameWindows';
 import { getZoomFactor } from '@process/utils/zoom';
-import { deskSizes, expandedBounds, resolveBallPosition, type DeskAnchor, type Point, type Rect } from './deskGeometry';
+import {
+  clampPanelSize,
+  deskSizes,
+  expandedBounds,
+  resolveBallPosition,
+  type DeskAnchor,
+  type Point,
+  type Rect,
+  type Size,
+} from './deskGeometry';
 
 /**
  * The desk assistant's window: a small always-on-top ball that grows into a panel. It loads Workbarn's own
@@ -50,6 +59,12 @@ const MK_LBUTTON = 0x0001;
  * then. Keeping it on the ball keeps the window's mouse messages (and the release, and a click) coming to the ball.
  */
 const GRAB_MARGIN = 8;
+/**
+ * The panel lost the keyboard: this long later it is checked where the keyboard went. Another window of the desk
+ * assistant (the conversation beside the panel) keeps it open; anything else (a click on the desktop, another
+ * program, the main window) closes it, like a menu.
+ */
+export const FOCUS_LEFT_MS = 120;
 /** The page says when it has drawn itself; a page that never does is reported. */
 const READY_TIMEOUT_MS = 30_000;
 
@@ -60,6 +75,10 @@ type DeskWindowOptions = {
   position?: Point;
   /** The ball was dropped at a new place (already inside a screen). */
   onMoved: (position: Point) => void;
+  /** The size the user dragged the panel to last time (interface pixels). */
+  panelSize?: Size | null;
+  /** The user finished dragging the panel to a new size (`null`: back to the normal size). */
+  onPanelResized?: (size: Size | null) => void;
 };
 
 let window: BrowserWindow | null = null;
@@ -76,6 +95,12 @@ let drag: {
   restingSince: number;
 } | null = null;
 let moved: (position: Point) => void = () => {};
+/** The panel size the user chose by dragging its edges (interface pixels); null: the normal size. */
+let chosen: Size | null = null;
+let resized: (size: Size | null) => void = () => {};
+/** Other windows that belong to the open panel: focus moving to them does not close it. */
+let companion: () => BrowserWindow | null = () => null;
+let focusTimer: ReturnType<typeof setTimeout> | null = null;
 /** The open panel: the expanded window's bounds and the ball's corner in it. */
 export type DeskPanel = { bounds: Rect; anchor: DeskAnchor };
 let panel: DeskPanel | null = null;
@@ -172,12 +197,12 @@ export function collapseDeskWindow(): void {
  * the panel is open it only changes the panel's height (`panelHeight`, interface pixels: what the content asks
  * for, within the limits of `panelHeightFor`); the ball's corner stays the same.
  */
-export function expandDeskWindow(panelHeight?: number): DeskAnchor {
+export function expandDeskWindow(panelHeight?: number, focus = false): DeskAnchor {
   const target = alive();
   if (!target) throw new Error('The desk assistant is not shown.');
   stopDrag();
   const wasOpen = anchor !== null;
-  const expanded = expandedBounds(ball, workAreaOf(ball), deskSizes(getZoomFactor(), panelHeight));
+  const expanded = expandedBounds(ball, workAreaOf(ball), deskSizes(getZoomFactor(), panelHeight, chosen));
   anchor = expanded.anchor;
   target.setBounds(expanded.bounds);
   setPanel(expanded);
@@ -185,7 +210,45 @@ export function expandDeskWindow(panelHeight?: number): DeskAnchor {
   // The input boxes of the panel need the keyboard.
   target.setFocusable(true);
   target.setSkipTaskbar(true);
+  // Opened by a click: the panel takes the keyboard, so a click anywhere else is noticed and closes it.
+  if (focus) target.focus();
   return expanded.anchor;
+}
+
+/**
+ * The user drags the panel's free edges or corner: the panel gets this size (interface pixels, within the limits),
+ * the ball keeps its corner. `save` at the end of the drag remembers it; `null` goes back to the normal size.
+ */
+export function resizeDeskPanel(size: Size | null, save = false): void {
+  chosen = size ? clampPanelSize(size) : null;
+  if (anchor && alive()) expandDeskWindow();
+  if (save) resized(chosen);
+}
+
+/** The panel size the user chose (interface pixels), or null for the normal size. */
+export const deskPanelSize = (): Size | null => chosen;
+
+/** Windows that belong to the open panel (the conversation beside it): moving the keyboard to them keeps it open. */
+export function setDeskCompanion(find: () => BrowserWindow | null): void {
+  companion = find;
+}
+
+/**
+ * The panel or a window beside it lost the keyboard. A moment later, when the keyboard went to none of the desk
+ * assistant's windows, the panel closes and the page is told.
+ */
+export function deskFocusLeft(): void {
+  if (focusTimer) clearTimeout(focusTimer);
+  focusTimer = setTimeout(() => {
+    focusTimer = null;
+    const target = alive();
+    if (!target || !anchor || drag) return;
+    const focused = BrowserWindow.getFocusedWindow();
+    if (focused && (focused === target || focused === companion())) return;
+    collapseDeskWindow();
+    sendToDeskWindow(DESK_COLLAPSED_EVENT, null);
+  }, FOCUS_LEFT_MS);
+  focusTimer.unref?.();
 }
 
 /** The press on the ball became a drag: the window follows the pointer until `endDeskDrag`. */
@@ -270,6 +333,8 @@ export function createDeskWindow(options: DeskWindowOptions): BrowserWindow {
   const existing = alive();
   if (existing) return existing;
   moved = options.onMoved;
+  resized = options.onPanelResized ?? (() => {});
+  chosen = clampPanelSize(options.panelSize);
   ready = false;
   anchor = null;
   const size = ballSize();
@@ -302,6 +367,7 @@ export function createDeskWindow(options: DeskWindowOptions): BrowserWindow {
   if (process.platform !== 'darwin') created.removeMenu();
   created.setAlwaysOnTop(true, process.platform === 'darwin' ? 'floating' : 'pop-up-menu');
   created.on('page-title-updated', (event) => event.preventDefault());
+  created.on('blur', () => deskFocusLeft());
   created.webContents.once('did-finish-load', () => {
     if (!created.isDestroyed()) created.webContents.setZoomFactor(getZoomFactor());
   });

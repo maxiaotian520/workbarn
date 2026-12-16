@@ -63,15 +63,14 @@ describe('memory on the send path', () => {
     expect(capture).not.toHaveBeenCalled();
   });
 
-  it('does not wait for warming other categories, and a warm failure does not fail the send', async () => {
+  it('does not look for memories lacking a vector on the send (the archive worker embeds them)', async () => {
     const { knowledge } = await fixture();
-    const warm = vi
-      .spyOn(knowledge.intelligence, 'warm')
-      .mockImplementation(() => new Promise<number>(() => undefined));
+    const warm = vi.spyOn(knowledge.intelligence, 'warm');
+    const pending = vi.spyOn(knowledge.store.index, 'pending');
     expect(await send(knowledge, 'chat-1', 'kiwi orchard')).toContain(WORKBARN_CONTEXT_START);
-    warm.mockRejectedValue(new Error('embedding worker crashed'));
     expect(await send(knowledge, 'chat-1', 'granite quarry')).toContain(WORKBARN_CONTEXT_START);
-    await vi.waitFor(() => expect(warm).toHaveBeenCalledTimes(2));
+    expect(warm).not.toHaveBeenCalled();
+    expect(pending).not.toHaveBeenCalled();
   });
 
   it('still fails the memory step when retrieval fails within the budget', async () => {

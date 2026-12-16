@@ -1,0 +1,34 @@
+{
+  "trayStart": "Ask AI about the screen",
+  "conversationTitle": "Screen ask: {{question}}",
+  "select": {
+    "toolbar": "Selection tools",
+    "rect": "Rectangle (R)",
+    "freehand": "Freehand (F)",
+    "cancel": "Cancel (Esc)",
+    "rectHint": "Drag to mark an area · Tab switches mode · Right-click or Esc to go back",
+    "freehandHint": "Hold and draw around an area; release to close the loop · Tab switches mode",
+    "placeholder": "What do you want to ask about this area?",
+    "send": "Send",
+    "agentTooltip": "Agent that answers",
+    "dialog": "Ask about the marked area",
+    "submitFailed": "Could not send: {{reason}}"
+  },
+  "answer": {
+    "looking": "Looking at the image…",
+    "noAnswer": "No answer yet — view it in Workbarn",
+    "permission": "Needs your confirmation — click here to open it in Workbarn",
+    "copy": "Copy answer",
+    "copied": "Copied",
+    "open": "Open in Workbarn",
+    "closeHint": "Click to dismiss",
+    "failed": "Could not ask: {{reason}}",
+    "noAgents": "No agent is available. Set one up in Workbarn first."
+  },
+  "settings": {
+    "enable": "Ask AI about the screen: hold Alt alone for a moment to capture and ask",
+    "enableDescription": "Hold Alt → mark a rectangle or a freehand area → ask → the answer floats beside it; click it to dismiss.",
+    "hold": "Hold for",
+    "seconds": "{{count}} s"
+  }
+}

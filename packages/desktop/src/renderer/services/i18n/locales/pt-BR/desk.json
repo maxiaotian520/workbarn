@@ -114,6 +114,7 @@
     "markRead": "Marcar como lida"
   },
   "collapse": "Recolher",
+  "resize": "Arraste para redimensionar; clique duplo para o tamanho padrão",
   "groups": {
     "waiting": "Aguardando você",
     "done": "Acabou de terminar",

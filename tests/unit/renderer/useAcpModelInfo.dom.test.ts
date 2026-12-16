@@ -559,4 +559,35 @@ describe('useAcpModelInfo', () => {
     });
     expect(result.current.canSwitch).toBe(false);
   });
+
+  it('forgets the previous conversation streamed model when the conversation changes', async () => {
+    // An agent-switched thread: the header first shows the Codex root, then the Claude part that answers now.
+    ensureRuntimeInvokeMock.mockResolvedValue({ recovered: true, config_options: [], runtime: null });
+    const wrapper = createSwrWrapper();
+    const { result, rerender } = renderHook(
+      ({ id, initial }: { id: string; initial: string }) =>
+        useAcpModelInfo({ conversation_id: id, backend: 'claude', initialModelId: initial }),
+      { initialProps: { id: 'codex-root', initial: 'gpt-6.1-sol' }, wrapper }
+    );
+
+    await waitFor(() => {
+      expect(responseStreamHandlers.length).toBeGreaterThan(0);
+    });
+    act(() => {
+      emitStream({
+        type: 'codex_model_info',
+        conversation_id: 'codex-root',
+        data: { model: 'gpt-6.1-sol' },
+      } as unknown as IResponseMessage);
+    });
+    await waitFor(() => {
+      expect(result.current.model_info?.current_model_id).toBe('gpt-6.1-sol');
+    });
+
+    rerender({ id: 'claude-part', initial: 'default' });
+
+    await waitFor(() => {
+      expect(result.current.model_info?.current_model_id).toBe('default');
+    });
+  });
 });

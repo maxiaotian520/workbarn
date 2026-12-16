@@ -7,6 +7,7 @@ import { TabRoutesContext } from '@renderer/components/layout/Navigation/AppTabs
 import { useCrossSessionRateLimitNotice } from '@/renderer/hooks/system/useCrossSessionRateLimitNotice';
 import { useAuth } from '@renderer/hooks/context/AuthContext';
 import { TEAM_MODE_ENABLED } from '@/common/config/constants';
+import { SCREEN_ASK_ANSWER_ROUTE, SCREEN_ASK_SELECT_ROUTE } from '@/common/types/screenAsk';
 const WorkbarnModules = React.lazy(() => import('@renderer/pages/settings/Workbarn'));
 const InboxPage = React.lazy(() => import('@renderer/pages/inbox'));
 const Conversation = React.lazy(() => import('@renderer/pages/conversation'));
@@ -38,6 +39,8 @@ const BrowserWindowPage = React.lazy(
 );
 const DeskAssistantPage = React.lazy(() => import('@renderer/pages/deskAssistant'));
 const DeskConversationPage = React.lazy(() => import('@renderer/pages/deskAssistant/conversation'));
+const ScreenAskSelectPage = React.lazy(() => import('@renderer/pages/screenAsk/SelectPage'));
+const ScreenAskAnswerPage = React.lazy(() => import('@renderer/pages/screenAsk/AnswerPage'));
 
 const withRouteFallback = (Component: React.LazyExoticComponent<React.ComponentType>) => (
   <Suspense fallback={<AppLoader />}>
@@ -176,6 +179,27 @@ const PanelRoute: React.FC<{ layout: React.ReactElement }> = ({ layout }) => {
               status === 'authenticated' ? (
                 <Suspense fallback={null}>
                   <DeskConversationPage />
+                </Suspense>
+              ) : null
+            }
+          />
+          {/* 截图问 AI: the selection overlay of one display, and the answer bubble beside the marked spot. */}
+          <Route
+            path={SCREEN_ASK_SELECT_ROUTE}
+            element={
+              status === 'authenticated' ? (
+                <Suspense fallback={null}>
+                  <ScreenAskSelectPage />
+                </Suspense>
+              ) : null
+            }
+          />
+          <Route
+            path={SCREEN_ASK_ANSWER_ROUTE}
+            element={
+              status === 'authenticated' ? (
+                <Suspense fallback={null}>
+                  <ScreenAskAnswerPage />
                 </Suspense>
               ) : null
             }

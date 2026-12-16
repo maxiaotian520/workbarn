@@ -1770,7 +1770,14 @@ pub async fn build_antigravity_instance(
         }
         None => Vec::new(),
     };
-    neutral.extend(config.session_mcp_servers.iter().cloned());
+    crate::mcp_resolve::merge_session_snapshots(
+        mcp_server_repo.map(|repo| repo.as_ref()),
+        &user_id,
+        &conversation_id,
+        &mut neutral,
+        &config.session_mcp_servers,
+    )
+    .await;
     let mut mcp_servers: Vec<McpServerSpec> = neutral.iter().map(session_server_to_spec).collect();
     if let Some(cfg) = config.team_mcp_stdio_config.as_ref() {
         let mut coordination = vec![team_mcp_server_spec(cfg)];
@@ -1903,13 +1910,16 @@ pub async fn build_session_instance(
         None => Vec::new(),
     };
     neutral.retain(|server| server.name != TEAM_MCP_SERVER_NAME);
-    neutral.extend(
-        config
-            .session_mcp_servers
-            .iter()
-            .filter(|server| server.name != TEAM_MCP_SERVER_NAME)
-            .cloned(),
-    );
+    // The inline snapshot: entries that are Settings → Tools connections run with
+    // their current config and never duplicate a resolved server (see the helper).
+    crate::mcp_resolve::merge_session_snapshots(
+        mcp_server_repo.map(|repo| repo.as_ref()),
+        &user_id,
+        &conversation_id,
+        &mut neutral,
+        &config.session_mcp_servers,
+    )
+    .await;
     let mut mcp_servers: Vec<McpServerSpec> = neutral.iter().map(session_server_to_spec).collect();
     // Workbarn: stdio servers run once in Workbarn's MCP hub and are reached over HTTP, instead of
     // every session spawning its own copies (the team coordination server below stays per session).

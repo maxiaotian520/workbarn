@@ -107,6 +107,35 @@ const releaseLock = () => {
 };
 process.on('exit', releaseLock);
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(0));
+// Two bridges started in the same instant can both pass takeLock (each removes the other's fresh lock as stale). Both
+// would then sign in with the same keys and WhatsApp keeps dropping one of them (status 440). The bridge whose pid is
+// no longer in the lock file steps down, so exactly one stays. The one that steps down may have written daemon.json
+// last, which would leave every tool call pointing at a bridge that is gone; the one that stays writes its own address
+// back (`ownInfo` is set once it listens).
+let ownInfo = '';
+setInterval(() => {
+  let owner = '';
+  try {
+    owner = fs.readFileSync(LOCK, 'utf8').trim();
+  } catch {
+    /* removed: nobody else claims it */
+  }
+  if (owner && owner !== String(process.pid)) {
+    log(`lock taken by ${owner}; stopping this second bridge`);
+    process.exit(0);
+  }
+  if (!ownInfo) return;
+  let current = '';
+  try {
+    current = fs.readFileSync(INFO, 'utf8');
+  } catch {
+    /* missing: write it below */
+  }
+  if (current !== ownInfo) {
+    fs.writeFileSync(INFO, ownInfo);
+    log('daemon.json pointed elsewhere; wrote this bridge back');
+  }
+}, 3000).unref();
 
 // ---------- local store ----------
 /** @type {{ chats: Record<string, any>, contacts: Record<string, string>, aliases: Record<string, string> }} */
@@ -662,6 +691,32 @@ const send = (res, code, body, type = 'application/json') => {
   res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' });
   res.end(type === 'application/json' ? JSON.stringify(body) : body);
 };
+/** MIME type for a sent document, by file extension (WhatsApp shows it with the right icon and preview). */
+const MIME_BY_EXT = {
+  '.pdf': 'application/pdf',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xls': 'application/vnd.ms-excel',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.ppt': 'application/vnd.ms-powerpoint',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.txt': 'text/plain',
+  '.md': 'text/markdown',
+  '.csv': 'text/csv',
+  '.html': 'text/html',
+  '.json': 'application/json',
+  '.zip': 'application/zip',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.mp4': 'video/mp4',
+  '.mp3': 'audio/mpeg',
+  '.stl': 'model/stl',
+};
+const mimeFor = (file) => MIME_BY_EXT[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+
 const readBody = (req) =>
   new Promise((resolve, reject) => {
     let data = '';
@@ -755,6 +810,26 @@ const server = http.createServer(async (req, res) => {
       save();
       return send(res, 200, { sent: true, id: sent?.key?.id ?? null });
     }
+    if (req.method === 'POST' && url.pathname === '/send-file') {
+      // The MCP server has already checked the file and asked the user; this only delivers it.
+      const body = await readBody(req);
+      const id = chatId(String(body.chat_id ?? ''));
+      const file = String(body.path ?? '');
+      const caption = String(body.caption ?? '').trim();
+      if (!store.chats[id]) return send(res, 404, { error: 'This chat is not on this computer.' });
+      if (!path.isAbsolute(file) || !fs.existsSync(file) || !fs.statSync(file).isFile())
+        return send(res, 400, { error: 'The file was not found.' });
+      if (!sock || status !== 'open') return send(res, 409, { error: 'WhatsApp is not connected right now.' });
+      const sent = await sock.sendMessage(id, {
+        document: { url: file },
+        fileName: path.basename(file),
+        mimetype: mimeFor(file),
+        ...(caption ? { caption } : {}),
+      });
+      if (sent) addMessage(sent, { live: true });
+      save();
+      return send(res, 200, { sent: true, id: sent?.key?.id ?? null });
+    }
     if (url.pathname === '/group/info' || url.pathname === '/group/change') {
       if (!sock || status !== 'open') return send(res, 409, { error: 'WhatsApp is not connected right now.' });
       if (req.method === 'GET') {
@@ -793,7 +868,8 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(0, '127.0.0.1', () => {
   const { port } = server.address();
-  fs.writeFileSync(INFO, JSON.stringify({ pid: process.pid, port, token: TOKEN }));
+  ownInfo = JSON.stringify({ pid: process.pid, port, token: TOKEN });
+  fs.writeFileSync(INFO, ownInfo);
   log(`started on ${port}`);
   if (registered()) void connect().catch((error) => log('connect failed: ' + error.message));
   else status = 'not-linked';

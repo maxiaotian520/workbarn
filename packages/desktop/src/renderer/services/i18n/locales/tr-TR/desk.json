@@ -114,6 +114,7 @@
     "markRead": "Okundu olarak işaretle"
   },
   "collapse": "Daralt",
+  "resize": "Yeniden boyutlandırmak için sürükleyin; varsayılan boyut için çift tıklayın",
   "groups": {
     "waiting": "Sizi bekliyor",
     "done": "Yeni bitti",

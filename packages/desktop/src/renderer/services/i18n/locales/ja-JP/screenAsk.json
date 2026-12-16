@@ -1,0 +1,34 @@
+{
+  "trayStart": "画面について AI に聞く",
+  "conversationTitle": "スクリーン質問：{{question}}",
+  "select": {
+    "toolbar": "選択ツール",
+    "rect": "矩形（R）",
+    "freehand": "フリーハンド（F）",
+    "cancel": "キャンセル（Esc）",
+    "rectHint": "ドラッグで範囲を選択 · Tab で切り替え · 右クリックか Esc で戻る",
+    "freehandHint": "押したまま範囲を囲み、離すと自動で閉じます · Tab で切り替え",
+    "placeholder": "この部分について何を聞きますか？",
+    "send": "送信",
+    "agentTooltip": "回答するエージェント",
+    "dialog": "選択した範囲について質問",
+    "submitFailed": "送信できませんでした：{{reason}}"
+  },
+  "answer": {
+    "looking": "画像を見ています…",
+    "noAnswer": "まだ回答がありません。Workbarn で確認してください",
+    "permission": "確認が必要です。ここをクリックして Workbarn で開きます",
+    "copy": "回答をコピー",
+    "copied": "コピーしました",
+    "open": "Workbarn で開く",
+    "closeHint": "クリックで閉じる",
+    "failed": "質問できませんでした：{{reason}}",
+    "noAgents": "使用できるエージェントがありません。先に Workbarn で設定してください。"
+  },
+  "settings": {
+    "enable": "画面について AI に聞く：Alt キーだけを少し長押しするとスクリーンショットで質問",
+    "enableDescription": "Alt を長押し → 矩形かフリーハンドで範囲を選択 → 質問 → 回答がそばに浮かび、クリックで消えます",
+    "hold": "長押し時間",
+    "seconds": "{{count}} 秒"
+  }
+}

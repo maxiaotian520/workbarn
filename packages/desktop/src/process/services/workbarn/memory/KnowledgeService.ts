@@ -81,7 +81,17 @@ export class KnowledgeService {
       void this.runScheduledCapture();
     }, this.captureDelayMs);
   }
+  /**
+   * Whether a background archive worker (of any release) is alive. It archives every few seconds in its own process,
+   * so the window's process need not: a pass here reads and rewrites whole conversation records synchronously (one
+   * record reached 185 MB), which froze the window for seconds to minutes.
+   */
+  archiveWorkerActive(): boolean {
+    const lease = readJson<WorkerLease>(safePath(this.store.base, 'archive-worker.json'), {});
+    return leaseHolder(lease, this.workerFile()) !== 'none';
+  }
   private async runScheduledCapture(): Promise<void> {
+    if (this.archiveWorkerActive()) return;
     this.capturing = true;
     try {
       await this.capture();
@@ -392,14 +402,8 @@ export class KnowledgeService {
     const embedding: Promise<'hybrid' | 'full-text'> = idleQuery(query)
       ? Promise.resolve('full-text')
       : this.intelligence.prepareQuery(scope, query);
-    // Shared memory: other categories are searched too, so their newest memories need local vectors as well.
-    // Started after the query embedding (same worker) and never awaited by the send.
-    void embedding
-      .catch((): undefined => undefined)
-      .then(() => this.intelligence.warm(this.store.visibleScopes(scope)))
-      .catch((error: unknown) =>
-        this.store.audit({ action: 'memory-warm-error', scope, error: (error as Error)?.message || String(error) })
-      );
+    // Memories still lacking a vector are embedded by the archive worker every few seconds, for every category. Not
+    // here: finding them runs synchronous queries over all categories, and on the send that froze the window.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<'late'>((resolve) => {
       timer = setTimeout(() => resolve('late'), this.memoryBudgetMs);

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { deskAssistant } from '@/common/adapter/ipcBridge';
 import type { DeskOpenTarget, InboxReminder } from '@/common/platformTypes';
 import DeskPanel, { type DeskTab } from './DeskPanel';
+import PanelResizer, { type PanelSize } from './panels/PanelResizer';
 import { deskWindowRequest, openDeskTarget, type DeskAnchor } from './deskApi';
 import { badgeText } from './deskFormat';
 import { useDeskActions } from './hooks/useDeskActions';
@@ -145,7 +146,8 @@ const DeskAssistantPage: React.FC = () => {
       if (mode.current !== 'collapsed') return;
       mode.current = 'expanding';
       try {
-        const opened = await deskWindowRequest<{ anchor: DeskAnchor }>('expand');
+        // Opened by a click: the panel takes the keyboard, so a click anywhere else closes it.
+        const opened = await deskWindowRequest<{ anchor: DeskAnchor }>('expand', { focus: pin });
         if (mode.current !== 'expanding') return;
         mode.current = 'expanded';
         setAnchor(opened.anchor);
@@ -374,6 +376,24 @@ const DeskAssistantPage: React.FC = () => {
     finishDrag();
   };
 
+  const panelWrap = useRef<HTMLDivElement | null>(null);
+  const measurePanel = useCallback((): PanelSize | null => {
+    const rect = panelWrap.current?.querySelector('[data-testid="desk-panel"]')?.getBoundingClientRect();
+    return rect ? { width: rect.width, height: rect.height } : null;
+  }, []);
+  const resizePanel = useCallback((size: PanelSize | null, done: boolean) => {
+    const payload = size ? { width: size.width, height: size.height, done } : { reset: true };
+    void deskWindowRequest('resize', payload).catch((): null => null);
+  }, []);
+
+  // A click on the empty, transparent room around the panel closes it too (as a click outside the window does).
+  const onRootPointerDown = (event: React.PointerEvent<HTMLDivElement>): void => {
+    if (mode.current !== 'expanded' || event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (target.closest('[data-testid="desk-panel"], [data-testid="desk-ball"], [role="separator"]')) return;
+    void collapse();
+  };
+
   const badge = badgeText(state);
   const rootClass = [styles.root, anchor ? styles[anchor.horizontal] : '', anchor ? styles[anchor.vertical] : '']
     .filter(Boolean)
@@ -383,9 +403,10 @@ const DeskAssistantPage: React.FC = () => {
     .join(' ');
 
   return (
-    <div className={rootClass} data-testid='desk-assistant' data-expanded={expanded}>
+    <div className={rootClass} data-testid='desk-assistant' data-expanded={expanded} onPointerDown={onRootPointerDown}>
       {expanded ? (
-        <div className={styles.panelWrap}>
+        <div className={styles.panelWrap} ref={panelWrap}>
+          {anchor ? <PanelResizer anchor={anchor} measure={measurePanel} onResize={resizePanel} /> : null}
           <DeskPanel
             state={state}
             loaded={loaded}

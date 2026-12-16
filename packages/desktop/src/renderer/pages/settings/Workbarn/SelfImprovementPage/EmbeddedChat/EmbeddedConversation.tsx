@@ -98,7 +98,13 @@ function Loaded({
             testId={`${testId}-next-agent`}
           />
         ) : (
-          <AcpModelSelector conversation_id={active.id} backend={backend} initialModelId={extra.current_model_id} />
+          // Keyed by the part: after the thread loads, the newest part's model must not inherit the root's state.
+          <AcpModelSelector
+            key={active.id}
+            conversation_id={active.id}
+            backend={backend}
+            initialModelId={extra.current_model_id}
+          />
         )}
         {headerExtra?.(conversation)}
         <span className='flex-1' />

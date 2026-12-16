@@ -2,7 +2,8 @@
 # successful install, or by hand).
 #
 # Only code is published: the repository's .gitignore keeps data, releases and private folders out, and leftover
-# uncommitted changes are committed only under the code folders listed below (never stray files elsewhere). The
+# uncommitted changes are committed only under the code folders listed below (never stray files elsewhere), and only
+# the files the installed build was made of (its source-snapshot.json), not edits made after the build began. The
 # pre-push hook (tools/hooks/pre-push -> tools/publish/check.py) refuses a push that would publish a secret or a
 # private file. Nothing is ever force-pushed: when the remote has commits this copy lacks, the push is skipped.
 #
@@ -54,12 +55,32 @@ try {
   # Leftover changes of this release, limited to the code folders.
   $existing = @($codePaths | Where-Object { Test-Path -LiteralPath (Join-Path $Workspace $_) })
   $pending = (Invoke-Git (@('status', '--porcelain', '--') + $existing)).Text
+  # The files the build was made of (Build-Platform.ps1 writes source-snapshot.json): only those that still have the
+  # content that was built are committed. Files changed or added later are another conversation's work in progress.
+  $snapshotFile = Join-Path $platformRoot ('.updates\reports\' + $RunId + '\source-snapshot.json')
+  $built = $null
+  if ($pending -and -not $PushOnly -and (Test-Path -LiteralPath $snapshotFile)) {
+    $files = (Get-Content -Raw -LiteralPath $snapshotFile | ConvertFrom-Json).files
+    $built = @()
+    $later = @()
+    # Read directly: Invoke-Git trims the text, which would cut the status column of the first entry.
+    $listed = (& git -C $Workspace status --porcelain=v1 -z -uall --no-renames -- @existing) -join ''
+    foreach ($entry in ($listed -split "`0")) {
+      if ($entry.Length -lt 4) { continue }
+      $file = $entry.Substring(3)
+      $wanted = $files.PSObject.Properties[$file]
+      $now = if (Test-Path -LiteralPath (Join-Path $Workspace $file) -PathType Leaf) { (Invoke-Git @('hash-object', '--', $file)).Text } else { 'deleted' }
+      if ($wanted -and $wanted.Value -eq $now) { $built += $file } else { $later += $file }
+    }
+    if ($later.Count) { Write-Log ('left uncommitted (changed after this build): ' + (($later | Select-Object -First 5) -join '; ') + $(if ($later.Count -gt 5) { ' ...' } else { '' })) }
+    if (-not $built.Count) { $pending = '' }
+  }
   if ($pending -and $PushOnly) { Write-Log ('push only: ' + @($pending -split "`n").Count + ' uncommitted code file(s) left for their own install') }
   elseif ($pending) {
-    $count = @($pending -split "`n").Count
+    $count = if ($null -ne $built) { $built.Count } else { @($pending -split "`n").Count }
     if ($DryRun) { Write-Log ('would commit ' + $count + ' changed code file(s)') }
     else {
-      [void](Invoke-Git (@('add', '--') + $existing))
+      if ($null -ne $built) { [void](Invoke-Git (@('add', '--') + $built)) } else { [void](Invoke-Git (@('add', '--') + $existing)) }
       $subject = 'chore(release): publish ' + $RunId
       $body = if ($Title) { $Title } else { 'Source of the installed release ' + $RunId + '.' }
       $commit = Invoke-Git @('commit', '-m', $subject, '-m', $body)
@@ -68,7 +89,7 @@ try {
     }
   }
   $other = (Invoke-Git @('status', '--porcelain')).Text
-  if ($other -and -not $PushOnly) { Write-Log ('left uncommitted (outside the code folders): ' + ((@($other -split "`n") | Select-Object -First 5) -join '; ')) }
+  if ($other -and -not $PushOnly) { Write-Log ('still uncommitted: ' + ((@($other -split "`n") | Select-Object -First 5) -join '; ')) }
 
   $fetch = Invoke-Git @('fetch', 'origin', $Branch)
   if ($fetch.Code -ne 0) { throw ('fetch failed: ' + $fetch.Text) }

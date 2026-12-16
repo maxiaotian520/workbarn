@@ -114,6 +114,7 @@
     "markRead": "標為已讀"
   },
   "collapse": "收起",
+  "resize": "拖曳改變面板大小，按兩下恢復預設大小",
   "groups": {
     "waiting": "等你回答",
     "done": "剛完成",

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { ExecutionSelection, MemorySettings, ProjectMemoryEntry } from '@/common/platformTypes';
 import { DEFAULT_CODEX_MODEL } from '@/common/platformTypes';
-import type { MemoryStore } from '../MemoryStore';
+import { MAIL_SCOPE, type MemoryStore } from '../MemoryStore';
 import { atomicWrite, hash, readJson, redact, safePath } from '../io';
 import { cliEnvironment, runCommand } from '../../processTools';
 import { EmbeddingClient } from './EmbeddingClient';
@@ -11,6 +11,9 @@ import { extractionPrompt, extractionSchema, validateFacts } from './extraction'
 import { COEXIST_MIGRATION, releaseHidden } from './coexist';
 import { TaskRouter } from '../../updates/routing/TaskRouter';
 import { cliPath } from '../../updates/CliUpdateService';
+
+/** How often `scan` offers every entry to the job queue instead of only the ones added since its last pass. */
+export const JOBS_FULL_SCAN_MS = 10 * 60_000;
 
 /** Durable background jobs are independent of chat providers and never edit project source. */
 export class MemoryIntelligence {
@@ -58,11 +61,25 @@ export class MemoryIntelligence {
   private state(key: string, value: string): void {
     this.store.database.prepare('INSERT OR REPLACE INTO memory_engine_state VALUES(?,?)').run(key, value);
   }
+  /** Entries up to this rowid have been offered to the job queue; see `scan`. */
+  private jobsRowid = 0;
+  private jobsFullAt = 0;
   scan(): void {
     this.store.index.sync(500);
-    this.store.database.exec(`INSERT OR IGNORE INTO memory_jobs(scope,id,hash,state)
-      SELECT scope,id,'','queued' FROM entries WHERE deleted=0 AND json_extract(payload,'$.kind') IN ('request','result')
-      AND coalesce(json_extract(payload,'$.edited'),0)=0 AND coalesce(json_extract(payload,'$.status'),'active')='active';`);
+    // Reading every entry's payload holds the database's write lock for a large part of a second, and the worker
+    // scans every 3 s: the window's own memory writes on send waited behind it. New entries get new rowids, so only
+    // those are offered each pass; a full pass now and then catches an older entry that became eligible later.
+    const db = this.store.database;
+    const full = Date.now() - this.jobsFullAt >= JOBS_FULL_SCAN_MS;
+    const top = Number(db.prepare('SELECT max(rowid) AS r FROM entries').get()?.r || 0);
+    db.prepare(
+      `INSERT OR IGNORE INTO memory_jobs(scope,id,hash,state)
+      SELECT scope,id,'','queued' FROM entries WHERE rowid>? AND rowid<=? AND deleted=0
+      AND json_extract(payload,'$.kind') IN ('request','result')
+      AND coalesce(json_extract(payload,'$.edited'),0)=0 AND coalesce(json_extract(payload,'$.status'),'active')='active'`
+    ).run(full ? 0 : this.jobsRowid, top);
+    this.jobsRowid = top;
+    if (full) this.jobsFullAt = Date.now();
   }
   status(scope: string): unknown {
     this.store.project(scope);
@@ -100,23 +117,19 @@ export class MemoryIntelligence {
     return results;
   }
   /**
-   * The slow, asynchronous part of a search: embeds the query (and a few pending memories) in the local ONNX worker
-   * and caches the query vector, so a following synchronous search can rank semantically. Embedding failures fall
-   * back to full-text search; the returned mode says which one the search will use.
+   * The slow, asynchronous part of a search: embeds the query in the local ONNX worker and caches its vector, so a
+   * following synchronous search can rank semantically. Memories still lacking a vector are left to `runOnce` (the
+   * archive worker, every few seconds): looking them up here ran on the window's thread on every send. Embedding
+   * failures fall back to full-text search; the returned mode says which one the search will use.
    */
   async prepareQuery(scope: string, query: string): Promise<'hybrid' | 'full-text'> {
     this.store.project(scope);
     let mode: 'hybrid' | 'full-text' = 'full-text';
     if (query.trim() && this.embeddings.available()) {
       try {
-        const pending = this.store.index.pending(scope, 4);
-        const needsQuery = !this.store.index.cachedQuery(scope, query);
-        const texts = pending.map((entry) => entry.title + '\n' + entry.text);
-        if (needsQuery) texts.push(query);
-        if (texts.length) {
-          const vectors = await this.embeddings.embed(texts);
-          pending.forEach((entry, index) => this.store.index.saveVector(scope, entry, vectors[index]));
-          if (needsQuery) this.store.index.cacheQuery(scope, query, vectors[vectors.length - 1]);
+        if (!this.store.index.cachedQuery(scope, query)) {
+          const [vector] = await this.embeddings.embed([query]);
+          this.store.index.cacheQuery(scope, query, vector);
         }
         mode = 'hybrid';
       } catch (error) {
@@ -273,16 +286,18 @@ export class MemoryIntelligence {
     try {
       this.migrate();
       this.scan();
-      for (const project of this.store.projects().filter((p) => !onlyScope || p.id === onlyScope)) {
+      // Mail is not a registered project but is searched with every shared one, so its memories need vectors too.
+      const scopes = [...this.store.projects().map((p) => p.id), MAIL_SCOPE];
+      for (const scope of scopes.filter((id) => !onlyScope || id === onlyScope)) {
         if (this.embeddings.available()) {
-          const pending = this.store.index.pending(project.id, 24);
+          const pending = this.store.index.pending(scope, 24);
           if (pending.length) {
             try {
               const vectors = await this.embeddings.embed(pending.map((e) => e.title + '\n' + e.text));
               if (vectors.length !== pending.length) throw new Error('Incomplete embedding batch.');
-              pending.forEach((entry, i) => this.store.index.saveVector(project.id, entry, vectors[i]));
+              pending.forEach((entry, i) => this.store.index.saveVector(scope, entry, vectors[i]));
             } catch (error) {
-              this.state('error:' + project.id, (error as Error).message);
+              this.state('error:' + scope, (error as Error).message);
             }
           }
         }

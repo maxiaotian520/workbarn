@@ -4,6 +4,8 @@ import path from 'node:path';
 import {
   applyCliHomes,
   cliHomeDir,
+  disableSlowClaudePlugins,
+  workbarnClaudeFolders,
   transcriptRoots,
   userClaudeConfigFile,
   userCliEnvironment,
@@ -131,5 +133,36 @@ describe('Workbarn own CLI folders', () => {
     fs.writeFileSync(path.join(home, '.claude', 'projects', 'p', 'late.jsonl'), '{}');
     applyCliHomes(root, {}, home, { claude: ['late'], codex: [] });
     expect(fs.existsSync(path.join(claude, 'late.jsonl'))).toBe(false);
+  });
+});
+
+describe('slow Claude Code plugins', () => {
+  it('turns desktop-commander off in every Workbarn Claude folder, keeping the other settings', () => {
+    const { root } = fixture();
+    try {
+      const own = cliHomeDir(root, 'claude');
+      const account = path.join(root, 'data', 'platform', 'accounts', 'claude-abc');
+      const codexAccount = path.join(root, 'data', 'platform', 'accounts', 'codex-abc');
+      for (const dir of [own, account, codexAccount]) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(own, 'settings.json'),
+        JSON.stringify({ disableRemoteControl: true, enabledPlugins: { 'design@synced': true } })
+      );
+      const folders = workbarnClaudeFolders(root);
+      expect(folders).toEqual([own, account]);
+      for (const dir of folders) expect(disableSlowClaudePlugins(dir)).toBe(true);
+      expect(JSON.parse(fs.readFileSync(path.join(own, 'settings.json'), 'utf8'))).toEqual({
+        disableRemoteControl: true,
+        enabledPlugins: { 'design@synced': true, 'desktop-commander@synced': false },
+      });
+      expect(JSON.parse(fs.readFileSync(path.join(account, 'settings.json'), 'utf8'))).toEqual({
+        enabledPlugins: { 'desktop-commander@synced': false },
+      });
+      // Already off: the file is left alone.
+      expect(disableSlowClaudePlugins(account)).toBe(false);
+      expect(fs.existsSync(path.join(codexAccount, 'settings.json'))).toBe(false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

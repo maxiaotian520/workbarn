@@ -145,6 +145,8 @@ export class McpHub {
       alwaysServers?: () => StdioSpec[];
       /** Server names the user keeps out of the hub. */
       excluded: () => Set<string>;
+      /** Told each time a CLI opens a session on a server (to warm the servers in use at the next start). */
+      used?: (server: { id: string; name: string }) => void;
       log?: (message: string) => void;
     }
   ) {}
@@ -208,15 +210,23 @@ export class McpHub {
     return { routes, extra };
   }
 
-  /** Starts servers ahead of the first conversation, one at a time so start-up stays light. */
-  async warm(specs: StdioSpec[]): Promise<void> {
+  /**
+   * Starts servers ahead of the first conversation and keeps them running (never stopped as idle), `parallel` at a
+   * time so start-up stays light. A slow server (a mailbox connection took 23 s) is then ready when the first chat
+   * after a restart connects, instead of making that chat wait for it.
+   */
+  async warm(specs: StdioSpec[], parallel = 1): Promise<void> {
     const excluded = this.options.excluded();
-    for (const spec of specs) {
-      if (neverShared(spec.name) || excluded.has(spec.name)) continue;
-      const upstream = this.register(spec);
-      upstream.keep = true;
-      await this.connect(upstream).catch((): undefined => undefined);
-    }
+    const queue = specs.filter((spec) => !neverShared(spec.name) && !excluded.has(spec.name));
+    const next = async (): Promise<void> => {
+      for (let spec = queue.shift(); spec; spec = queue.shift()) {
+        const upstream = this.upstreams.get(specKey(spec)) ?? this.register(spec);
+        upstream.keep = true;
+        // oxlint-disable-next-line no-await-in-loop
+        await this.connect(upstream).catch((): undefined => undefined);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, parallel) }, next));
   }
 
   status(): HubServerState[] {
@@ -400,6 +410,11 @@ export class McpHub {
         const session = { transport, server, upstream };
         this.sessions.set(newId, session);
         upstream.sessions.add(session);
+        try {
+          this.options.used?.({ id: upstream.id, name: upstream.spec.name });
+        } catch {
+          /* Recording use only decides what to warm next time; it never breaks a session. */
+        }
       },
     });
     transport.onclose = () => {

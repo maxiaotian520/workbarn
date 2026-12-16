@@ -21,6 +21,13 @@ let closeToTrayEnabled = false;
 let isQuitting = false;
 let mainWindowRef: BrowserWindow | null = null;
 let cachedActiveCount = 0;
+/** Starts a screen ask (截图问 AI); set by the main entry, so the tray does not load the screen ask itself. */
+let startScreenAsk: (() => void) | null = null;
+
+export const setTrayScreenAskStart = (start: (() => void) | null): void => {
+  startScreenAsk = start;
+  rebuildTrayMenu();
+};
 
 export const setTrayMainWindow = (win: BrowserWindow): void => {
   mainWindowRef = win;
@@ -131,6 +138,8 @@ const buildTrayContextMenu = async (): Promise<Electron.Menu> => {
       },
     },
   ];
+  const screenAsk = startScreenAsk;
+  if (screenAsk) template.push({ label: i18n.t('screenAsk.trayStart'), click: () => screenAsk() });
 
   if (recentConversations.length > 0) {
     template.push({ type: 'separator' });

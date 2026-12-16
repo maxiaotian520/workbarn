@@ -86,6 +86,82 @@ pub async fn resolve_session_mcp_servers(
     servers
 }
 
+/// Fold a conversation's inline MCP snapshot (`session_mcp_servers`, frozen when the
+/// conversation was created) into the servers already resolved from the repo.
+///
+/// A snapshot entry that names a connection still present in Settings → Tools
+/// (same id, else same name) runs with that connection's CURRENT config: the
+/// snapshot fixes which servers a conversation uses, not how they start. Without
+/// this, a connection fixed later (e.g. a mailbox moved to its own sign-in cache)
+/// kept failing in every older conversation, and when the conversation also
+/// selected the connection by id it appeared twice under one name — a working
+/// copy and the stale one. An entry already resolved (same id or name) is
+/// skipped; an entry with no live row (per-conversation servers such as memory or
+/// the browser, or a deleted connection) is kept exactly as stored. The reserved
+/// team coordination name is always skipped.
+pub async fn merge_session_snapshots(
+    repo: Option<&dyn IMcpServerRepository>,
+    user_id: &str,
+    conversation_id: &str,
+    resolved: &mut Vec<SessionMcpServer>,
+    snapshots: &[SessionMcpServer],
+) {
+    for snapshot in snapshots {
+        if snapshot.name == TEAM_MCP_SERVER_NAME {
+            continue;
+        }
+        if resolved
+            .iter()
+            .any(|server| server.id == snapshot.id || server.name == snapshot.name)
+        {
+            continue;
+        }
+        let live = match repo {
+            Some(repo) => live_row_for(repo, user_id, snapshot).await,
+            None => None,
+        };
+        let server = match live {
+            Some(row) => match row_to_session_mcp_server(&row).await {
+                Ok(server) => {
+                    if server.transport != snapshot.transport {
+                        info!(
+                            conversation_id,
+                            server_name = %snapshot.name,
+                            "mcp_resolve: stale snapshot replaced by the current connection config"
+                        );
+                    }
+                    server
+                }
+                Err(err) => {
+                    warn!(
+                        conversation_id,
+                        server_name = %snapshot.name,
+                        error = %err,
+                        "mcp_resolve: current connection config unreadable; using the snapshot"
+                    );
+                    snapshot.clone()
+                }
+            },
+            None => snapshot.clone(),
+        };
+        resolved.push(server);
+    }
+}
+
+/// The live, non-builtin, non-deleted Settings → Tools row a snapshot entry refers to.
+async fn live_row_for(
+    repo: &dyn IMcpServerRepository,
+    user_id: &str,
+    snapshot: &SessionMcpServer,
+) -> Option<McpServerRow> {
+    let by_id = repo.find_by_id(user_id, &snapshot.id).await.ok().flatten();
+    let row = match by_id {
+        Some(row) => Some(row),
+        None => repo.find_by_name(user_id, &snapshot.name).await.ok().flatten(),
+    }?;
+    (!row.builtin && row.deleted_at.is_none() && row.name != TEAM_MCP_SERVER_NAME).then_some(row)
+}
+
 /// Parse one `McpServerRow` into a neutral `SessionMcpServer`, resolving the stdio
 /// launch command. Mirrors `factory::acp::row_to_sdk_mcp_server` but emits the
 /// neutral type. Returns an error string when `transport_config` is malformed.
@@ -323,5 +399,108 @@ mod tests {
         let servers = resolve_session_mcp_servers(&repo, TEST_USER_ID, None, "conv-1", test_broadcaster()).await;
         assert_eq!(servers.len(), 1);
         assert_eq!(servers[0].name, "docs");
+    }
+
+    fn snapshot(id: &str, name: &str, url: &str) -> SessionMcpServer {
+        SessionMcpServer {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            transport: SessionMcpTransport::Http {
+                url: url.to_owned(),
+                headers: Default::default(),
+            },
+        }
+    }
+
+    fn url_of(server: &SessionMcpServer) -> &str {
+        match &server.transport {
+            SessionMcpTransport::Http { url, .. }
+            | SessionMcpTransport::Sse { url, .. }
+            | SessionMcpTransport::StreamableHttp { url, .. } => url,
+            other => panic!("unexpected transport {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn merge_runs_a_stale_snapshot_with_the_current_connection_config() {
+        let repo = MockRepo {
+            rows: vec![make_row("mail", true)],
+            fail: false,
+        };
+        let mut resolved = Vec::new();
+        let stale = [snapshot("mcp_mail", "mail", "http://old/mcp")];
+        merge_session_snapshots(Some(&repo), TEST_USER_ID, "conv-1", &mut resolved, &stale).await;
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(
+            url_of(&resolved[0]),
+            "http://127.0.0.1:9999/mcp",
+            "live config wins over the snapshot"
+        );
+    }
+
+    #[tokio::test]
+    async fn merge_finds_the_connection_by_name_when_the_id_changed() {
+        let repo = MockRepo {
+            rows: vec![make_row("mail", true)],
+            fail: false,
+        };
+        let mut resolved = Vec::new();
+        let stale = [snapshot("mcp_old_id", "mail", "http://old/mcp")];
+        merge_session_snapshots(Some(&repo), TEST_USER_ID, "conv-1", &mut resolved, &stale).await;
+        assert_eq!(url_of(&resolved[0]), "http://127.0.0.1:9999/mcp");
+    }
+
+    #[tokio::test]
+    async fn merge_never_duplicates_a_server_already_resolved() {
+        let repo = MockRepo {
+            rows: vec![make_row("mail", true)],
+            fail: false,
+        };
+        let mut resolved = resolve_session_mcp_servers(&repo, TEST_USER_ID, None, "conv-1", test_broadcaster()).await;
+        let stale = [
+            snapshot("mcp_mail", "mail", "http://old/mcp"),
+            snapshot("other-id", "mail", "http://old2/mcp"),
+        ];
+        merge_session_snapshots(Some(&repo), TEST_USER_ID, "conv-1", &mut resolved, &stale).await;
+        assert_eq!(resolved.len(), 1, "one server per name");
+        assert_eq!(url_of(&resolved[0]), "http://127.0.0.1:9999/mcp");
+    }
+
+    #[tokio::test]
+    async fn merge_keeps_snapshots_without_a_live_connection() {
+        let mut deleted = make_row("gone", true);
+        deleted.deleted_at = Some(1);
+        let mut builtin = make_row("builtin", true);
+        builtin.builtin = true;
+        let repo = MockRepo {
+            rows: vec![deleted, builtin],
+            fail: false,
+        };
+        let mut resolved = Vec::new();
+        let own = [
+            snapshot(
+                "workbarn-project-memory",
+                "workbarn_project_memory",
+                "http://memory/mcp",
+            ),
+            snapshot("mcp_gone", "gone", "http://gone/mcp"),
+            snapshot("mcp_builtin", "builtin", "http://builtin/mcp"),
+            snapshot("team", TEAM_MCP_SERVER_NAME, "http://team/mcp"),
+        ];
+        merge_session_snapshots(Some(&repo), TEST_USER_ID, "conv-1", &mut resolved, &own).await;
+        let urls: Vec<&str> = resolved.iter().map(url_of).collect();
+        assert_eq!(
+            urls,
+            ["http://memory/mcp", "http://gone/mcp", "http://builtin/mcp"],
+            "team name skipped"
+        );
+    }
+
+    #[tokio::test]
+    async fn merge_without_a_repo_keeps_the_snapshot() {
+        let mut resolved = Vec::new();
+        let own = [snapshot("mcp_mail", "mail", "http://old/mcp")];
+        merge_session_snapshots(None, TEST_USER_ID, "conv-1", &mut resolved, &own).await;
+        assert_eq!(url_of(&resolved[0]), "http://old/mcp");
     }
 }

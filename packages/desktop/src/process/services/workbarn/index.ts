@@ -67,10 +67,18 @@ import { nextWeeklyRun, validateSettings } from './updatePolicy';
 import { installSchedule } from './updates/scheduler';
 import { cliDefaults, CliUpdateService, cliPath } from './updates/CliUpdateService';
 import { UsageService } from './updates/UsageService';
+import { backendConnectionAdmin } from './updates/inbox/mailAccounts';
 import { backendMailConnections, callMcpTool, connectionLogin, MailInboxService } from './updates/MailInboxService';
 import { InboxInsights } from './updates/inbox/InboxInsights';
 import { mailCompressor } from './updates/inbox/mailEngine';
-import type { AutoSignal, InboxAction, InboxInsightsState, InboxMessage, InboxReminder } from '@/common/platformTypes';
+import type {
+  AutoSignal,
+  InboxAccountKind,
+  InboxAction,
+  InboxInsightsState,
+  InboxMessage,
+  InboxReminder,
+} from '@/common/platformTypes';
 import { ACCOUNT_ENV, CliAccountService } from './updates/CliAccountService';
 import { TaskRouter } from './updates/routing/TaskRouter';
 import { TurnSettingsStore } from './updates/routing/turnSettings';
@@ -143,12 +151,15 @@ export class WorkbarnService {
     this.apps = new AppsService(this.knowledge.store);
     this.cli = new CliUpdateService(this.store.root);
     this.usage = new UsageService(this.store.root);
+    const backendPort = (): number | undefined =>
+      (globalThis as typeof globalThis & { __backendPort?: number }).__backendPort;
+    const mailConnections = () => backendMailConnections(backendPort());
     this.inbox = new MailInboxService(this.store.root, {
-      connections: () =>
-        backendMailConnections((globalThis as typeof globalThis & { __backendPort?: number }).__backendPort),
+      connections: mailConnections,
       callTool: callMcpTool,
       notify: (count, first) => this.onNewMail?.(count, first),
       login: connectionLogin,
+      admin: backendConnectionAdmin(backendPort, root, mailConnections),
       now: () => new Date(),
       // `insights` is created below; these run only after construction.
       annotate: (rows) => this.insights.annotate(rows),
@@ -838,6 +849,8 @@ export class WorkbarnService {
         return this.inbox.markSeen();
       case 'inboxReconnect':
         return this.inbox.reconnect(String(payload.accountId));
+      case 'inboxAddAccount':
+        return this.inbox.addAccount(String(payload.kind) as InboxAccountKind, String(payload.email ?? ''));
       case 'inboxAction':
         return this.inbox.applyAction(String(payload.key), inboxAction(payload.action));
       case 'inboxAdRule':

@@ -114,6 +114,7 @@
     "markRead": "Als gelesen markieren"
   },
   "collapse": "Einklappen",
+  "resize": "Ziehen, um die Größe zu ändern; Doppelklick für die Standardgröße",
   "groups": {
     "waiting": "Wartet auf Sie",
     "done": "Gerade beendet",

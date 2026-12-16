@@ -8,8 +8,14 @@ import {
   findMailboxes,
   MailInboxService,
   parseOutlookMessages,
+  type ConnectionAdmin,
   type MailConnection,
 } from '@/process/services/workbarn/updates/MailInboxService';
+import {
+  buildMailConnection,
+  outlookAuthEnv,
+  type NewConnection,
+} from '@/process/services/workbarn/updates/inbox/mailAccounts';
 
 const gmail: MailConnection = {
   name: 'gmail-me',
@@ -216,7 +222,7 @@ describe('message actions', () => {
     expect(keys).toContain('outlook-work:old');
   });
 
-  it('signs a Gmail mailbox in again and checks it; Outlook cannot', async () => {
+  it('signs a Gmail mailbox in again and checks it', async () => {
     const login = vi.fn(async () => undefined);
     const callTool = vi.fn(async (_c: MailConnection, tool: string) =>
       tool === 'gmail_search'
@@ -233,7 +239,87 @@ describe('message actions', () => {
     const state = await service.reconnect('gmail-me');
     expect(login).toHaveBeenCalledWith(gmail);
     expect(state.accounts.find((account) => account.id === 'gmail-me')?.error).toBeNull();
-    await expect(service.reconnect('outlook-work')).rejects.toThrow('Only Gmail or WhatsApp');
+    await expect(service.reconnect('gone')).rejects.toThrow('no longer connected');
+  });
+
+  /** A backend stand-in: connections in memory, changed through the admin calls. */
+  const adminFor = (list: MailConnection[]) => {
+    const admin: ConnectionAdmin = {
+      build: (kind, email, existing) =>
+        buildMailConnection(kind, email, {
+          root: 'D:\\wb',
+          node: 'node.exe',
+          taken: existing.map((item) => item.name),
+        }),
+      create: vi.fn(async (item: NewConnection) => {
+        list.push(item.connection);
+        return item.connection;
+      }),
+      remove: vi.fn(async (connection: MailConnection) => {
+        list.splice(list.indexOf(connection), 1);
+      }),
+      setEnv: vi.fn(async (connection: MailConnection, env: Record<string, string>) => {
+        const updated = { ...connection, env };
+        list.splice(list.indexOf(connection), 1, updated);
+        return updated;
+      }),
+      outlookEnv: (email) => outlookAuthEnv('D:\\wb', email),
+    };
+    return admin;
+  };
+
+  it('signs Outlook (and its Teams account) in again in a sign-in folder of its own', async () => {
+    const list = [outlook];
+    const admin = adminFor(list);
+    const login = vi.fn(async () => undefined);
+    const service = new MailInboxService(dir, {
+      connections: async () => [...list],
+      callTool: vi.fn(async () => JSON.stringify({ value: [] })),
+      notify: vi.fn(),
+      now: () => new Date('2026-11-02T12:00:00Z'),
+      login,
+      admin,
+    });
+    await service.reconnect('outlook-work#teams');
+    const signedIn = (login.mock.calls as unknown as Array<[MailConnection]>)[0][0];
+    expect(signedIn.name).toBe('outlook-work');
+    // The old environment stays; the sign-in moves to the mailbox's own folder.
+    expect(signedIn.env.A).toBe('1');
+    expect(signedIn.env.MS365_MCP_TOKEN_CACHE_PATH).toContain(path.join('mcp-auth', 'ms365', 'me@company.example'));
+    expect(signedIn.env.MS365_MCP_USE_KEYTAR).toBe('0');
+    // Once moved, a later sign-in does not change the connection again.
+    await service.reconnect('outlook-work');
+    expect(admin.setEnv).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds a mailbox, signs it in and lists it; a failed sign-in removes it again', async () => {
+    const list: MailConnection[] = [gmail];
+    const admin = adminFor(list);
+    let fail = true;
+    const login = vi.fn(async () => {
+      if (fail) throw new Error('Authenticated Microsoft account does not match');
+    });
+    const service = new MailInboxService(dir, {
+      connections: async () => [...list],
+      callTool: vi.fn(async () => JSON.stringify({ value: [] })),
+      notify: vi.fn(),
+      now: () => new Date('2026-11-02T12:00:00Z'),
+      login,
+      admin,
+    });
+    await expect(service.addAccount('outlook-work', ' IT@Example.com ')).rejects.toThrow('does not match');
+    expect(admin.remove).toHaveBeenCalledTimes(1);
+    expect(list).toEqual([gmail]);
+
+    fail = false;
+    const state = await service.addAccount('outlook-work', 'IT@Example.com');
+    const added = list.find((item) => item.name === 'outlook-it-example-com');
+    expect(added?.args).toContain('--org-mode');
+    expect(added?.args.at(-1)).toBe('it@example.com');
+    expect(state.accounts.map((account) => account.email)).toContain('it@example.com');
+
+    await expect(service.addAccount('outlook-work', 'it@example.com')).rejects.toThrow('already added');
+    await expect(service.addAccount('gmail', 'not-an-address')).rejects.toThrow('not an email address');
   });
 
   it('sends the user’s own reply without the Windows dialog, and an agent’s hand-over through it', async () => {
