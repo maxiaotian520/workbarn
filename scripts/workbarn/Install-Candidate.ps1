@@ -234,6 +234,29 @@ function Update-Worker {
   } finally { Pop-Location }
   Move-Item -LiteralPath $temporary -Destination $target -Force
 }
+function Wait-Backend([string]$exe) {
+  # A window alone does not mean Workbarn works: its backend can refuse the database and exit (2026-12-16), and the
+  # window then only shows an error. The same backend process must listen for 10 seconds. A backend that is alive but
+  # still upgrading a large database gets up to 10 minutes; one that stays away for 90 seconds has failed.
+  $folder = (Split-Path $exe -Parent).TrimEnd('\') + '\'
+  $deadline = (Get-Date).AddMinutes(10)
+  $lastSeen = Get-Date
+  $steady = 0
+  $since = $null
+  while ((Get-Date) -lt $deadline) {
+    $core = @(Get-Process -Name workbarncore -ErrorAction SilentlyContinue |
+      Where-Object { $_.Path -and $_.Path.StartsWith($folder, [StringComparison]::OrdinalIgnoreCase) })
+    if ($core.Count) { $lastSeen = Get-Date }
+    $listening = @($core | Where-Object { Get-NetTCPConnection -State Listen -OwningProcess $_.Id -ErrorAction SilentlyContinue } | ForEach-Object Id)
+    if ($listening.Count -and $listening -contains $steady) {
+      if (((Get-Date) - $since).TotalSeconds -ge 10) { return $true }
+    } elseif ($listening.Count) { $steady = $listening[0]; $since = Get-Date }
+    else { $steady = 0 }
+    if (((Get-Date) - $lastSeen).TotalSeconds -ge 90) { return $false }
+    Start-Sleep -Seconds 2
+  }
+  return $false
+}
 function Wait-Release([string]$exe) {
   # A new-release process that shows up and exits again (e.g. because an old instance still holds the single-instance
   # lock) is not a successful start: require it to stay up with no Workbarn from any other release running.
@@ -268,6 +291,9 @@ try {
     Stop-Transcript | Out-Null
     exit 0
   }
+  # The data backup takes about 3 GB. Find out before anything is closed, not halfway through the switch.
+  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Clean-Leftovers.ps1') -NeedFreeGB 5
+  if ($LASTEXITCODE -eq 3) { throw 'Less than 5 GB free on the drive, also after removing build leftovers. Nothing was changed.' }
   Write-Host ('[1/4] Closing Workbarn before installing ' + $RunId + ' ...')
   $script:closing = $true
   Close-Workbarn
@@ -285,6 +311,8 @@ try {
   }
   & (Join-Path $PSScriptRoot 'Start-Platform.ps1')
   if (-not (Wait-Release $expectedExe)) { throw 'The new release did not start within 90 seconds.' }
+  Write-Host '      Waiting for the backend to answer ...'
+  if (-not (Wait-Backend $expectedExe)) { throw 'The window opened, but the backend does not run. See data\desktop\logs.' }
   Write-Host ('[4/4] Installed ' + $RunId + '. Workbarn is running from ' + $expectedExe) -ForegroundColor Green
   # Every installed release publishes its source (code only) to the git remote; a failed push never undoes the install.
   Write-Host '      Publishing the source to GitHub ...'
@@ -302,6 +330,10 @@ try {
       Remove-OldReleases
     } catch { Write-Warning ('Old releases not cleaned up; the next install retries: ' + $_.Exception.Message) }
   }
+  # Then what the build and its tests left behind, and the data backups beyond the newest two.
+  Write-Host '      Removing build and test leftovers ...'
+  try { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Clean-Leftovers.ps1') }
+  catch { Write-Warning ('Leftovers not cleaned up; the nightly run retries: ' + $_.Exception.Message) }
   Stop-Transcript | Out-Null
   # Success needs no terminal: close this window (launch with -NoExit only to keep it for debugging).
   Start-Sleep -Seconds 3

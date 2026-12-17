@@ -14,6 +14,12 @@ if(-not $ReleaseRoot.StartsWith($releaseBase,[StringComparison]::OrdinalIgnoreCa
 $running=Get-Process -Name Workbarn -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq (Join-Path $ReleaseRoot 'Workbarn.exe')}
 if($running){throw 'This release is running; use a new candidate directory.'}
 . (Join-Path $PSScriptRoot 'BuildEnvironment.ps1')
+# A build needs about 8 GB for tests, compiler output and the release; first clear what earlier builds left behind.
+$cleaner=Join-Path $PSScriptRoot 'Clean-Leftovers.ps1'
+if(Test-Path -LiteralPath $cleaner){
+  powershell -NoProfile -ExecutionPolicy Bypass -File $cleaner -PlatformRoot $platformRoot -NeedFreeGB 8
+  if($LASTEXITCODE -eq 3){throw 'Less than 8 GB free on the drive, also after removing build leftovers. Free some space, then build again.'}
+}
 $env:CI='true'
 function Confirm-Step([string]$label){if($LASTEXITCODE -ne 0){throw ($label+' failed: '+$LASTEXITCODE)}}
 $bundle=Join-Path $platformRoot 'resources\bundled-workbarncore\win32-x64'
