@@ -8,7 +8,7 @@ import FleetPage from './Fleet';
 /** Top-level desktop modules retain the existing conversation and settings routes. */
 export default function WorkbarnModules(): React.ReactElement {
   const location = useLocation();
-  if (location.pathname === '/apps') return <AppsPage />;
+  if (location.pathname === '/apps' || location.pathname.startsWith('/apps/')) return <AppsPage />;
   if (location.pathname === '/fleet') return <FleetPage />;
   if (location.pathname === '/improvements') return <SelfImprovementPage />;
   return location.pathname === '/workspace' ? <WorkspacePanel /> : <UpdateCenter />;

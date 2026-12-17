@@ -1,7 +1,16 @@
 import React, { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Navigate, Route, Routes, useLocation, useNavigate, type Location } from 'react-router-dom';
+import {
+  MemoryRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams,
+  type Location,
+} from 'react-router-dom';
 import { SWRConfig } from 'swr';
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/renderer/pages/conversation/utils/conversationCache', () => ({
@@ -11,6 +20,8 @@ vi.mock('@/common', () => ({ ipcBridge: { team: { get: { invoke: vi.fn(async () 
 import TabbedOutlet from '@/renderer/components/layout/Navigation/TabbedOutlet';
 import { TabRoutesContext, useAppTab } from '@/renderer/components/layout/Navigation/AppTabsContext';
 import {
+  appIdOfPath,
+  appTabPath,
   MAX_APP_TABS,
   removeTab,
   replaceTabState,
@@ -107,6 +118,19 @@ describe('tab model', () => {
     expect(next).toHaveLength(1);
     expect(next[0]).toMatchObject({ key: '/team/team-view', usedAt: 2, location: { state: null } });
   });
+  it('opens every installed app in its own tab, beside the app list', () => {
+    let tabs = upsertTab([], loc('/apps'), 1);
+    tabs = upsertTab(tabs, loc(appTabPath('app_cad')), 2);
+    tabs = upsertTab(tabs, loc(appTabPath('app_lab')), 3);
+    tabs = upsertTab(tabs, loc(appTabPath('app_cad'), TAB_SWITCH_STATE), 4);
+    expect(tabs.map((tab) => tab.key)).toEqual(['/apps', '/apps/app_cad', '/apps/app_lab']);
+    expect(tabs[1].usedAt).toBe(4);
+  });
+  it('reads the app back from its route, and nothing from other pages', () => {
+    expect(appIdOfPath(appTabPath('a b/c'))).toBe('a b/c');
+    expect(appIdOfPath('/apps/app_cad')).toBe('app_cad');
+    for (const path of ['/apps', '/apps/', '/conversation/x', '/apps/%E0%A4%A']) expect(appIdOfPath(path)).toBeNull();
+  });
   it('picks the most recently used tab after closing one', () => {
     const tabs = [
       { key: '/a', location: loc('/a'), usedAt: 3 },
@@ -137,6 +161,11 @@ function Counter({ name }: { name: string }): React.ReactElement {
     </div>
   );
 }
+function AppPage(): React.ReactElement {
+  const { appId } = useParams();
+  const { active } = useAppTab();
+  return <span data-testid={'app-' + appId}>{String(active)}</span>;
+}
 const routes = (
   <>
     <Route index element={<Navigate to='/guid' replace />} />
@@ -144,6 +173,8 @@ const routes = (
     <Route path='/updates' element={<Counter name='updates' />} />
     <Route path='/conversation/:id' element={<Counter name='chat' />} />
     <Route path='/team/:id' element={<Counter name='team' />} />
+    <Route path='/apps' element={<Counter name='apps' />} />
+    <Route path='/apps/:appId' element={<AppPage />} />
   </>
 );
 const renderTabs = (initial = '/'): ReturnType<typeof render> =>
@@ -226,6 +257,26 @@ describe('TabbedOutlet', () => {
     expect(openTabPaths()).toEqual(['/team/t1']);
     expect(screen.getByTestId('active-team').textContent).toBe('true');
     expect(screen.queryByTestId('page-chat')).toBeNull();
+  });
+  it('keeps several apps open at once, each in a tab named after it', async () => {
+    const request = vi.fn(async () => [
+      { id: 'app_cad', name: 'CAD' },
+      { id: 'app_lab', name: 'Lab' },
+    ]);
+    Object.assign(window, { workbarnAPI: { request } });
+    renderTabs('/apps');
+    act(() => navigateTo('/apps/app_cad'));
+    act(() => navigateTo('/apps/app_lab'));
+    expect(openTabPaths()).toEqual(['/apps', '/apps/app_cad', '/apps/app_lab']);
+    // The app in the background tab stays mounted (its view is parked, not closed).
+    expect(screen.getByTestId('app-app_cad').textContent).toBe('false');
+    expect(screen.getByTestId('app-app_lab').textContent).toBe('true');
+    expect(await screen.findByText('CAD')).toBeTruthy();
+    expect(await screen.findByText('Lab')).toBeTruthy();
+    fireEvent.click(screen.getByText('CAD'));
+    expect(screen.getByTestId('app-app_cad').textContent).toBe('true');
+    expect(screen.getByTestId('app-app_lab').textContent).toBe('false');
+    Reflect.deleteProperty(window, 'workbarnAPI');
   });
   it('falls back to a plain outlet outside the tabbed router', () => {
     render(

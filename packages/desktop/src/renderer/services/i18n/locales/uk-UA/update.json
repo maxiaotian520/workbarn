@@ -440,6 +440,7 @@
     "create": "Create an app",
     "install": "Add existing app",
     "open": "Open",
+    "missing": "Цього застосунку більше немає в бібліотеці застосунків",
     "online": "Running",
     "offline": "Offline",
     "project": "Project",

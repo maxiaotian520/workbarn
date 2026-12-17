@@ -3797,6 +3797,7 @@ export type I18nKey =
   | 'update.apps.launchHint'
   | 'update.apps.memory'
   | 'update.apps.microphone'
+  | 'update.apps.missing'
   | 'update.apps.name'
   | 'update.apps.offline'
   | 'update.apps.offlineHint'

@@ -440,6 +440,7 @@
     "create": "建立新應用",
     "install": "接入既有應用",
     "open": "開啟應用",
+    "missing": "這個應用已不在應用庫裡",
     "online": "运行中",
     "offline": "未连接",
     "project": "進入專案",

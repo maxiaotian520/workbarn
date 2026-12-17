@@ -440,6 +440,7 @@
     "create": "Create an app",
     "install": "Add existing app",
     "open": "Open",
+    "missing": "This app is no longer in the app library",
     "online": "Running",
     "offline": "Offline",
     "project": "Project",

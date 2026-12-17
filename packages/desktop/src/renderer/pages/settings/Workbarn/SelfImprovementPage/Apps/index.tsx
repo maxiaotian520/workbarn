@@ -8,6 +8,7 @@ import {
   Message,
   Popconfirm,
   Space,
+  Spin,
   Tag,
   Tooltip,
   Typography,
@@ -18,6 +19,7 @@ import { Communication } from '@icon-park/react';
 import type { InstalledApp } from '@/common/platformTypes';
 import { useResizableSplit } from '@/renderer/hooks/ui/useResizableSplit';
 import { useIsActiveTab } from '@/renderer/components/layout/Navigation/AppTabsContext';
+import { appIdOfPath, APPS_LIST_KEY, appTabPath } from '@/renderer/components/layout/Navigation/tabModel';
 import SettingsPageHeader from '../../../components/SettingsPageHeader';
 import InstallApp from './InstallApp';
 import AppChatDock from './AppChatDock';
@@ -34,7 +36,10 @@ export default function AppsPage(): React.ReactElement {
   const navigate = useNavigate();
   const location = useLocation();
   const [apps, setApps] = useState<InstalledApp[]>([]);
-  const [selected, setSelected] = useState<string | null>((location.state as { appId?: string } | null)?.appId || null);
+  const [loaded, setLoaded] = useState(false);
+  // Every app opens in its own tab (`/apps/<id>`), so several stay open side by side; `/apps` is the list.
+  const selected = appIdOfPath(location.pathname);
+  const openApp = useCallback((id: string): void => void navigate(appTabPath(id)), [navigate]);
   const [installing, setInstalling] = useState(false);
   const [editing, setEditing] = useState<InstalledApp | undefined>();
   const [busy, setBusy] = useState(false);
@@ -43,15 +48,19 @@ export default function AppsPage(): React.ReactElement {
   const current = apps.find((app) => app.id === selected);
   const extension = extensionApps.find((app) => app.id === selected);
   const dock = useAppDock(current?.id);
-  // Asked to show an app (and one of its dock conversations, e.g. opened from a notification): also when this page
-  // is already open in its tab.
+  // Asked to show one of the app's dock conversations (e.g. opened from a notification): also when the app is
+  // already open in its tab. An older link to the list naming an app (`/apps` + `appId`) opens the app's own tab.
   const request = location.state as { appId?: string; appConversation?: string } | null;
   const { reveal } = dock;
   useEffect(() => {
-    if (!request?.appId) return;
-    setSelected(request.appId);
-    if (request.appConversation) reveal(request.appId, request.appConversation);
-  }, [location.key, request?.appId, request?.appConversation, reveal]);
+    if (!selected && request?.appId) {
+      void navigate(appTabPath(request.appId), {
+        state: request.appConversation ? { appConversation: request.appConversation } : null,
+      });
+      return;
+    }
+    if (selected && request?.appConversation) reveal(selected, request.appConversation);
+  }, [location.key, selected, request?.appId, request?.appConversation, reveal, navigate]);
   const { splitRatio: dockWidth, createDragHandle: createDockHandle } = useResizableSplit({
     unit: 'px',
     defaultWidth: DOCK_WIDTH.default,
@@ -62,6 +71,8 @@ export default function AppsPage(): React.ReactElement {
   const reload = useCallback(async (): Promise<void> => {
     const rows = (await window.workbarnAPI?.request('appsList')) as InstalledApp[];
     setApps(rows || []);
+    setLoaded(true);
+    await mutate(APPS_LIST_KEY, rows || [], { revalidate: false });
     await mutate('workbarn.projects');
     const results = await Promise.all(
       (rows || []).map(
@@ -123,7 +134,7 @@ export default function AppsPage(): React.ReactElement {
           actions={
             <Space>
               {selected && (
-                <Button onClick={() => setSelected(null)} data-testid='apps-back'>
+                <Button onClick={() => void navigate('/apps')} data-testid='apps-back'>
                   {t('update.apps.allApps')}
                 </Button>
               )}
@@ -185,12 +196,19 @@ export default function AppsPage(): React.ReactElement {
         </div>
       ) : extension ? (
         <extension.Component />
+      ) : selected ? (
+        // An app tab whose app is still being looked up, or was removed from the library meanwhile.
+        loaded ? (
+          <Empty className='m-24px' description={t('update.apps.missing')} data-testid='app-missing' />
+        ) : (
+          <Spin className='m-24px' />
+        )
       ) : (
         <div className={styles.grid}>
           {!apps.length && !extensionApps.length && <Empty description={t('update.apps.empty')} />}
           {extensionApps.map((app) => (
             <Card key={app.id} title={app.name}>
-              <Button onClick={() => setSelected(app.id)}>{t('update.apps.open')}</Button>
+              <Button onClick={() => openApp(app.id)}>{t('update.apps.open')}</Button>
             </Card>
           ))}
           {apps.map((app) => (
@@ -207,7 +225,7 @@ export default function AppsPage(): React.ReactElement {
               <Typography.Paragraph type='secondary'>{app.url}</Typography.Paragraph>
               <Typography.Paragraph className={styles.path}>{app.workspace}</Typography.Paragraph>
               <div className={styles.toolbar}>
-                <Button type='primary' data-testid={'app-open-' + app.id} onClick={() => setSelected(app.id)}>
+                <Button type='primary' data-testid={'app-open-' + app.id} onClick={() => openApp(app.id)}>
                   {t('update.apps.open')}
                 </Button>
                 <Button onClick={() => openProject(app)}>{t('update.apps.project')}</Button>

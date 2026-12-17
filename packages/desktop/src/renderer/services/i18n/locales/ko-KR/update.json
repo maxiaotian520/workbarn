@@ -440,6 +440,7 @@
     "create": "Create an app",
     "install": "Add existing app",
     "open": "Open",
+    "missing": "이 앱은 더 이상 앱 라이브러리에 없습니다",
     "online": "Running",
     "offline": "Offline",
     "project": "Project",

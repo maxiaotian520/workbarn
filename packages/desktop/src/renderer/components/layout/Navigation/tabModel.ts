@@ -55,10 +55,28 @@ const PAGE_PATHS = new Set([
   '/scheduled',
   '/test/components',
 ]);
-const ITEM_PREFIXES = ['/conversation/', '/scheduled/', ...(TEAM_MODE_ENABLED ? ['/team/'] : [])];
+const ITEM_PREFIXES = ['/conversation/', '/scheduled/', '/apps/', ...(TEAM_MODE_ENABLED ? ['/team/'] : [])];
+
+const APP_PREFIX = '/apps/';
+
+/** SWR cache key of the installed apps: the app list keeps it current, app tabs take their names from it. */
+export const APPS_LIST_KEY = 'workbarn.apps';
+
+/** Route of one installed app: each app opens in its own tab, so several can stay open side by side. */
+export const appTabPath = (appId: string): `/apps/${string}` => `/apps/${encodeURIComponent(appId)}`;
+
+/** The app shown by an app route (`/apps/<id>`), or null for the app list and every other page. */
+export function appIdOfPath(pathname: string): string | null {
+  if (!pathname.startsWith(APP_PREFIX) || pathname.length <= APP_PREFIX.length) return null;
+  try {
+    return decodeURIComponent(pathname.slice(APP_PREFIX.length));
+  } catch {
+    return null;
+  }
+}
 
 /**
- * Tab identity for a route: every conversation, team, task and module page is its own tab,
+ * Tab identity for a route: every conversation, team, task, installed app and module page is its own tab,
  * while all `/settings/*` pages share one Settings tab. Returns null for redirect-only paths.
  */
 export function tabKeyForPath(pathname: string): string | null {

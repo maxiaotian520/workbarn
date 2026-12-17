@@ -9,6 +9,7 @@ import { useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ipcBridge } from '@/common';
 import type { DeskOpenTarget } from '@/common/platformTypes';
+import { appTabPath } from '@/renderer/components/layout/Navigation/tabModel';
 
 /** Pages a notification may open besides a conversation. */
 const NOTIFICATION_ROUTES = new Set(['/inbox']);
@@ -24,8 +25,8 @@ export function deskTargetRoute(target: DeskOpenTarget): { path: string; state?:
   if (target.kind === 'message' && target.key) return { path: '/inbox', state: { inboxMail: target.key } };
   if (target.kind === 'inbox') return { path: '/inbox' };
   if (target.kind === 'cron' && target.jobId) return { path: `/scheduled/${encodeURIComponent(target.jobId)}` };
-  // The application library opens the application named in the navigation state.
-  if (target.kind === 'app' && target.appId) return { path: '/apps', state: { appId: target.appId } };
+  // An application opens in its own tab.
+  if (target.kind === 'app' && target.appId) return { path: appTabPath(target.appId) };
   if (target.kind === 'newConversation') return { path: '/guid' };
   return null;
 }

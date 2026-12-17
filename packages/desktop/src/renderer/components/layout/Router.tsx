@@ -100,6 +100,7 @@ const PanelRoute: React.FC<{ layout: React.ReactElement }> = ({ layout }) => {
       <Route path='/guid' element={withRouteFallback(Guid)} />
       <Route path='/code' element={<CodeRedirect />} />
       <Route path='/apps' element={withRouteFallback(WorkbarnModules)} />
+      <Route path='/apps/:appId' element={withRouteFallback(WorkbarnModules)} />
       <Route path='/updates' element={withRouteFallback(WorkbarnModules)} />
       <Route path='/improvements' element={withRouteFallback(WorkbarnModules)} />
       <Route path='/workspace' element={withRouteFallback(WorkbarnModules)} />

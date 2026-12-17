@@ -61,7 +61,7 @@ describe('where the main window goes for a desk assistant item', () => {
   });
 
   it('opens an application on the application library, which shows the one it is asked for', () => {
-    expect(deskTargetRoute({ kind: 'app', appId: 'shop' })).toEqual({ path: '/apps', state: { appId: 'shop' } });
+    expect(deskTargetRoute({ kind: 'app', appId: 'shop' })).toEqual({ path: '/apps/shop' });
   });
 
   it('goes nowhere for a scheduled task or an application without its id', () => {
@@ -100,7 +100,7 @@ describe('the main window following the desk assistant', () => {
   it('opens the application a double-clicked application row names', () => {
     renderHook(() => useNotificationClick());
     send({ kind: 'app', appId: 'shop' });
-    expect(hooks.navigate).toHaveBeenCalledWith('/apps', { state: { appId: 'shop' } });
+    expect(hooks.navigate).toHaveBeenCalledWith('/apps/shop', undefined);
   });
 
   it('opens the detail page of a double-clicked scheduled task', () => {

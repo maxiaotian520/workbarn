@@ -440,6 +440,7 @@
     "create": "Create an app",
     "install": "Add existing app",
     "open": "Open",
+    "missing": "Bu uygulama artık uygulama kitaplığında değil",
     "online": "Running",
     "offline": "Offline",
     "project": "Project",

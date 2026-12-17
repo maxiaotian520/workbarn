@@ -10,6 +10,7 @@ import { ipcBridge } from '@/common';
 import type { TChatConversation } from '@/common/config/storage';
 import { addEventListener } from '@/renderer/utils/emitter';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
+import { appTabPath } from '@/renderer/components/layout/Navigation/tabModel';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 
 /**
@@ -347,7 +348,10 @@ export const appDockOf = (conversation: { extra?: unknown }): string | undefined
   return typeof app === 'string' && app ? app : undefined;
 };
 
-export type ConversationHome = { path: '/apps' | '/inbox' | '/improvements'; state: Record<string, string> };
+export type ConversationHome = {
+  path: `/apps/${string}` | '/inbox' | '/improvements';
+  state: Record<string, string>;
+};
 
 /**
  * The page a conversation lives on when it is not a main-page conversation: an app's 「项目对话」 dock, the Messages
@@ -363,7 +367,7 @@ export const conversationHomeOf = (conversation: { id: string; extra?: unknown }
   const root =
     typeof extra.workbarn_thread === 'string' && extra.workbarn_thread ? extra.workbarn_thread : conversation.id;
   const app = appDockOf(conversation);
-  if (app) return { path: '/apps', state: { appId: app, appConversation: root } };
+  if (app) return { path: appTabPath(app), state: { appConversation: root } };
   const inbox = typeof extra.workbarn_inbox === 'string' ? extra.workbarn_inbox : '';
   if (inbox === 'all') return { path: '/inbox', state: { inboxConversation: root } };
   if (inbox) return { path: '/inbox', state: { inboxMail: inbox } };

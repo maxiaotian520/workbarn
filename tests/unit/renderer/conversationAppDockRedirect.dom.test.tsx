@@ -55,9 +55,9 @@ describe("an app's dock conversation opened in the main window", () => {
     mocks.conversation.mockResolvedValue(labPart);
     renderIndex();
     await waitFor(() =>
-      expect(mocks.navigate).toHaveBeenCalledWith('/apps', {
+      expect(mocks.navigate).toHaveBeenCalledWith('/apps/app_lab', {
         replace: true,
-        state: { workbarnReplaceTab: '/conversation/part-2', appId: 'app_lab', appConversation: 'root-1' },
+        state: { workbarnReplaceTab: '/conversation/part-2', appConversation: 'root-1' },
       })
     );
     // It is never shown as a main-window conversation, not even for a moment.

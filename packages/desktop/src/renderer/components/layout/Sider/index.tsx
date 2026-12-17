@@ -226,7 +226,7 @@ const Sider: React.FC<SiderProps> = ({ onSessionClick, collapsed = false }) => {
                 className={classNames(
                   siderStyles.platformEntry,
                   collapsed && siderStyles.platformEntryCollapsed,
-                  pathname === '/apps' && siderStyles.platformEntryActive
+                  (pathname === '/apps' || pathname.startsWith('/apps/')) && siderStyles.platformEntryActive
                 )}
                 icon={
                   <span className={siderStyles.platformEntryIcon}>

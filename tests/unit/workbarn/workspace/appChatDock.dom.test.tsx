@@ -1,7 +1,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import { WORKBARN_CONTEXT_START, stripWorkbarnContext, type AppChatContext } from '@/common/platformTypes';
 
@@ -423,6 +423,42 @@ describe('app list refresh', () => {
       window.dispatchEvent(new Event('focus'));
     });
     expect(hooks.request).not.toHaveBeenCalledWith('appsList');
+  });
+});
+
+describe('one tab per app', () => {
+  function Where(): React.ReactElement {
+    return <span data-testid='where'>{useLocation().pathname}</span>;
+  }
+  const at = (path: string) =>
+    render(
+      swr(
+        <MemoryRouter initialEntries={[path]}>
+          <AppsPage />
+          <Where />
+        </MemoryRouter>
+      )
+    );
+
+  it("opens an app in its own tab, so the list's tab stays the list", async () => {
+    at('/apps');
+    fireEvent.click(await screen.findByTestId('app-open-' + APP.id));
+    expect(screen.getByTestId('where')).toHaveTextContent('/apps/app_lab');
+    expect(await screen.findByTestId('app-native-surface')).toBeInTheDocument();
+  });
+
+  it('shows the app its tab names, and 「所有应用」 goes to the list', async () => {
+    at('/apps/app_lab');
+    expect(await screen.findByTestId('app-native-surface')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('apps-back'));
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/apps$/);
+    expect(await screen.findByTestId('app-open-' + APP.id)).toBeInTheDocument();
+  });
+
+  it('says so when the app of a tab was removed from the library', async () => {
+    at('/apps/app_gone');
+    expect(await screen.findByTestId('app-missing')).toBeInTheDocument();
+    expect(screen.queryByTestId('app-native-surface')).toBeNull();
   });
 });
 

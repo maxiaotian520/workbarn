@@ -16,7 +16,8 @@ import {
   type ActivityRow,
 } from './BackgroundActivity/useBackgroundActivity';
 import styles from './TabBar.module.css';
-import type { AppTab } from './tabModel';
+import type { InstalledApp } from '@/common/platformTypes';
+import { appIdOfPath, APPS_LIST_KEY, type AppTab } from './tabModel';
 
 type Props = {
   tabs: AppTab[];
@@ -44,13 +45,20 @@ function TabTitle({ tab, activity }: { tab: AppTab; activity: Map<string, Activi
   const pathname = tab.location.pathname;
   const conversationId = pathname.startsWith('/conversation/') ? pathname.slice('/conversation/'.length) : null;
   const teamId = pathname.startsWith('/team/') ? pathname.slice('/team/'.length) : null;
+  const appId = appIdOfPath(pathname);
   const { data: conversation } = useSWR(conversationId ? `conversation/${conversationId}` : null, () =>
     getConversationOrNull(conversationId!)
   );
   const { data: team } = useSWR(teamId ? `team/${teamId}` : null, () => ipcBridge.team.get.invoke({ id: teamId! }));
+  // The app list page keeps this list current; a tab opened straight onto an app reads it once.
+  const { data: apps } = useSWR(
+    appId ? APPS_LIST_KEY : null,
+    async () => ((await window.workbarnAPI?.request('appsList')) as InstalledApp[] | undefined) ?? []
+  );
   let label: string;
   if (conversationId) label = conversation?.name || t('conversation.welcome.newConversation');
   else if (teamId) label = team?.name || t('team.sider.title');
+  else if (appId) label = apps?.find((app) => app.id === appId)?.name || t('update.apps.title');
   else if (tab.key === 'settings')
     label = pathname.startsWith('/settings/tools') ? t('update.workbarn.connections') : t('settings.title');
   else if (pathname.startsWith('/scheduled')) label = t('cron.scheduledTasks');
