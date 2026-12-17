@@ -13,13 +13,16 @@ import { announceShot, overlayPageReady, resetOverlays, showOverlay, warmOverlay
 /**
  * One screen ask session: from the moment Alt was held (or `screenAskStart`) until the user asks, cancels, or
  * leaves it alone for ten minutes. The screenshots of all displays are taken first, before any overlay is shown,
- * and kept in memory for this session only.
+ * and kept in memory for this session only. Taking them needs more than half a second, so it already starts while
+ * Alt is still being held (`captureEarly`); when Alt is let go too soon those pictures are dropped unused.
  */
 
 /** A session nobody touches for this long ends by itself. */
 export const SESSION_IDLE_MS = 10 * 60_000;
 /** An overlay that got its shot but never says it drew it: the session is given up (the next Alt works again). */
 export const SHOT_READY_TIMEOUT_MS = 8_000;
+/** Screenshots taken while Alt was still being held are used up to this age, then dropped. */
+export const EARLY_SHOT_MAX_AGE_MS = 1_500;
 
 type Shot = { image: NativeImage; display: Display };
 
@@ -36,8 +39,11 @@ type Session = {
   readyTimer: NodeJS.Timeout | null;
 };
 
+type EarlyShots = { layout: string; shots: Promise<Map<string, Shot>>; timer: NodeJS.Timeout };
+
 let session: Session | null = null;
 let starting = false;
+let early: EarlyShots | null = null;
 
 /** The id of the session under way, or ''. */
 export const activeSessionId = (): string => session?.id ?? '';
@@ -72,6 +78,36 @@ export async function captureDisplays(displays: Display[]): Promise<Map<string, 
   return shots;
 }
 
+const layoutOf = (displays: Display[]): string =>
+  JSON.stringify(displays.map(({ id, bounds, scaleFactor }) => [id, bounds, scaleFactor]));
+
+function dropEarly(): void {
+  if (early) clearTimeout(early.timer);
+  early = null;
+}
+
+/** Alt alone is being held: the screenshots are taken now, so they are there when it was held long enough. */
+export function captureEarly(): void {
+  if (session || starting) return;
+  dropEarly();
+  const displays = screen.getAllDisplays();
+  const shots = captureDisplays(displays);
+  // A failure here is not the end: the session then takes its own screenshots.
+  shots.catch(() => {});
+  const timer = setTimeout(dropEarly, EARLY_SHOT_MAX_AGE_MS);
+  timer.unref?.();
+  early = { layout: layoutOf(displays), shots, timer };
+}
+
+/** The screenshots taken by `captureEarly`, when they are recent and the displays are still the same. */
+async function takeEarly(displays: Display[]): Promise<Map<string, Shot> | null> {
+  const taken = early;
+  dropEarly();
+  if (!taken || taken.layout !== layoutOf(displays)) return null;
+  const shots = await taken.shots.catch((): null => null);
+  return shots?.size ? shots : null;
+}
+
 function touch(current: Session): void {
   if (current.idleTimer) clearTimeout(current.idleTimer);
   current.idleTimer = setTimeout(() => {
@@ -82,10 +118,12 @@ function touch(current: Session): void {
 
 /**
  * Starts a session: screenshots first, then the overlays are told. Returns the session id, or null when a session
- * is already under way (holding Alt again then does nothing) or nothing could be captured.
+ * is already under way (holding Alt again then does nothing) or nothing could be captured. `useEarly`: Alt was held,
+ * so the screenshots taken during the hold are the ones to show.
  */
 export async function startSession(
-  remembered: () => Promise<{ mode: ScreenAskMode; lastAgent: string }>
+  remembered: () => Promise<{ mode: ScreenAskMode; lastAgent: string }>,
+  useEarly = false
 ): Promise<string | null> {
   if (session || starting) return null;
   starting = true;
@@ -93,7 +131,7 @@ export async function startSession(
     const displays = screen.getAllDisplays();
     const pointer = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     // Before any overlay is shown (warm overlays are hidden, so they are not in the picture).
-    const shots = await captureDisplays(displays);
+    const shots = (useEarly ? await takeEarly(displays) : null) ?? (await captureDisplays(displays));
     if (!shots.size) return null;
     const { mode, lastAgent } = await remembered();
     const current: Session = {
@@ -169,6 +207,7 @@ export const isCurrentSession = (sessionId: string): boolean => Boolean(session 
 export function endSession(): void {
   const current = session;
   session = null;
+  dropEarly();
   if (current) {
     if (current.idleTimer) clearTimeout(current.idleTimer);
     if (current.readyTimer) clearTimeout(current.readyTimer);

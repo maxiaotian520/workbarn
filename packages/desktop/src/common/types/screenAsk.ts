@@ -90,10 +90,10 @@ export type ScreenAskAnswerOp =
 export type ScreenAskSettings = {
   /** Holding Alt alone starts a screen ask. Default true. */
   enabled: boolean;
-  /** How long Alt must be held, in milliseconds (500–3000). Default 1000. */
+  /** How long Alt must be held, in milliseconds (500–3000). Default 800. */
   holdMs: number;
 };
 
-export const SCREEN_ASK_DEFAULT_HOLD_MS = 1000;
+export const SCREEN_ASK_DEFAULT_HOLD_MS = 800;
 export const SCREEN_ASK_MIN_HOLD_MS = 500;
 export const SCREEN_ASK_MAX_HOLD_MS = 3000;

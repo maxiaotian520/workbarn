@@ -482,20 +482,51 @@ describe('asking', () => {
 });
 
 describe('the Alt key and the settings', () => {
-  it('starts the watcher at startup; `arm` warms the overlays and `hold` starts a session once', async () => {
+  it('starts the watcher at startup; `arm` gets shots and overlays ready and `hold` starts a session once', async () => {
     await screenAsk.startScreenAsk();
     const [watcher] = hooks.watchers;
-    expect(watcher).toMatchObject({ running: true, holdMs: 1000 });
+    expect(watcher).toMatchObject({ running: true, holdMs: 800 });
     watcher.onSignal('arm');
     expect(overlays()).toHaveLength(2);
-    expect(hooks.captures).toBe(0);
+    expect(hooks.captures).toBe(1);
+    expect(hooks.visibleAtCapture).toEqual([false]);
+    await pagesLoaded();
+    expect(shotEvents(overlayOn(1))).toHaveLength(0);
+    // The screenshots taken during the hold are used: nothing is captured again.
     watcher.onSignal('hold');
-    await vi.waitFor(() => expect(hooks.captures).toBe(1));
+    await vi.waitFor(() => expect(shotEvents(overlayOn(1))).toHaveLength(1));
+    expect(hooks.captures).toBe(1);
     // Holding Alt again during the session does nothing.
     watcher.onSignal('hold');
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(hooks.captures).toBe(1);
     expect(overlays()).toHaveLength(2);
+  });
+
+  it('takes new screenshots when the early ones are too old or the displays changed', async () => {
+    vi.useFakeTimers();
+    await screenAsk.startScreenAsk();
+    const [watcher] = hooks.watchers;
+    watcher.onSignal('arm');
+    vi.advanceTimersByTime(1_500);
+    watcher.onSignal('hold');
+    await vi.waitFor(() => expect(hooks.captures).toBe(2));
+    await pagesLoaded();
+    const [{ data }] = shotEvents(overlayOn(1)) as Array<{ data: { session: string } }>;
+    await request('screenAskCancel', { session: data.session }, senderOf(overlayOn(1)));
+
+    watcher.onSignal('arm');
+    expect(hooks.captures).toBe(3);
+    hooks.displays = [{ ...hooks.displays[0], scaleFactor: 2 }, hooks.displays[1]];
+    watcher.onSignal('hold');
+    await vi.waitFor(() => expect(hooks.captures).toBe(4));
+  });
+
+  it('never shows the early screenshots when started without the Alt key', async () => {
+    await screenAsk.startScreenAsk();
+    hooks.watchers[0].onSignal('arm');
+    expect(await request('screenAskStart')).not.toBeNull();
+    expect(hooks.captures).toBe(2);
   });
 
   it('brings the overlay that takes the keyboard to the front through the watcher', async () => {
@@ -524,7 +555,7 @@ describe('the Alt key and the settings', () => {
   });
 
   it('reads and saves the settings, and applies them at once', async () => {
-    expect(await request('screenAskSettings')).toEqual({ enabled: true, holdMs: 1000 });
+    expect(await request('screenAskSettings')).toEqual({ enabled: true, holdMs: 800 });
     hooks.config['screenAsk.holdMs'] = 99999;
     expect(await request('screenAskSettings')).toEqual({ enabled: true, holdMs: 3000 });
     await screenAsk.startScreenAsk();

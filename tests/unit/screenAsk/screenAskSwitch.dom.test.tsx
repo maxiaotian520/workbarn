@@ -8,6 +8,7 @@ vi.mock('react-i18next', () => {
   return { useTranslation: () => ({ t, i18n: { language: 'zh-CN' } }) };
 });
 
+import { SCREEN_ASK_DEFAULT_HOLD_MS } from '@/common/types/screenAsk';
 import ScreenAskSwitch, {
   HOLD_CHOICES,
 } from '@renderer/components/settings/SettingsModal/contents/SystemModalContent/ScreenAskSwitch';
@@ -36,8 +37,9 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('screen ask settings', () => {
-  it('offers 0.5 s to 3 s in half seconds', () => {
-    expect(HOLD_CHOICES).toEqual([500, 1000, 1500, 2000, 2500, 3000]);
+  it('offers 0.5 s to 3 s, the default among them', () => {
+    expect(HOLD_CHOICES).toEqual([500, 800, 1000, 1500, 2000, 2500, 3000]);
+    expect(HOLD_CHOICES).toContain(SCREEN_ASK_DEFAULT_HOLD_MS);
   });
 
   it('shows the stored settings once they are read', async () => {

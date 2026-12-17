@@ -26,6 +26,7 @@ import {
 } from './answerWindows';
 import {
   activeSessionId,
+  captureEarly,
   endSession,
   isCurrentSession,
   sessionReady,
@@ -102,11 +103,13 @@ async function remembered(): Promise<{ mode: ScreenAskMode; lastAgent: string }>
 
 function onSignal(signal: AltHoldSignal): void {
   if (signal === 'arm') {
-    // Alt alone is being held: the overlays get ready while the user keeps holding.
-    if (!activeSessionId()) warmOverlays();
+    // Alt alone is being held: the screenshots and the overlays get ready while the user keeps holding.
+    if (activeSessionId()) return;
+    captureEarly();
+    warmOverlays();
     return;
   }
-  void startScreenAskCapture().catch((error: unknown) => console.warn('[ScreenAsk] capture failed:', error));
+  void startSession(remembered, true).catch((error: unknown) => console.warn('[ScreenAsk] capture failed:', error));
 }
 
 /** Starts the key watcher (Windows, packaged, not in validation runs). */
@@ -132,7 +135,7 @@ function stopWatcher(): void {
   watcher = null;
 }
 
-/** Starts a screen ask now (Alt was held, the tray menu, or `screenAskStart`). Null when one is under way. */
+/** Starts a screen ask now (the tray menu or `screenAskStart`). Null when one is under way. */
 export async function startScreenAskCapture(): Promise<string | null> {
   return startSession(remembered);
 }

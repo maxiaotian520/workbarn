@@ -9,12 +9,16 @@ import {
 } from '@/common/types/screenAsk';
 import { readScreenAskSettings, writeScreenAskSettings } from '@renderer/pages/screenAsk/screenAskApi';
 
-/** The hold times offered: 0.5 s to 3 s in steps of 0.5 s. */
-const HOLD_STEP_MS = 500;
-export const HOLD_CHOICES: number[] = Array.from(
-  { length: (SCREEN_ASK_MAX_HOLD_MS - SCREEN_ASK_MIN_HOLD_MS) / HOLD_STEP_MS + 1 },
-  (_, index) => SCREEN_ASK_MIN_HOLD_MS + index * HOLD_STEP_MS
-);
+/** The hold times offered, shortest to longest. */
+export const HOLD_CHOICES: readonly number[] = [
+  SCREEN_ASK_MIN_HOLD_MS,
+  SCREEN_ASK_DEFAULT_HOLD_MS,
+  1000,
+  1500,
+  2000,
+  2500,
+  SCREEN_ASK_MAX_HOLD_MS,
+];
 
 const isSettings = (value: unknown): value is ScreenAskSettings => {
   const row = value as Partial<ScreenAskSettings> | null;
