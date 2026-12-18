@@ -3,7 +3,7 @@ import {
   AUTO_BRAIN_SYSTEM_PROMPT,
   BRAIN_SYSTEM_PROMPT,
   CHECK_TIER_TEXT,
-  capRoutineEffort,
+  capAutoEffort,
   validateBrainResult,
   type BrainRequest,
 } from '@/process/services/workbarn/updates/routing/brain';
@@ -30,11 +30,11 @@ describe('light work by what the run asks for (weekly maintenance 2026-12-06)', 
   });
 
   it('caps a recurring job above high to high, or medium when high is not offered', () => {
-    expect(capRoutineEffort('xhigh', ['low', 'medium', 'high', 'xhigh'])).toBe('high');
-    expect(capRoutineEffort('max', ['low', 'medium', 'max'])).toBe('medium');
-    expect(capRoutineEffort('ultracode', ['ultracode'])).toBeUndefined();
-    expect(capRoutineEffort('medium', ['low', 'medium', 'high'])).toBe('medium');
-    expect(capRoutineEffort(undefined, ['low'])).toBeUndefined();
+    expect(capAutoEffort('xhigh', ['low', 'medium', 'high', 'xhigh'])).toBe('high');
+    expect(capAutoEffort('max', ['low', 'medium', 'max'])).toBe('medium');
+    expect(capAutoEffort('ultracode', ['ultracode'])).toBeUndefined();
+    expect(capAutoEffort('medium', ['low', 'medium', 'high'])).toBe('medium');
+    expect(capAutoEffort(undefined, ['low'])).toBeUndefined();
   });
 
   it('never lets the brain give a routine job xhigh or max', () => {
@@ -53,12 +53,23 @@ describe('light work by what the run asks for (weekly maintenance 2026-12-06)', 
     ).toMatchObject({ effort: 'medium' });
   });
 
-  it('leaves other kinds alone (a critical chat may still use xhigh)', () => {
-    expect(
-      validateBrainResult(
-        { model: 'gpt-6.1-sol', effort: 'xhigh', complexity: 'critical', reason: '数据迁移' },
-        codexRoutine({ kind: 'chat' })
-      )
-    ).toMatchObject({ effort: 'xhigh' });
+  it('caps every automatic choice at high, whatever is allocated (weekly maintenance 2026-12-14)', () => {
+    for (const kind of ['chat', 'team-member', 'team-lead'] as const)
+      for (const effort of ['xhigh', 'max', 'ultra'])
+        expect(
+          validateBrainResult(
+            { model: 'gpt-6.1-sol', effort, complexity: 'critical', reason: '数据迁移' },
+            codexRoutine({ kind })
+          )
+        ).toMatchObject({ effort: 'high' });
+    expect(BRAIN_SYSTEM_PROMPT).toMatch(/Never choose xhigh, max, ultra, ultracode or persistent/);
+    expect(BRAIN_SYSTEM_PROMPT).not.toMatch(/critical -> strongest model \+ xhigh/);
+  });
+
+  it('sends scheduled recaps to the standard model at medium, and long-document work to Codex', () => {
+    expect(CHECK_TIER_TEXT).toMatch(/Scheduled reviews and recaps .*sonnet, medium/);
+    expect(AUTO_BRAIN_SYSTEM_PROMPT).toMatch(
+      /translating an existing long document or PDF, a test checklist, a handover note/
+    );
   });
 });

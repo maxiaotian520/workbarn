@@ -51,6 +51,14 @@ export const DEFAULT_AUTO_SCENARIOS: AutoScenario[] = [
     effort: 'medium',
     note: 'high only when sources conflict',
   },
+  {
+    // Weekly maintenance 2026-12-14: a daily recap kept running on Opus at about 650k tokens a run.
+    when: 'scheduled reviews and recaps: daily or weekly retrospectives, summarising new messages or records into lessons',
+    brand: 'claude',
+    model: 'sonnet',
+    effort: 'medium',
+    note: 'go up only when the records contradict each other',
+  },
   { when: 'small code change: one file, a clear small bug', brand: 'claude', model: 'sonnet', effort: 'medium' },
   {
     // gpt-6.3-astra (2026-12-11): the strongest Codex model; medium matches 6.2-astra at max (user request 2026-12-12).
@@ -70,7 +78,7 @@ export const DEFAULT_AUTO_SCENARIOS: AutoScenario[] = [
   { when: 'dispatcher of a big job split into parallel parts', brand: 'claude', model: 'opus', effort: 'high' },
   { when: 'drawing, editing or reading images and screenshots', brand: 'codex', model: '', effort: '' },
   {
-    when: 'dedicated writing: articles, reports, long emails, rewriting and polishing',
+    when: 'dedicated writing: articles, reports, long emails, rewriting and polishing; revising, extending or translating long documents and PDFs; test checklists, handover notes, analysis reports',
     brand: 'codex',
     model: 'gpt-6.1-sol',
     effort: 'medium',

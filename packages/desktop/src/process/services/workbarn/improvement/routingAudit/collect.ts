@@ -24,7 +24,42 @@ export type AuditTurn = {
   complaint: boolean;
   /** The next message is Workbarn's automatic follow-up: this answer ended without finishing or saying so. */
   unfinished: boolean;
+  /**
+   * Who set the model and effort of this turn: `auto` = Workbarn's Auto agent chose them (the allocation rules apply),
+   * `conversation` = the conversation's own setting, picked by the user or left at the default (Auto was off), or
+   * `unknown` when no turn record matched.
+   */
+  chosenBy?: TurnChooser;
 };
+export type TurnChooser = 'auto' | 'conversation' | 'unknown';
+/** A turn record this far from the message start still belongs to it. */
+const TURN_RECORD_SLACK_MS = 120_000;
+
+/** Start times of the turns of one conversation that Auto chose, and of all recorded turns (`data/platform/turns`). */
+function readTurnRecords(directory: string | undefined, conversationId: string): Array<{ at: number; auto: boolean }> {
+  if (!directory || !/^[A-Za-z0-9_-]{1,80}$/.test(conversationId)) return [];
+  try {
+    const rows = JSON.parse(fs.readFileSync(`${directory}/${conversationId}.json`, 'utf8')) as unknown;
+    return (Array.isArray(rows) ? rows : [])
+      .map((row) => row as { at?: unknown; auto?: unknown })
+      .filter((row) => Number.isFinite(Number(row.at)))
+      .map((row) => ({ at: Number(row.at), auto: Boolean(row.auto && typeof row.auto === 'object') }));
+  } catch {
+    return [];
+  }
+}
+
+/** The chooser of the turn that started at `start`: the nearest turn record within the slack. */
+export function chooserAt(records: Array<{ at: number; auto: boolean }>, start: number): TurnChooser {
+  let best: { at: number; auto: boolean } | undefined;
+  for (const row of records)
+    if (
+      Math.abs(row.at - start) <= TURN_RECORD_SLACK_MS &&
+      (!best || Math.abs(row.at - start) < Math.abs(best.at - start))
+    )
+      best = row;
+  return best ? (best.auto ? 'auto' : 'conversation') : 'unknown';
+}
 export type TurnOrigin = 'user' | 'followUp' | 'scheduled' | 'session' | 'team';
 
 export type AuditGroup = { key: string; turns: number; fresh: number; cacheRead: number; output: number };
@@ -104,6 +139,8 @@ export async function collectDay(options: {
   date: string;
   database: string;
   sessionRoots: string[];
+  /** `data/platform/turns`: per-turn settings, with `auto` set when the Auto agent chose them. */
+  turnsDirectory?: string;
 }): Promise<AuditDay> {
   const { from, to } = dayRange(options.date);
   const conversations: ConversationRow[] = [];
@@ -162,6 +199,7 @@ export async function collectDay(options: {
     const agent = String(extra.backend ?? extra.workbarn_engine ?? 'unknown');
     const sessionId = sessions.get(conversation.id);
     const file = sessionId ? files.get(sessionId) : undefined;
+    const records = readTurnRecords(options.turnsDirectory, conversation.id);
     let usage: UsageEvent[] | undefined;
     if (file)
       try {
@@ -212,6 +250,7 @@ export async function collectDay(options: {
         origin: originOf(body(start.content)),
         complaint: next !== undefined && originOf(next) === 'user' && COMPLAINT.test(next),
         unfinished: next !== undefined && originOf(next) === 'followUp',
+        chosenBy: chooserAt(records, start.created_at),
       });
       active.add(conversation.id);
     }

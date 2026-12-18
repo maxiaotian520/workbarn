@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import WebSocket from 'ws';
-import { isQuotaReply, parseTaskMarker, stripTaskMarker } from '@/common/platformTypes';
+import { isLoginReply, isQuotaReply, parseTaskMarker, stripTaskMarker } from '@/common/platformTypes';
 import {
   decideTurnEnd,
   isFollowed,
@@ -154,18 +154,20 @@ export class TaskLoopService {
     if (await this.isSuperseded(conversationId, conversation)) return this.leave(conversationId);
     const messages = await this.getMessages(conversationId);
     if (!messages) return;
-    const { reply, progress } = readTurn(messages);
+    const { reply, progress, notice } = readTurn(messages);
+    const text = stripTaskMarker(reply);
     const decision = decideTurnEnd(entry, {
       marker: parseTaskMarker(reply),
       progress,
       now: Date.now(),
-      quota: isQuotaReply(stripTaskMarker(reply)),
+      quota: isQuotaReply(text) || isQuotaReply(notice),
+      login: isLoginReply(text) || isLoginReply(notice),
     });
     this.ledger[conversationId] = decision.entry;
     this.write();
     this.emitChange({ conversationId, name: conversation.name ?? '', reply: stripTaskMarker(reply) });
     if (decision.notify)
-      this.notify(decision.notify, conversationId, conversation.name ?? '', stripTaskMarker(reply).slice(0, 160));
+      this.notify(decision.notify, conversationId, conversation.name ?? '', (text || notice).slice(0, 160));
     if (decision.send) {
       const at =
         decision.entry.state === 'waiting_later'

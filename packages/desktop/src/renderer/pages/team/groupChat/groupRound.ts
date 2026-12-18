@@ -116,7 +116,12 @@ export function reviewNote(question: string, hostName: string, answer: string): 
     '2. Correct anything wrong, risky or out of date, and give the fix.\n' +
     '3. Add what is missing that would really help the user (a better approach, an edge case, a check).\n' +
     '4. If you can verify something by reading files or running a check in the workspace, do it.\n' +
-    'Skip style nitpicks, do not repeat what is already said, and keep it short. If the answer is already good, say so briefly.\n\n' +
+    'Skip style nitpicks, do not repeat what is already said, and keep it short. If the answer is already good, say so briefly.\n' +
+    // Weekly maintenance 2026-12-14: reviewers looked for the answer in team messages, called it cut off and stood by.
+    'This review is your task now, even if your task board is empty: the user request and the full answer to review ' +
+    'are right below in this message. Do not look for them in team messages or the task board, and do not reply ' +
+    'that you are standing by. If something you need really is missing below, name exactly what is missing and ' +
+    'review the rest.\n\n' +
     `User request:\n${question}\n\n${hostName}'s answer:\n${answer || '(no answer text)'}`
   );
 }

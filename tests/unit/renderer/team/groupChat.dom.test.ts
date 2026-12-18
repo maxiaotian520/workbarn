@@ -370,6 +370,11 @@ describe('a group chat round', () => {
     expect(review).toMatch(/takes priority over any team rule/);
     expect(review).toMatch(/do not send team messages, create or update tasks, or spawn agents/);
     expect(review).toMatch(/Write your review yourself as your reply/);
+    // The material is in the message itself: no hunting in team messages, no "standing by".
+    expect(review).toMatch(/This review is your task now, even if your task board is empty/);
+    expect(review).toMatch(/do not reply that you are standing by/);
+    expect(review).toMatch(/name exactly what is missing/);
+    expect(review.indexOf('This review is your task now')).toBeLessThan(review.indexOf('User request:'));
     expect(integrateNote([{ name: 'Codex', text: 'fix' }])).toMatch(/ONE complete answer/);
   });
 });

@@ -79,6 +79,8 @@ export type TurnEnd = {
   now: number;
   /** The reply was only the CLI saying this account ran out of usage: continuing would just fail again. */
   quota?: boolean;
+  /** The reply (or the turn's error) was the CLI saying it is signed out: continuing would fail the same way. */
+  login?: boolean;
 };
 export type Notice = 'done' | 'waiting_user' | 'closed';
 export type Decision = {
@@ -111,8 +113,10 @@ export function decideTurnEnd(entry: TaskEntry, end: TurnEnd): Decision {
   if (entry.state === 'stopped') return { entry: base };
   const marker = end.marker;
   if (marker?.state === 'done') return { entry: { ...base, state: 'done', closing: false }, notify: 'done' };
-  // Out of usage: wait for the user (another agent or account, or later) instead of sending "continue" into errors.
-  if (end.quota) return { entry: { ...base, state: 'waiting_user', closing: false }, notify: 'waiting_user' };
+  // Out of usage or signed out: wait for the user (sign in again, another agent or account, or later) instead of
+  // sending "continue" into the same error (weekly maintenance 2026-12-14).
+  if (end.quota || end.login)
+    return { entry: { ...base, state: 'waiting_user', closing: false }, notify: 'waiting_user' };
   if (entry.closing) return { entry: { ...base, state: 'closed', closing: false }, notify: 'closed' };
   if (marker?.state === 'waiting_user') return { entry: { ...base, state: 'waiting_user' }, notify: 'waiting_user' };
   if (marker?.state === 'waiting_restart') return { entry: { ...base, state: 'waiting_restart' } };
@@ -207,13 +211,15 @@ const argsOf = (value: unknown): Record<string, unknown> => {
  * Reads a conversation's newest messages (oldest first): the last reply's text after the user's last message,
  * and the number of completed steps in the newest checklist (`plan_update` or a Codex plan).
  */
-export function readTurn(messages: StoredMessage[]): { reply: string; progress: number } {
+export function readTurn(messages: StoredMessage[]): { reply: string; progress: number; notice: string } {
   let reply = '';
+  let notice = '';
   let progress: number | null = null;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     const content = (message.content ?? {}) as Record<string, unknown>;
     if (message.type === 'text' && message.position === 'right' && !reply) break;
+    if (!reply && !notice) notice = errorNotice(message);
     if (message.type === 'text' && message.position !== 'right' && !reply) reply = String(content.content ?? '');
     if (progress === null && message.type === 'plan') progress = completedSteps(content.entries);
     if (progress === null && message.type === 'tool_call' && PLAN_TOOL.test(String(content.name ?? '')))
@@ -227,5 +233,17 @@ export function readTurn(messages: StoredMessage[]): { reply: string; progress: 
       else if (message.type === 'tool_call' && PLAN_TOOL.test(String(content.name ?? '')))
         progress = completedSteps(argsOf(content.args).items);
     }
-  return { reply, progress: progress ?? 0 };
+  return { reply, progress: progress ?? 0, notice };
+}
+
+/** The words of an error the turn ended with: an error tip or an `error` message ('' for anything else). */
+function errorNotice(message: StoredMessage): string {
+  const content = (message.content ?? {}) as Record<string, unknown>;
+  if (message.type === 'tips' && content.type !== 'error') return '';
+  if (message.type !== 'tips' && message.type !== 'error') return '';
+  const nested = (content.error && typeof content.error === 'object' ? content.error : {}) as Record<string, unknown>;
+  const text = [content.content, content.message, content.detail, nested.message].find(
+    (value): value is string => typeof value === 'string' && value.trim().length > 0
+  );
+  return text?.trim() ?? '';
 }

@@ -33,6 +33,7 @@ import {
   type BrainResult,
 } from './brain';
 import { loadAutoProfiles } from './autoProfiles';
+import { codexMainModel, isCodexBlocked, isCodexLegacy } from './codexPolicy';
 import {
   AUTO_KEEP_MAX_CHARS,
   AUTO_BRAIN_SETTINGS,
@@ -244,6 +245,7 @@ export class TaskRouter {
       if (prepared) this.autoBrains.delete(plan.key);
       decision = await (prepared ?? this.askAutoBrain(plan.request));
     }
+    decision = this.guardCodexModel(decision, input);
     const latencyMs = this.deps.now().getTime() - started;
     this.record({
       at: new Date(started).toISOString(),
@@ -391,6 +393,29 @@ export class TaskRouter {
     };
     // Everything the brain sees (agent, model, effort, catalogs, strengths table) plus the exact text.
     return { request, key: hash(JSON.stringify([input.rootId, text, brainInput(request)])) };
+  }
+  /**
+   * The temporary Codex model rule on every Auto outcome, not only on the brain's choice (weekly maintenance
+   * 2026-12-14: "keep the current agent" kept a blocked gpt-6.2-sol). Rule hits and fallbacks carry no complexity and
+   * usually continue real work, so a model older than 6.1 is replaced too. A brand switch to Codex without a model
+   * (quota, fallback) starts on the main model instead of whatever the CLI defaults to; an image request keeps the
+   * Codex default (its image tool does not depend on the model) unless that default is blocked.
+   */
+  private guardCodexModel(decision: AutoOutcome, input: AutoRouteRequest): AutoOutcome {
+    if (decision.backend !== 'codex' || decision.ruleHit === null) return decision;
+    const offered = this.safeCatalog('codex').map((model) => model.value);
+    const staying = String(input.backend || '') === 'codex';
+    const effective = decision.model || (staying ? input.model : undefined);
+    if (!effective) {
+      // Staying on Codex with an unknown model keeps it; only a switch to Codex picks the main model.
+      if (staying || decision.ruleHit === 'image' || !offered.length) return decision;
+      const main = codexMainModel(offered);
+      return main ? { ...decision, model: main } : decision;
+    }
+    if (!isCodexBlocked(effective) && !isCodexLegacy(effective)) return decision;
+    const main = codexMainModel(offered);
+    if (!main || main === effective) return decision;
+    return { ...decision, model: main, reason: `${decision.reason} (Codex model rule: ${effective} → ${main})` };
   }
   /** A prepared (in-flight or finished) brain call of the last `AUTO_PREPARE_TTL_MS`. */
   private autoPrepared(key: string): Promise<AutoOutcome> | undefined {

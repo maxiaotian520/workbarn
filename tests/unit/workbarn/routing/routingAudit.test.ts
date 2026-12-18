@@ -4,6 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  chooserAt,
   collectDay,
   dayRange,
   pickTurns,
@@ -162,6 +163,37 @@ describe('collecting a day of conversations', () => {
     expect(draw.tokens).toEqual({ fresh: 3000, cacheRead: 1000, output: 300, calls: 1 });
     expect(day.stats).toMatchObject({ conversations: 2, turns: 5, complaints: 1, unfinished: 1 });
     expect(day.stats.groups[0].key).toBe('claude · claude-opus-5-5 · high');
+  });
+
+  it('tells turns the Auto agent set apart from the conversation’s own setting', async () => {
+    const turns = path.join(base, 'turns');
+    fs.mkdirSync(turns);
+    fs.writeFileSync(
+      path.join(turns, 'c1.json'),
+      JSON.stringify([
+        { at: at(9) + 2000, backend: 'claude', model: 'opus', effort: 'high', source: 'agent' },
+        {
+          at: at(10) + 1000,
+          backend: 'claude',
+          model: 'sonnet',
+          effort: 'low',
+          source: 'agent',
+          auto: { backend: 'claude', reason: 'Progress question' },
+        },
+      ])
+    );
+    const day = await collectDay({ date: DATE, database: database(), sessionRoots: [], turnsDirectory: turns });
+    expect(day.turns.map((turn) => turn.chosenBy)).toEqual(['conversation', 'auto', 'unknown', 'unknown', 'unknown']);
+    expect(chooserAt([{ at: 0, auto: true }], 121_000)).toBe('unknown');
+    expect(
+      chooserAt(
+        [
+          { at: 0, auto: false },
+          { at: 100_000, auto: true },
+        ],
+        90_000
+      )
+    ).toBe('auto');
   });
 
   it('returns an empty day when the database is missing', async () => {

@@ -143,7 +143,7 @@ describe('temporary Codex model rule', () => {
     ).toMatchObject({ model: 'gpt-6.3-astra', effort: 'high' });
     expect(
       validateBrainResult({ model: 'gpt-6.3-astra', effort: 'xhigh', complexity: 'critical' }, member).effort
-    ).toBe('xhigh');
+    ).toBe('high');
     expect(
       validateAutoBrainResult(
         { brand: 'codex', model: 'gpt-6.3-astra', effort: 'persistent', complexity: 'complex' },

@@ -33,16 +33,19 @@ const COMPLEXITIES: RoutingComplexity[] = ['trivial', 'simple', 'moderate', 'com
  * reminders and progress questions to the standard model at low effort, whatever the conversation did before.
  */
 export const CHECK_TIER_TEXT =
-  'Recurring checks and monitoring (scheduled searches, stock, price or listing checks, inbox or "anything new?" checks) default to medium effort; use high only when sources conflict or the execution state is unclear; never xhigh or above. Reminders, progress or status questions ("is it done?", "how far along?") and checks that only read records and report need the standard model at low effort (Claude: sonnet, low), even when the conversation\'s earlier task was complex; escalate only when the reply must change code or resolve a real contradiction. Judge by what this message asks, not by how hard the conversation was before.';
+  'Recurring checks and monitoring (scheduled searches, stock, price or listing checks, inbox or "anything new?" checks) default to medium effort; use high only when sources conflict or the execution state is unclear; never xhigh or above. Scheduled reviews and recaps (daily or weekly retrospectives, summarising new messages or new records into lessons) need the standard model at medium effort (Claude: sonnet, medium); go up only when the records contradict each other. Reminders, progress or status questions ("is it done?", "how far along?") and checks that only read records and report need the standard model at low effort (Claude: sonnet, low), even when the conversation\'s earlier task was complex; escalate only when the reply must change code or resolve a real contradiction. Judge by what this message asks, not by how hard the conversation was before.';
 
-/** Efforts above this are never used for a recurring background job (kind=routine). */
-export const ROUTINE_EFFORT_CEILING = 'high';
-const ABOVE_CEILING = new Set(['xhigh', 'max', 'ultra', 'ultracode']);
+/**
+ * Efforts above this are never chosen automatically, for any kind of allocation (weekly maintenance 2026-12-14: one
+ * ceiling for Auto, teammates, routines and one-off background tasks). The user can still pick them by hand.
+ */
+export const AUTO_EFFORT_CEILING = 'high';
+const ABOVE_CEILING = new Set(['xhigh', 'max', 'ultra', 'ultracode', 'persistent']);
 
-/** kind=routine: an effort above `high` becomes `high` (or `medium` when `high` is not offered). */
-export function capRoutineEffort(effort: string | undefined, efforts: string[]): string | undefined {
+/** An effort above `high` becomes `high` (or `medium` when `high` is not offered). */
+export function capAutoEffort(effort: string | undefined, efforts: string[]): string | undefined {
   if (!effort || !ABOVE_CEILING.has(effort)) return effort;
-  if (efforts.includes(ROUTINE_EFFORT_CEILING)) return ROUTINE_EFFORT_CEILING;
+  if (efforts.includes(AUTO_EFFORT_CEILING)) return AUTO_EFFORT_CEILING;
   return efforts.includes('medium') ? 'medium' : undefined;
 }
 
@@ -67,7 +70,7 @@ export const BRAIN_SYSTEM_PROMPT = [
   '- moderate: a feature or bug fix touching a few files, debugging with a known area, careful writing.',
   '- complex: multi-file design or refactor, unclear root cause, concurrency, security, data migration.',
   '- critical: irreversible, production, credential or data-loss risk where an error is very expensive.',
-  'Then map: trivial -> smallest fast model + lowest effort; simple -> mid model + low; moderate -> strong model + medium; complex -> strongest model + high; critical -> strongest model + xhigh. Use max/ultra/ultracode only for critical work that is also very long.',
+  'Then map: trivial -> smallest fast model + lowest effort; simple -> mid model + low; moderate -> strong model + medium; complex and critical -> strongest model + high. Never choose xhigh, max, ultra, ultracode or persistent: only the user picks them by hand.',
   'kind=team-lead is coordination (splitting work, choosing teammates, reviewing reports): strong model with medium effort unless the task itself is complex.',
   'kind=routine is a recurring background job; prefer the cheapest setting that keeps its output reliable.',
   CHECK_TIER_TEXT,
@@ -98,7 +101,7 @@ export const AUTO_BRAIN_SYSTEM_PROMPT = [
   'current is the brand and model answering now. Switching brand costs the conversation state (only text is handed over), so switch only when the other brand is clearly better for this message; otherwise keep the current brand.',
   'recent lists the latest messages of this conversation (newest first) and who answered each. Conversations change course: chatting and research often turn into writing code. Judge THIS message: once the work becomes code, debugging or logic, the claude rows of the scenario table apply even if codex answered so far; once it becomes images or dedicated writing, the codex rows apply. Within a brand, move the model and effort up or down with the work.',
   'Scenarios is the table the user decided (scenario → brand, model, effort): rate complexity (trivial, simple, moderate, complex, critical), find the row that fits what THIS message asks and use its brand, model and effort; a note on the row says when to go one step up. When no row fits, take the nearest row with the cheaper setting.',
-  'Writing split: when the main deliverable of the message is writing (an article, report, long document, proposal, long email, rewriting or polishing a text), choose codex with gpt-6.1-sol at medium effort or higher. Replies that come with a code, logic or operations task stay with the brand doing that task (claude by default).',
+  'Writing split: when the main deliverable of the message is writing (an article, report, long document, proposal, long email, rewriting or polishing a text; also revising, extending or translating an existing long document or PDF, a test checklist, a handover note or an analysis report), choose codex with gpt-6.1-sol at medium effort, high for an important long text. Facts about code must be checked first: when the text describes code or a system, the message still goes to codex, and recent tells it what was found. Replies that come with a code, logic or operations task stay with the brand doing that task (claude by default).',
   `Never choose these models to answer: ${AUTO_NEVER_ANSWER_MODELS.join(', ')}. Never choose these efforts: ${AUTO_NEVER_EFFORTS.join(', ')} (only the user picks them by hand).`,
   CHECK_TIER_TEXT,
   CODEX_POLICY_TEXT,
@@ -205,7 +208,8 @@ export function validateBrainResult(value: unknown, request: BrainRequest): Brai
   // `persistent` (gpt-6.3-astra) keeps one task running for many hours: never an automatic choice, for any target.
   const asked = text('effort') === PERSISTENT_EFFORT ? 'high' : text('effort');
   const offered = efforts.includes(asked) ? asked : undefined;
-  const effort = request.kind === 'routine' ? capRoutineEffort(offered, efforts) : offered;
+  // No automatic choice goes above high, whatever is being allocated (teammate, routine, background task).
+  const effort = capAutoEffort(offered, efforts);
   const complexity = COMPLEXITIES.includes(text('complexity') as RoutingComplexity)
     ? (text('complexity') as RoutingComplexity)
     : 'moderate';
@@ -273,7 +277,7 @@ export function validateAutoBrainResult(value: unknown, request: BrainRequest): 
           )
         : model,
     // Auto never raises effort above high by itself.
-    effort: effort && AUTO_NEVER_EFFORTS.includes(effort) ? (efforts.includes('high') ? 'high' : undefined) : effort,
+    effort: effort && AUTO_NEVER_EFFORTS.includes(effort) ? capAutoEffort('xhigh', efforts) : effort,
     parallel: text('mode') === 'parallel',
     complexity,
     reason: text('reason').slice(0, 120),

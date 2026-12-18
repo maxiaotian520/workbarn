@@ -521,6 +521,21 @@ describe('TaskRouter.autoRoute', () => {
     );
     expect(decision).toMatchObject({ backend: 'codex', model: 'gpt-6.1-sol', effort: 'low', ruleHit: 'progress' });
   });
+  it('applies the Codex model rule when a rule keeps the current agent (weekly maintenance 2026-12-14)', async () => {
+    // gpt-6.1-sol is the main Codex model; the default catalog fixture is empty, so it is used as is.
+    const blocked = await router().autoRoute(ask({ backend: 'codex', model: 'gpt-6.2-sol', text: '继续' }));
+    expect(blocked).toMatchObject({ backend: 'codex', model: 'gpt-6.1-sol', ruleHit: 'followUp' });
+    expect(blocked.reason).toContain('gpt-6.2-sol → gpt-6.1-sol');
+    const legacy = await router().autoRoute(ask({ backend: 'codex', model: 'gpt-6-sol', text: '好' }));
+    expect(legacy).toMatchObject({ model: 'gpt-6.1-sol' });
+    const allowed = await router().autoRoute(ask({ backend: 'codex', model: 'gpt-6.3-astra', text: '继续' }));
+    expect(allowed.model).toBeUndefined();
+    const unknown = await router().autoRoute(ask({ backend: 'codex', model: undefined, text: '继续' }));
+    expect(unknown.model).toBeUndefined();
+    run.mockRejectedValueOnce(new Error('Command timed out: claude.exe'));
+    const fallback = await router().autoRoute(ask({ backend: 'codex', model: 'gpt-6.2-sol' }));
+    expect(fallback).toMatchObject({ ruleHit: 'fallback', model: 'gpt-6.1-sol' });
+  });
   it('treats only short questions about the state as progress questions', () => {
     for (const text of [
       '做完了吗',

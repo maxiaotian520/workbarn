@@ -5,7 +5,13 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer } from 'ws';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isQuotaReply, parseTaskMarker, stripWorkbarnContext, stripTaskMarker } from '@/common/platformTypes';
+import {
+  isLoginReply,
+  isQuotaReply,
+  parseTaskMarker,
+  stripWorkbarnContext,
+  stripTaskMarker,
+} from '@/common/platformTypes';
 import {
   CLOSE_MESSAGE,
   continueMessage,
@@ -105,6 +111,34 @@ describe('task follow-up rules', () => {
     expect(isQuotaReply('Build passed.')).toBe(false);
   });
 
+  it('waits for the user instead of continuing when the CLI is signed out (weekly maintenance 2026-12-14)', () => {
+    const decision = decideTurnEnd(entry({ autoContinues: 4 }), { marker: null, progress: 0, now: 5, login: true });
+    expect([decision.entry.state, decision.notify, decision.send]).toEqual(['waiting_user', 'waiting_user', undefined]);
+    expect(isLoginReply('OAuth session expired. Please run /login')).toBe(true);
+    expect(isLoginReply('API Error: 401 Unauthorized · Please run /login')).toBe(true);
+    expect(isLoginReply('Not logged in · Please run /login')).toBe(true);
+    expect(isLoginReply('登录已过期，请重新登录')).toBe(true);
+    expect(isLoginReply('Build passed.')).toBe(false);
+    expect(isLoginReply(`The site returns 401 Unauthorized for guests. ${'Details follow. '.repeat(30)}`)).toBe(false);
+    // A finished answer stays finished even when it mentions a login problem.
+    expect(decideTurnEnd(entry(), { marker: { state: 'done' }, progress: 0, now: 5, login: true }).entry.state).toBe(
+      'done'
+    );
+  });
+
+  it('reads the error a turn ended with when there is no reply text', () => {
+    const turn = readTurn([
+      { type: 'text', position: 'right', content: { content: '继续' } },
+      {
+        type: 'tips',
+        position: 'center',
+        content: { type: 'error', content: 'OAuth session expired. Please run /login' },
+      },
+    ]);
+    expect(turn).toMatchObject({ reply: '', notice: 'OAuth session expired. Please run /login' });
+    expect(readTurn([{ type: 'tips', content: { type: 'success', content: 'Saved' } }]).notice).toBe('');
+  });
+
   it('never follows up after the user pressed stop, until the user writes again', () => {
     expect(decideTurnEnd(entry({ state: 'stopped' }), { marker: null, progress: 0, now: 1 }).send).toBeUndefined();
     expect(userRequest(entry({ state: 'stopped', autoContinues: 7 }), 'c1', 5)).toMatchObject({
@@ -166,10 +200,11 @@ describe('task follow-up rules', () => {
       { type: 'tool_call', content: { name: 'Bash', args: {} } },
       { type: 'text', position: 'left', content: { content: 'all done\n<!--task:done-->' } },
     ];
-    expect(readTurn(messages)).toEqual({ reply: 'all done\n<!--task:done-->', progress: 1 });
+    expect(readTurn(messages)).toEqual({ reply: 'all done\n<!--task:done-->', progress: 1, notice: '' });
     expect(readTurn([{ type: 'text', position: 'right', content: { content: 'hi' } }])).toEqual({
       reply: '',
       progress: 0,
+      notice: '',
     });
   });
 });

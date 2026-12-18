@@ -167,6 +167,7 @@ export class RoutingAuditService {
       date,
       database: this.deps.database,
       sessionRoots: this.deps.sessionRoots(),
+      turnsDirectory: path.join(this.deps.dataRoot, 'platform', 'turns'),
     });
     const reviewer = this.state().reviewer;
     const turns = pickTurns(day.turns, 60, this.deps.random);

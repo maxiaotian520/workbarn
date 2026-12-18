@@ -122,6 +122,7 @@ const turnLine = (turn: AuditTurn): string =>
     title: turn.title,
     at: turn.at,
     agent: turn.agent,
+    chosenBy: turn.chosenBy ?? 'unknown',
     models: turn.models,
     efforts: turn.efforts,
     tokens: turn.tokens ?? 'unknown',
@@ -145,6 +146,7 @@ export function dailyPrompt(day: AuditDay, turns: AuditTurn[], context: RulesCon
     '- wrong_agent: the other brand would clearly have done better (images belong to Codex; dedicated writing and long documents belong to Codex under the current rules; multi-file code and long reasoning to Claude).',
     '- not_done: work the agent should have finished but did not (gave up, asked needlessly, stopped early, claimed done without doing it).',
     'origin tells who sent the message: user, followUp (Workbarn’s automatic "continue" because the previous answer ended unfinished), scheduled (a scheduled task), session (another conversation) or team (a group-chat step Workbarn wrote: review or merge another member’s answer). unfinished = Workbarn had to send "continue" after this answer: a sign of not_done or of too little effort, unless the agent was rightly waiting for a long build.',
+    'chosenBy tells who set the model and effort: auto = Workbarn’s Auto agent chose them, so the allocation rules are at fault when they were wrong; conversation = the conversation’s own setting that the user picked or left at the default (Auto was off), which no allocation rule changes; unknown = no record. Start the evidence of every issue with 【Auto】, 【手选】 or 【未知】 accordingly. For 【手选】 turns do not propose rule changes: suggest at most that the user turn on Auto or pick a lighter setting for such work.',
     'Do not report turns that look fine. Do not guess beyond the evidence; say "证据不足" when unsure. A user who later asks a different question is not a complaint.',
     'summary: 3–5 sentences on the day: what share of tokens looks wasted, the biggest problems, what went well.',
     'lessons: the day’s self-review, at most 5 short points the allocation should learn.',
@@ -178,6 +180,7 @@ export function weeklyPrompt(reports: DailyReport[], context: RulesContext, rete
     'Each finding is one concrete change to make to the allocation rules, the brand profiles (auto-profiles.json), the temporary Codex model rule or the writing split, backed by evidence from several days when possible. Merge duplicates; drop one-off noise.',
     'kind is always "routing". severity: high = clear waste or failures on several days; medium = a pattern on one or two days; low = worth watching.',
     'title: one short sentence naming the change. detail: what happened (dates, conversation ids, tokens), what to change from what to what, how to check it worked. files: the files to edit, from this list when relevant: packages/desktop/src/process/services/workbarn/updates/routing/autoProfiles.ts, .../routing/brain.ts, .../routing/autoRules.ts, .../routing/codexPolicy.ts, data/platform/routing/auto-profiles.json, and the daily report files named below.',
+    'Evidence starting with 【手选】 comes from a conversation whose model and effort the user set by hand or left at the default (Auto was off): it is not a failure of the allocation rules. Never base a rule-change finding on it alone; base findings on 【Auto】 (or 【未知】) evidence, and mention the hand-picked waste only in the weekly summary, as advice to the user. Before proposing a change, check the current allocation rules below: when a rule already says it, propose only what is still missing, and say so.',
     'Also add one low-severity finding titled "本周模型分配小结" whose detail is a short weekly summary: total tokens, estimated waste, the main problems, what improved since last week.',
     retest
       ? 'A monthly re-test is included below: add findings for rules that did not fix the problems they were meant to fix, and say which changes worked.'

@@ -540,6 +540,14 @@ export const isQuotaReply = (reply: string): boolean => {
   const text = reply.trim();
   return text.length > 0 && text.length <= 300 && QUOTA_TEXT.test(text);
 };
+/** How the CLIs word "this account is signed out" (e.g. "OAuth session expired. Please run /login"). */
+export const LOGIN_TEXT =
+  /oauth (?:session|token)[^.\n]{0,20}expired|session (?:has )?expired|token (?:has )?expired|(?:please )?run \/login|not (?:logged|signed) in|(?:log|sign) ?in again|re-?authenticate|authentication (?:failed|error|required)|invalid (?:api key|x-api-key|credentials|bearer token)|\b401 unauthori[sz]ed|^unauthori[sz]ed|登录(?:已)?(?:过期|失效)|请重新登录|需要重新登录/i;
+/** Whether a whole reply is only a CLI's signed-out notice (short, like the quota notice). */
+export const isLoginReply = (reply: string): boolean => {
+  const text = reply.trim();
+  return text.length > 0 && text.length <= 300 && LOGIN_TEXT.test(text);
+};
 export type CliModel = { id: string; label: string; efforts: string[] };
 export type CliUpdateRecord = {
   at: string;
