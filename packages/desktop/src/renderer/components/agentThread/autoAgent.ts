@@ -404,10 +404,12 @@ const pickOf = (decision: AutoDecision) => ({
   at: Date.now(),
 });
 
-/** The Auto request for a message of the part answering now (the same for a prepared draft and the real send). */
-export function autoRequestOf(rootId: string, part: Part, input: string, files: ChatFileRef[]): AutoRouteRequest {
+/**
+ * The model and effort a part runs with now. The values the agent itself reports (including a switch it accepted for
+ * its next turn) come first: the stored `current_model_id` / `thought_level` miss switches made in the pickers.
+ */
+export function currentSettingsOf(part: Part): { model?: string; effort?: string } {
   const extra = (part.conversation.extra ?? {}) as { current_model_id?: unknown; thought_level?: unknown };
-  // The values the agent itself reports come first: the stored ones miss manual switches.
   const live = getLatestConfigOptions(part.id);
   const liveModel = deriveSelectOption(live, 'model', ['model'])?.currentValue;
   const liveEffort = deriveSelectOption(live, 'thought_level', [
@@ -416,10 +418,19 @@ export function autoRequestOf(rootId: string, part: Part, input: string, files: 
     'effort',
   ])?.currentValue;
   return {
-    rootId,
-    backend: part.backend,
     model: text(liveModel) ?? text(extra.current_model_id),
     effort: text(liveEffort) ?? text(extra.thought_level),
+  };
+}
+
+/** The Auto request for a message of the part answering now (the same for a prepared draft and the real send). */
+export function autoRequestOf(rootId: string, part: Part, input: string, files: ChatFileRef[]): AutoRouteRequest {
+  const { model, effort } = currentSettingsOf(part);
+  return {
+    rootId,
+    backend: part.backend,
+    model,
+    effort,
     text: input,
     hasImage: hasImageFile(files),
   };

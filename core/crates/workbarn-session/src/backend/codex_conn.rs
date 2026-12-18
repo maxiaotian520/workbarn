@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use workbarn_process::Spawner;
 use serde_json::{Value, json};
-use tokio::sync::{Mutex, broadcast};
+use tokio::sync::{Mutex, broadcast, watch};
 
 #[cfg(any(test, feature = "test-support"))]
 use super::codex_title::NoTitleIo;
@@ -259,6 +259,10 @@ impl BackendConnection for CodexConnection {
         // (feature 012置换: permissions channel), but sequencing keeps the wire order stable.
         if matches!(spec, SessionSpec::Fresh { .. }) && (config.model.is_some() || config.mode.is_some()) {
             let backend = Arc::new(backend);
+            // The first turn waits for this (see `await_open_settled`): codex fixes a turn's model when
+            // the turn starts, so a turn that started before the requested model landed ran on codex's
+            // launch default (live 2026-12-17: asked gpt-6.1-sol, first turn ran gpt-6.3-astra).
+            backend.open_settled.send_replace(false);
             spawn_codex_reconcile(backend.clone(), config.model.clone(), config.mode.clone());
             return Ok(backend);
         }
@@ -305,7 +309,34 @@ fn spawn_codex_reconcile(backend: Arc<CodexSessionBackend>, model: Option<String
         if let Some(mode) = mode {
             reconcile_codex_mode(&backend, mode).await;
         }
+        // Releases a first turn held by `await_open_settled`.
+        backend.open_settled.send_replace(true);
     });
+}
+
+/// How long the first turn of a Fresh session waits for the requested model to land: the catalog wait
+/// (`CODEX_RECONCILE_POLLS` × 50ms) plus codex's answer to the settings update. Past it the turn goes out anyway.
+const CODEX_OPEN_SETTLE_MS: u64 = 10_000;
+
+/// How long the model reconcile waits for codex to answer its `thread/settings/update`.
+const CODEX_SET_ANSWER_POLLS: u32 = 100;
+
+/// Wait until codex answered every in-flight settings update whose label starts with `prefix`
+/// (the reader removes the entry from `pending_set` when the answer lands). Bounded; false on timeout.
+async fn await_codex_set_answer(backend: &CodexSessionBackend, prefix: &str) -> bool {
+    for _ in 0..CODEX_SET_ANSWER_POLLS {
+        if !backend
+            .pending_set
+            .lock()
+            .await
+            .values()
+            .any(|label| label.starts_with(prefix))
+        {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    false
 }
 
 /// Wait for a codex `*/list` catalog to populate `discovered`, returning the id list.
@@ -374,6 +405,13 @@ async fn reconcile_codex_model(backend: &CodexSessionBackend, requested: String)
     );
     if let Err(e) = backend.dispatch(Command::SetModel { model: requested }).await {
         tracing::error!(error = %e, "codex model reconcile: SetModel dispatch failed");
+        return;
+    }
+    // codex answers the settings update once it applied it; a turn started after that runs on this model.
+    if !await_codex_set_answer(backend, "model\u{2192}").await {
+        tracing::warn!(
+            "codex model reconcile: no answer to the model update in time; the first turn may use codex's default"
+        );
     }
 }
 
@@ -949,6 +987,9 @@ pub struct CodexSessionBackend {
     /// How long dispatch(Steer) waits for the ack before degrading to
     /// fire-and-forget (Ok + warn). Milliseconds; injectable for tests.
     steer_ack_timeout_ms: AtomicU64,
+    /// False while a Fresh session's requested model/mode is still being applied (`spawn_codex_reconcile`);
+    /// the first turn waits for true (bounded by `CODEX_OPEN_SETTLE_MS`). True from the start otherwise.
+    open_settled: watch::Sender<bool>,
 }
 
 /// One in-flight `turn/steer` awaiting its synchronous RPC ack (B5).
@@ -1380,6 +1421,7 @@ impl CodexSessionBackend {
             pending_fork,
             discovered,
             steer_ack_timeout_ms: AtomicU64::new(STEER_ACK_TIMEOUT_MS),
+            open_settled: watch::Sender::new(true),
         }
     }
 
@@ -1405,6 +1447,22 @@ impl CodexSessionBackend {
 
     fn next_rpc_id(&self) -> u64 {
         self.rpc_id.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    /// Waits (bounded by `CODEX_OPEN_SETTLE_MS`) until the requested model/mode of a Fresh session landed.
+    /// Returns at once when nothing is being applied.
+    async fn await_open_settled(&self) {
+        let mut settled = self.open_settled.subscribe();
+        if *settled.borrow() {
+            return;
+        }
+        let wait = std::time::Duration::from_millis(CODEX_OPEN_SETTLE_MS);
+        if tokio::time::timeout(wait, settled.wait_for(|done| *done))
+            .await
+            .is_err()
+        {
+            tracing::warn!("codex: the requested model was not applied in time; the first turn goes out anyway");
+        }
     }
 
     /// Resolve the bound backend threadId, waiting briefly for the async
@@ -4168,6 +4226,8 @@ impl SessionBackend for CodexSessionBackend {
                 self.suspend
                     .ensure_awake(workbarn_common::now_ms(), || self.wake_handle())
                     .await?;
+                // A Fresh session's first turn waits until the requested model landed.
+                self.await_open_settled().await;
                 // F-4: mark the turn in flight so the idle timer won't suspend the
                 // app-server mid-turn (the reader clears it at the terminal).
                 self.turn_in_flight.store(true, Ordering::SeqCst);
@@ -9148,6 +9208,37 @@ mod tests {
         assert!(
             !written.contains(r#""method":"thread/settings/update""#),
             "an invalid model must NOT be applied to codex (no thread/settings/update), got: {written}"
+        );
+    }
+
+    /// A Fresh session's first turn waits until the requested model landed (live 2026-12-17: the first
+    /// message raced the model reconcile and ran on codex's launch default instead of the chosen model).
+    #[tokio::test]
+    async fn first_turn_waits_until_requested_model_landed() {
+        let fake = fake_with_binding("th-settle", None);
+        let captured = fake.captured_stdin();
+        let backend = Arc::new(CodexSessionBackend::build_with_io("codex-settle", Box::new(fake)).await);
+        backend.open_settled.send_replace(false);
+        let sender = backend.clone();
+        let send = tokio::spawn(async move {
+            sender
+                .dispatch(Command::Send {
+                    content: vec![ContentBlock::Text("hello".into())],
+                    metadata: super::super::types::CommandMeta::default(),
+                })
+                .await
+        });
+        let early = captured_str_allow_empty(&captured).await;
+        assert!(
+            !early.contains(r#""method":"turn/start""#),
+            "no turn/start while the requested model is still being applied, got: {early}"
+        );
+        backend.open_settled.send_replace(true);
+        send.await.expect("joined").expect("accepted");
+        let written = captured_str(&captured).await;
+        assert!(
+            written.contains(r#""method":"turn/start""#),
+            "turn/start goes out once the model landed, got: {written}"
         );
     }
 

@@ -19,7 +19,7 @@ import {
   subscribeConversationRuntimeView,
 } from '@/renderer/pages/conversation/runtime/conversationRuntimeViewStore';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import useSWR, { mutate as swrMutate } from 'swr';
+import useSWR, { mutate as swrMutate, useSWRConfig } from 'swr';
 
 export type AcpDerivedSelectOption = {
   value: string;
@@ -319,11 +319,7 @@ export function useAcpConfigOptions({
   const getRuntimeSnapshot = useCallback(() => getConversationRuntimeViewSnapshot(conversation_id), [conversation_id]);
   const runtimeView = useSyncExternalStore(subscribeConversationRuntimeView, getRuntimeSnapshot, getRuntimeSnapshot);
   const key = useMemo(() => getRuntimeConfigOptionsKey(conversation_id), [conversation_id]);
-  const {
-    data: snapshotData,
-    mutate,
-    isLoading,
-  } = useSWR<AcpConfigOptionDto[] | null, unknown, AcpConfigOptionsKey | null>(
+  const { data: snapshotData, isLoading } = useSWR<AcpConfigOptionDto[] | null, unknown, AcpConfigOptionsKey | null>(
     enabled ? key : null,
     (runtimeKey) => fetchConfigOptionsOnce(runtimeKey, configOptionsPort),
     {
@@ -347,13 +343,19 @@ export function useAcpConfigOptions({
     return subscribeConversationPending(conversation_id, setPendingValues);
   }, [conversation_id]);
 
+  const { mutate: mutateCache } = useSWRConfig();
+  const currentKeyRef = useRef(key);
+  currentKeyRef.current = key;
   const replaceSnapshot = useCallback(
     (next: AcpConfigOptionDto[]) => {
-      optionsRef.current = next;
       if (next.length) latestConfigOptions.set(conversation_id, next);
-      void mutate(next, false);
+      // Stored under this conversation's own key. SWR's bound `mutate` writes to whatever key is current: after an
+      // agent switch the view moves on to the next part, and a late answer for the previous part would show up as
+      // the new part's model (a Claude model under a Codex agent).
+      void mutateCache(key, next, { revalidate: false });
+      if (currentKeyRef.current === key) optionsRef.current = next;
     },
-    [conversation_id, mutate]
+    [conversation_id, key, mutateCache]
   );
 
   const isConfigOptionBlocked = useCallback(

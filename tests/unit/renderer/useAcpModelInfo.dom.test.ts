@@ -590,4 +590,48 @@ describe('useAcpModelInfo', () => {
       expect(result.current.model_info?.current_model_id).toBe('default');
     });
   });
+
+  it('keeps a late answer for the previous part out of the part shown now', async () => {
+    // An agent-switched thread reloads its parts: the header shows the Claude root for a moment, then the Codex part.
+    // The root's settings arrive last; they must not replace the Codex part's model.
+    const rootLoad = deferred<{ recovered: boolean; config_options: AcpConfigOptionDto[]; runtime: null }>();
+    const codexOptions: AcpConfigOptionDto[] = [
+      {
+        id: 'model',
+        category: 'model',
+        option_type: 'select',
+        current_value: 'gpt-6.1-sol',
+        options: [{ value: 'gpt-6.1-sol', label: 'GPT-6.1-Sol' }],
+      },
+    ];
+    ensureRuntimeInvokeMock.mockImplementation(({ conversation_id }: { conversation_id: string }) =>
+      conversation_id === 'claude-root'
+        ? rootLoad.promise
+        : Promise.resolve({ recovered: true, config_options: codexOptions, runtime: null })
+    );
+    const wrapper = createSwrWrapper();
+    const { result, rerender } = renderHook(
+      ({ id, initial }: { id: string; initial: string }) =>
+        useAcpModelInfo({ conversation_id: id, initialModelId: initial }),
+      { initialProps: { id: 'claude-root', initial: 'sonnet-4' }, wrapper }
+    );
+
+    rerender({ id: 'codex-part', initial: 'gpt-6.1-sol' });
+    await waitFor(() => {
+      expect(result.current.model_info?.current_model_id).toBe('gpt-6.1-sol');
+    });
+
+    await act(async () => {
+      rootLoad.resolve({ recovered: true, config_options: buildConfigOptions('opus-4'), runtime: null });
+      await rootLoad.promise;
+    });
+
+    expect(result.current.model_info?.current_model_id).toBe('gpt-6.1-sol');
+    expect(result.current.model_info?.available_models.map((model) => model.id)).toEqual(['gpt-6.1-sol']);
+    // The root keeps its own settings for when it is shown again.
+    rerender({ id: 'claude-root', initial: 'sonnet-4' });
+    await waitFor(() => {
+      expect(result.current.model_info?.current_model_id).toBe('opus-4');
+    });
+  });
 });

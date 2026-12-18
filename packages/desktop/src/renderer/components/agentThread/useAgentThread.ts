@@ -26,7 +26,7 @@ import {
   threadTranscript,
   type Part,
 } from './agentThread';
-import { AUTO_AGENT_ID, sendAutoSignal } from './autoAgent';
+import { AUTO_AGENT_ID, currentSettingsOf, sendAutoSignal } from './autoAgent';
 import type { HandOffSettings } from './NextAgentSettings';
 import useHandOffSettings from './useHandOffSettings';
 import useThreadAuto from './useThreadAuto';
@@ -104,8 +104,6 @@ function stopRunning(conversationId: string): Promise<void> {
     });
   });
 }
-
-const nonEmpty = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
 
 /**
  * Switching the main agent of a conversation. The backend binds a conversation to one agent, so the chosen agent
@@ -244,14 +242,13 @@ export default function useAgentThread(root: TChatConversation | undefined): Age
       const ids = parts.map((part) => part.id);
       const before = visibleTurns(await threadPages(parts), ids, cutoff);
       hideFrom(ids, partId, cutoff);
-      const extra = (last.conversation.extra ?? {}) as { current_model_id?: unknown; thought_level?: unknown };
+      // The same agent re-runs with the model and effort it runs with now (a switch made in the header included).
+      const now = currentSettingsOf(last);
       await handOffTo(agent, {
         input: text,
         files,
         context: buildTranscriptHint(before, HANDOFF_CHARS, EDIT_RERUN_INTRO),
-        settings: next
-          ? nextSettings
-          : { model: nonEmpty(extra.current_model_id), thoughtLevel: nonEmpty(extra.thought_level) },
+        settings: next ? nextSettings : { model: now.model, thoughtLevel: now.effort },
       });
     },
     [parts, last, agents, next, nextSettings, handOffTo, auto, root]
