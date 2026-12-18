@@ -881,6 +881,11 @@
       "turnedOff": "Chat em grupo ligado; o Auto foi desligado."
     }
   },
+  "strongSearch": {
+    "label": "Busca intensiva",
+    "tooltip": "Ativada, as perguntas desta conversa que exigem pesquisa são investigadas a fundo sem limite de tokens: vários agentes buscam em paralelo, no idioma e nos sites de cada país, e cruzam as fontes antes de responder. Usa mais tempo e cota; normalmente pode ficar desligada.",
+    "saveFailed": "A busca intensiva não foi salva. Tente novamente."
+  },
   "autoTasks": {
     "inProgress": "Tarefas em andamento: {{count}}",
     "finished": "Todas as {{count}} tarefas terminaram",

@@ -7,7 +7,7 @@ import { WORKBARN_CONTEXT_START, WORKBARN_CONTEXT_END, stripWorkbarnContext } fr
 import { MAIL_SCOPE, MemoryStore } from './MemoryStore';
 import { MemoryIntelligence } from './intelligence';
 import { archiveSnapshot, leaseHolder, type WorkerLease } from './archive';
-import { idleQuery, type ContextEntry } from './context';
+import { idleQuery, readStrongSearchRules, type ContextEntry } from './context';
 import { object, safePath, readJson } from './io';
 import { readCodeRules } from './coding/rules';
 import { CODING_SKILL, ensureCanonicalSkill, librarySkillDir } from './coding/skill';
@@ -35,6 +35,12 @@ export function memoryCallerOf(servers: unknown): string | undefined {
   const key = index >= 0 ? args[index + 1] : undefined;
   return typeof key === 'string' && key ? key : undefined;
 }
+
+/** A message with Workbarn's hidden block appended (the agent sees it; the chat shows only the visible text). */
+const withBlock = (body: Record<string, unknown>, block: string): Record<string, unknown> => ({
+  ...body,
+  content: `${String(body.content)}\n\n${WORKBARN_CONTEXT_START}\n${block}\n${WORKBARN_CONTEXT_END}`,
+});
 
 export class KnowledgeService {
   readonly store: MemoryStore;
@@ -364,7 +370,13 @@ export class KnowledgeService {
     const mailChat = typeof conversationExtra.workbarn_inbox === 'string' && conversationExtra.workbarn_inbox;
     const workspace = conversationExtra.workspace;
     const autoScope = this.autoScope(conversationExtra);
-    if (!autoScope && !mailChat && (typeof workspace !== 'string' || !workspace)) return input;
+    // 「强力搜索」 is switched on the conversation the user sees (its root); its rules ride with every message.
+    const search = (await this.strongSearchOn(conversationExtra))
+      ? 'Workbarn strong search rules for this conversation (the user switched 「强力搜索」 on):\n' +
+        readStrongSearchRules(this.store.base)
+      : '';
+    if (!autoScope && !mailChat && (typeof workspace !== 'string' || !workspace))
+      return search && !body.content.trimStart().startsWith('/') ? withBlock(body, search) : input;
     const project = autoScope
       ? this.store.project(autoScope)
       : mailChat
@@ -384,12 +396,27 @@ export class KnowledgeService {
     const rules = project.code
       ? 'Workbarn Code mode rules for this conversation (standing user rules):\n' + readCodeRules(this.store.base)
       : '';
-    const block = [handoff, rules, context].filter(Boolean).join('\n\n');
+    const block = [handoff, rules, search, context].filter(Boolean).join('\n\n');
     if (!block) return input;
-    return {
-      ...body,
-      content: `${body.content}\n\n${WORKBARN_CONTEXT_START}\n${block}\n${WORKBARN_CONTEXT_END}`,
-    };
+    return withBlock(body, block);
+  }
+  /**
+   * Whether 「强力搜索」 is on for the conversation a message is sent in. The switch is stored on the root: a part
+   * continued by another agent, or a background Auto worker, follows the conversation it belongs to.
+   */
+  private async strongSearchOn(extra: Record<string, unknown>): Promise<boolean> {
+    if (extra.workbarn_strong_search === true) return true;
+    const root = [extra.workbarn_thread, extra.workbarn_auto_worker].find(
+      (id): id is string => typeof id === 'string' && id.length > 0
+    );
+    if (!root) return false;
+    try {
+      const conversation = await this.backend('/api/conversations/' + encodeURIComponent(root));
+      return object(conversation.extra).workbarn_strong_search === true;
+    } catch {
+      // The root cannot be read: the message goes out without the rules rather than failing the send.
+      return false;
+    }
   }
   /**
    * The memory block for one message. Only the query embedding is asynchronous, so it races `memoryBudgetMs`: in

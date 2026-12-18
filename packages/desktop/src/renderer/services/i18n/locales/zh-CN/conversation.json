@@ -875,6 +875,11 @@
       "turnedOff": "已开群聊，Auto 已自动关闭。"
     }
   },
+  "strongSearch": {
+    "label": "强力搜索",
+    "tooltip": "打开后，这个对话里要查资料的问题会不计 token 地深挖：多个 agent 并行查，用当地语言查各国的网站，交叉核对后用中文给你结果。更花时间和额度，平时可以关着。",
+    "saveFailed": "强力搜索开关没有保存成功，请再试一次"
+  },
   "autoTasks": {
     "inProgress": "{{count}} 个任务进行中",
     "finished": "全部 {{count}} 个任务已结束",

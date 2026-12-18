@@ -877,6 +877,11 @@
       "turnedOff": "Grup sohbeti açıldı, Auto kapatıldı."
     }
   },
+  "strongSearch": {
+    "label": "Güçlü arama",
+    "tooltip": "Açıkken bu sohbette araştırma gerektiren sorular token sınırı olmadan derinlemesine incelenir: birkaç ajan paralel olarak, her ülkenin kendi dilinde ve sitelerinde arar ve yanıtlamadan önce kaynakları karşılaştırır. Daha fazla zaman ve kota kullanır; normalde kapalı kalabilir.",
+    "saveFailed": "Güçlü arama ayarı kaydedilemedi. Lütfen tekrar deneyin."
+  },
   "autoTasks": {
     "inProgress": "Devam eden görevler: {{count}}",
     "finished": "{{count}} görevin tümü bitti",

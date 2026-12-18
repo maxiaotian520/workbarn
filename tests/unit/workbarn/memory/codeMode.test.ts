@@ -159,3 +159,61 @@ describe('Code rules are a per-project switch', () => {
     expect(project.sidebar).toBe(true);
   });
 });
+
+describe('「强力搜索」 on the send path', () => {
+  const conversations: Record<string, Record<string, unknown>> = {};
+  const prepareSend = (knowledge: KnowledgeService, conversation: string, content: string): Promise<string> =>
+    knowledge
+      .prepare('POST', `/api/conversations/${conversation}/messages`, { content })
+      .then((value) => (value as { content: string }).content);
+
+  function stub(workspace: string): void {
+    Object.assign(conversations, {
+      strong: { workspace, workbarn_strong_search: true },
+      part: { workspace, workbarn_thread: 'strong' },
+      worker: { workspace, workbarn_auto_worker: 'strong' },
+      plain: { workspace },
+      loose: { workbarn_strong_search: true },
+      orphan: { workspace, workbarn_thread: 'gone' },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const id = decodeURIComponent(url.split('/').pop() ?? '');
+        const extra = conversations[id];
+        return extra
+          ? new Response(JSON.stringify({ data: { extra } }), { status: 200 })
+          : new Response('{}', { status: 404 });
+      })
+    );
+  }
+
+  it('sends the rules with every message of a conversation that has it on, including its later parts', async () => {
+    const { knowledge, workspace } = setup();
+    stub(workspace);
+    const sent = await Promise.all(['strong', 'part', 'worker'].map((id) => prepareSend(knowledge, id, '帮我查一下')));
+    for (const content of sent) {
+      expect(content.startsWith('帮我查一下')).toBe(true);
+      expect(content).toContain('Workbarn strong search rules');
+      expect(content).toContain('用当地语言去当地的地方');
+    }
+    // A conversation without a folder still gets the rules (and nothing else).
+    const loose = await prepareSend(knowledge, 'loose', '查资料');
+    expect(loose).toContain('Workbarn strong search rules');
+    // Off, an unreadable root, and slash commands: no rules.
+    expect(await prepareSend(knowledge, 'plain', '普通对话')).not.toContain('strong search rules');
+    expect(await prepareSend(knowledge, 'orphan', '普通对话')).not.toContain('strong search rules');
+    expect(await prepareSend(knowledge, 'loose', '/compact')).toBe('/compact');
+    expect(await prepareSend(knowledge, 'strong', '/compact')).toBe('/compact');
+  });
+
+  it('seeds an editable rules file and sends the edited text', async () => {
+    const { knowledge, workspace } = setup();
+    stub(workspace);
+    await prepareSend(knowledge, 'strong', '查');
+    const file = path.join(knowledge.store.base, 'strong-search.md');
+    expect(fs.readFileSync(file, 'utf8')).toContain('# 强力搜索规则');
+    fs.writeFileSync(file, '# 我改过的规则\n只查日文资料');
+    expect(await prepareSend(knowledge, 'strong', '再查')).toContain('只查日文资料');
+  });
+});

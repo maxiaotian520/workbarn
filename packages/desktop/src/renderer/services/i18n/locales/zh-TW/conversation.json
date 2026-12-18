@@ -875,6 +875,11 @@
       "turnedOff": "已開群聊，Auto 已自動關閉。"
     }
   },
+  "strongSearch": {
+    "label": "強力搜尋",
+    "tooltip": "開啟後，這個對話裡要查資料的問題會不計 token 地深挖：多個 agent 並行查，用當地語言查各國的網站，交叉核對後用中文給你結果。更花時間和額度，平時可以關著。",
+    "saveFailed": "強力搜尋開關沒有儲存成功，請再試一次"
+  },
   "autoTasks": {
     "inProgress": "{{count}} 個任務進行中",
     "finished": "全部 {{count}} 個任務已結束",

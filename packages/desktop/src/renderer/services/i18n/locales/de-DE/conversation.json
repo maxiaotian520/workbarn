@@ -876,6 +876,11 @@
       "turnedOff": "Gruppenchat ist an, Auto wurde ausgeschaltet."
     }
   },
+  "strongSearch": {
+    "label": "Power-Suche",
+    "tooltip": "Wenn aktiv, werden Fragen in diesem Gespräch, die Recherche brauchen, ohne Token-Budget gründlich untersucht: Mehrere Agenten suchen parallel, in der Sprache und auf den Seiten des jeweiligen Landes, und gleichen die Quellen ab. Braucht mehr Zeit und Kontingent; normalerweise ausgeschaltet lassen.",
+    "saveFailed": "Die Einstellung Power-Suche wurde nicht gespeichert. Bitte erneut versuchen."
+  },
   "autoTasks": {
     "inProgress": "Aufgaben in Arbeit: {{count}}",
     "finished": "Alle {{count}} Aufgaben beendet",

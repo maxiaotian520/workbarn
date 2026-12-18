@@ -20,6 +20,7 @@ import { ThreadRerunContext } from '@/renderer/components/agentThread/ThreadReru
 import AccountFailover from '@/renderer/components/workspace/cliAccounts/AccountFailover';
 import ConversationTeamButton from '@/renderer/components/workspace/projectMembers/ConversationTeamButton';
 import { useConversationTeam } from '@renderer/pages/team/groupChat/conversationTeam';
+import StrongSearchSwitch from '@renderer/pages/conversation/components/StrongSearchSwitch';
 import EmbeddedTeam from './EmbeddedTeam';
 import styles from './EmbeddedChat.module.css';
 
@@ -107,6 +108,7 @@ function Loaded({
           />
         )}
         {headerExtra?.(conversation)}
+        <StrongSearchSwitch root={conversation} testId={`${testId}-strong-search`} />
         <span className='flex-1' />
         {addMembers && (
           <ConversationTeamButton

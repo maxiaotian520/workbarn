@@ -875,6 +875,11 @@
       "turnedOff": "Group chat is on, so Auto was turned off."
     }
   },
+  "strongSearch": {
+    "label": "Power search",
+    "tooltip": "When on, questions in this conversation that need research are dug into without a token budget: several agents search in parallel, in each country's own language and sites, and cross-check before answering. Uses more time and quota; leave it off normally.",
+    "saveFailed": "The power search setting was not saved. Please try again."
+  },
   "autoTasks": {
     "inProgress": "Tasks in progress: {{count}}",
     "finished": "All {{count}} tasks finished",

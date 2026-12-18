@@ -876,6 +876,11 @@
       "turnedOff": "Chat de grupo activado; Auto se ha desactivado."
     }
   },
+  "strongSearch": {
+    "label": "Búsqueda intensiva",
+    "tooltip": "Al activarla, las preguntas de esta conversación que requieren investigación se analizan a fondo sin límite de tokens: varios agentes buscan en paralelo, en el idioma y los sitios de cada país, y contrastan las fuentes antes de responder. Usa más tiempo y cuota; normalmente puede quedar desactivada.",
+    "saveFailed": "No se guardó la búsqueda intensiva. Inténtalo de nuevo."
+  },
   "autoTasks": {
     "inProgress": "Tareas en curso: {{count}}",
     "finished": "Las {{count}} tareas han terminado",

@@ -301,6 +301,8 @@ const PER_PART_KEYS = new Set([
   'workbarn_auto',
   'workbarn_auto_reason',
   'workbarn_auto_rule',
+  // 「强力搜索」 is a setting of the conversation (its root); parts follow it through `workbarn_thread`.
+  'workbarn_strong_search',
 ]);
 /** Workbarn's own memory server is attached by Workbarn to every new part; it is not carried. */
 const MEMORY_SERVER = 'workbarn_project_memory';

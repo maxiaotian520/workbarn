@@ -43,6 +43,7 @@ import { ThreadRerunContext } from '@/renderer/components/agentThread/ThreadReru
 import type { AgentThread } from '@/renderer/components/agentThread/useAgentThread';
 import AutoTaskCard from '../PlanBar/AutoTaskCard';
 import AutoReasonTag from '@/renderer/components/agentThread/AutoReasonTag';
+import StrongSearchSwitch from './StrongSearchSwitch';
 import { AUTO_AGENT_ID } from '@/renderer/components/agentThread/autoAgent';
 // import SkillRuleGenerator from './components/SkillRuleGenerator'; // Temporarily hidden
 
@@ -337,6 +338,12 @@ const ChatConversation: React.FC<{
         </div>
       )}
       {canSwitchAgent && thread && <AutoReasonTag parts={parts} active={thread.auto} />}
+      {/* 「强力搜索」: no-budget research for this conversation, stored on the root. */}
+      {conversation && !isMobile && !isLegacyReadOnlyConversation && (
+        <div className='shrink-0'>
+          <StrongSearchSwitch root={root ?? conversation} />
+        </div>
+      )}
       {modelSelector && <div className='shrink-0'>{modelSelector}</div>}
       {/* Desktop: add members to this conversation (two or more continue it as a team). */}
       {conversation &&

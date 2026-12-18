@@ -875,6 +875,11 @@
       "turnedOff": "Discussion de groupe activée : Auto a été désactivé."
     }
   },
+  "strongSearch": {
+    "label": "Recherche approfondie",
+    "tooltip": "Activée, les questions de cette conversation qui demandent des recherches sont creusées sans budget de jetons : plusieurs agents cherchent en parallèle, dans la langue et sur les sites de chaque pays, et recoupent les sources avant de répondre. Prend plus de temps et de quota ; à laisser désactivée d'habitude.",
+    "saveFailed": "Le réglage Recherche approfondie n'a pas été enregistré. Réessayez."
+  },
   "autoTasks": {
     "inProgress": "Tâches en cours : {{count}}",
     "finished": "Les {{count}} tâches sont terminées",
