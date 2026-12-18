@@ -1865,6 +1865,8 @@ export interface ICreateConversationParams {
     workbarn_improvement?: string;
     /** Apps 「项目对话」 dock: the installed app id (listed in the app's history and in its project's sidebar group). */
     workbarn_app?: string;
+    /** 「强力搜索」 switched on before the first message (start page); the send box switch changes it later. */
+    workbarn_strong_search?: boolean;
     default_files?: string[];
     cli_path?: string;
     gateway?: {

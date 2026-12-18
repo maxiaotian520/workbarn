@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Button, Empty, Spin } from '@arco-design/web-react';
 import { Plus } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
@@ -20,7 +20,7 @@ import { ThreadRerunContext } from '@/renderer/components/agentThread/ThreadReru
 import AccountFailover from '@/renderer/components/workspace/cliAccounts/AccountFailover';
 import ConversationTeamButton from '@/renderer/components/workspace/projectMembers/ConversationTeamButton';
 import { useConversationTeam } from '@renderer/pages/team/groupChat/conversationTeam';
-import StrongSearchSwitch from '@renderer/pages/conversation/components/StrongSearchSwitch';
+import { StrongSearchRootContext } from '@renderer/pages/conversation/components/StrongSearchSwitch';
 import EmbeddedTeam from './EmbeddedTeam';
 import styles from './EmbeddedChat.module.css';
 
@@ -70,6 +70,10 @@ function Loaded({
   useActiveLease({ type: 'conversation', id: active.id });
   const extra = (active.extra ?? {}) as ConversationExtra;
   const backend = active.assistant?.backend || extra.backend || 'claude';
+  const strongSearchSlot = useMemo(
+    () => ({ root: conversation, testId: `${testId}-strong-search` }),
+    [conversation, testId]
+  );
   return (
     <div className={styles.chat} data-testid={testId}>
       <div className={styles.chatHeader}>
@@ -108,7 +112,6 @@ function Loaded({
           />
         )}
         {headerExtra?.(conversation)}
-        <StrongSearchSwitch root={conversation} testId={`${testId}-strong-search`} />
         <span className='flex-1' />
         {addMembers && (
           <ConversationTeamButton
@@ -132,16 +135,19 @@ function Loaded({
       <div className={styles.chatBody}>
         {/* The outside chat itself: send/stop, permission, voice, attachments and the message list. */}
         <ThreadRerunContext.Provider value={thread.parts ? thread.rerunFrom : undefined}>
-          <AcpChat
-            key={active.id}
-            conversation_id={active.id}
-            workspace={extra.workspace}
-            backend={backend}
-            messageSlot={parts.length > 1 ? <ThreadTimeline parts={parts} /> : undefined}
-            teamSendMessage={thread.next ? thread.handOff : undefined}
-            beforeSend={thread.auto ? thread.autoSend : undefined}
-            onDraftChange={thread.auto ? thread.prepareAuto : undefined}
-          />
+          {/* 「强力搜索」 sits in the send box, as in the chat window. */}
+          <StrongSearchRootContext.Provider value={strongSearchSlot}>
+            <AcpChat
+              key={active.id}
+              conversation_id={active.id}
+              workspace={extra.workspace}
+              backend={backend}
+              messageSlot={parts.length > 1 ? <ThreadTimeline parts={parts} /> : undefined}
+              teamSendMessage={thread.next ? thread.handOff : undefined}
+              beforeSend={thread.auto ? thread.autoSend : undefined}
+              onDraftChange={thread.auto ? thread.prepareAuto : undefined}
+            />
+          </StrongSearchRootContext.Provider>
         </ThreadRerunContext.Provider>
       </div>
     </div>

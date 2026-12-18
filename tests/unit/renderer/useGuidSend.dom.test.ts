@@ -93,6 +93,20 @@ describe('useGuidSend', () => {
     expect(payload.extra.workspace).toBe('D:/repo');
   });
 
+  it('stores 「强力搜索」 on the new conversation only when it was switched on at the start page', async () => {
+    const on = renderHook(() => useGuidSend({ ...createDeps(), strongSearch: true }));
+    await act(async () => {
+      await on.result.current.handleSend();
+    });
+    expect(createConversationInvokeMock.mock.calls[0][0].extra.workbarn_strong_search).toBe(true);
+
+    const off = renderHook(() => useGuidSend(createDeps()));
+    await act(async () => {
+      await off.result.current.handleSend();
+    });
+    expect(createConversationInvokeMock.mock.calls[1][0].extra.workbarn_strong_search).toBeUndefined();
+  });
+
   it('passes selected mode into assistant conversation overrides when creating a preset ACP conversation', async () => {
     const deps = createDeps();
     (deps as any).selectedThoughtLevelValue = 'high';

@@ -259,6 +259,8 @@ const GuidPage: React.FC = () => {
     [slashController.filteredCommands, slashController.query]
   );
 
+  // 「强力搜索」 for the conversation about to start; saved on it when it is created.
+  const [strongSearch, setStrongSearch] = useState(false);
   const send = useGuidSend({
     workbarnMode: navState?.workbarnMode,
     // Input state
@@ -277,6 +279,7 @@ const GuidPage: React.FC = () => {
     selectedMode: agentSelection.selectedMode,
     selectedAcpModel: agentSelection.selectedAcpModel,
     selectedThoughtLevelValue: agentSelection.selectedThoughtLevelValue,
+    strongSearch,
 
     guidDisabledBuiltinSkills,
     guidEnabledSkills,
@@ -655,6 +658,8 @@ const GuidPage: React.FC = () => {
       mcpServers={availableMcpServers}
       selectedMcpServerIds={guidSelectedMcpServerIds ?? []}
       onToggleMcpServer={handleToggleMcpServer}
+      strongSearch={strongSearch}
+      onStrongSearchChange={setStrongSearch}
       speechInputNode={
         <SpeechInputButton onLiveTranscript={handleLiveTranscript} onTranscript={handleSpeechTranscript} />
       }

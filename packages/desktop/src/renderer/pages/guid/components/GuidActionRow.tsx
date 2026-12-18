@@ -8,6 +8,7 @@
 import { ipcBridge } from '@/common';
 import type { IMcpServer } from '@/common/config/storage';
 import AgentModeSelector from '@/renderer/components/agent/AgentModeSelector';
+import { StrongSearchControl } from '@/renderer/pages/conversation/components/StrongSearchSwitch';
 import { DROPDOWN_SEARCH_THRESHOLD } from '@/renderer/components/agent/runtimeSelectorOptions';
 import WorkbarnInlineSearchInput from '@/renderer/components/base/WorkbarnInlineSearchInput';
 import MobileActionSheet from '@/renderer/components/chat/MobileActionSheet';
@@ -106,6 +107,10 @@ type GuidActionRowProps = {
   selectedMcpServerIds: string[];
   onToggleMcpServer: (serverId: string) => void;
 
+  // 「强力搜索」 for the conversation about to start
+  strongSearch?: boolean;
+  onStrongSearchChange?: (on: boolean) => void;
+
   // Send button
   loading: boolean;
   isButtonDisabled: boolean;
@@ -134,6 +139,8 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
   mcpServers,
   selectedMcpServerIds,
   onToggleMcpServer,
+  strongSearch,
+  onStrongSearchChange,
   loading,
   isButtonDisabled,
   speechInputNode,
@@ -616,6 +623,9 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
           </div>
         )}
 
+        {!isMobile && onStrongSearchChange && (
+          <StrongSearchControl on={strongSearch ?? false} onChange={onStrongSearchChange} testId='guid-strong-search' />
+        )}
         {speechInputNode}
         <Button
           shape='circle'

@@ -7,7 +7,12 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock('@/common', () => ({ ipcBridge: { conversation: { update: { invoke: mocks.update } } } }));
 vi.mock('@renderer/pages/conversation/utils/conversationCache', () => ({ refreshConversationCache: mocks.refresh }));
 import { Message } from '@arco-design/web-react';
-import StrongSearchSwitch, { isStrongSearch } from '@renderer/pages/conversation/components/StrongSearchSwitch';
+import StrongSearchSwitch, {
+  isStrongSearch,
+  StrongSearchControl,
+  StrongSearchRootContext,
+  StrongSearchSendBoxSwitch,
+} from '@renderer/pages/conversation/components/StrongSearchSwitch';
 import { continuationOf } from '@/renderer/components/agentThread/agentThread';
 
 const switchOf = (): HTMLElement => screen.getByRole('switch');
@@ -58,5 +63,25 @@ describe('「强力搜索」 switch', () => {
     } as never);
     expect(next.extra.workbarn_strong_search).toBeUndefined();
     expect(next.extra.workbarn_thread).toBe('root-1');
+  });
+
+  it('shows in the send box only when the page provides the conversation', () => {
+    const { unmount } = render(<StrongSearchSendBoxSwitch />);
+    expect(screen.queryByRole('switch')).toBeNull();
+    unmount();
+    render(
+      <StrongSearchRootContext.Provider value={{ root: { id: 'root-3', extra: { workbarn_strong_search: true } } }}>
+        <StrongSearchSendBoxSwitch />
+      </StrongSearchRootContext.Provider>
+    );
+    expect(switchOf().getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('start page control reports the choice without saving anything', () => {
+    const onChange = vi.fn();
+    render(<StrongSearchControl on={false} onChange={onChange} />);
+    fireEvent.click(switchOf());
+    expect(onChange).toHaveBeenCalledWith(true, expect.anything());
+    expect(mocks.update).not.toHaveBeenCalled();
   });
 });
