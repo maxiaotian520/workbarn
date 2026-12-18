@@ -8,7 +8,8 @@ import { CLI_EFFORTS, type CliDefaults } from '@/common/platformTypes';
 import { assistantRuntimeKey, CURSOR_DISPLAY_NAME, type Assistant } from '@/common/types/agent/assistantTypes';
 import { type ChatFileRef, chatFileRefPath, localFileRef, uploadFileRef } from '@/common/types/chatFile';
 import AgentModeSelector from '@/renderer/components/agent/AgentModeSelector';
-import { AUTO_AGENT_ID } from '@/renderer/components/agentThread/autoAgent';
+import { AUTO_AGENT_ID, autoStartChoice } from '@/renderer/components/agentThread/autoAgent';
+import { STRONG_SEARCH_KEY, StrongSearchControl } from '@/renderer/pages/conversation/components/StrongSearchSwitch';
 import SpeechInputButton from '@/renderer/components/chat/SpeechInputButton';
 import type { GuidTeam } from '@/renderer/components/workspace/projectMembers/GuidTeamMembers';
 import FilePreview from '@/renderer/components/media/FilePreview';
@@ -52,6 +53,36 @@ export type AssistantChoice = {
   /** Hidden text added to the first message (e.g. Auto's dispatcher note). */
   note?: string;
 };
+
+/**
+ * A start choice ready to create. With "Auto" picked: the agent, model and effort Auto chose for the first message,
+ * its flags in `extra` and its hidden note; `decisionId` is then handed to `adoptAutoDecision` once the conversation
+ * exists. Otherwise the choice as it is.
+ */
+export async function resolveStartChoice(
+  choice: AssistantChoice,
+  agents: Assistant[]
+): Promise<{ choice: AssistantChoice; decisionId?: string }> {
+  if (!choice.auto) return { choice };
+  const picked = await autoStartChoice({
+    agents,
+    assistant: choice.assistant,
+    text: choice.request,
+    files: choice.files,
+  });
+  return {
+    choice: {
+      ...choice,
+      assistant: picked.assistant,
+      model: picked.model,
+      thoughtLevel: picked.thoughtLevel,
+      mode: undefined,
+      extra: { ...choice.extra, ...picked.extra },
+      note: picked.note,
+    },
+    decisionId: picked.decisionId,
+  };
+}
 
 /** Hands the first message (text plus attachments) to the chat that opens the new conversation. */
 export function saveFirstMessage(conversationId: string, input: string, files: ChatFileRef[] = []): void {
@@ -207,6 +238,8 @@ export default function AssistantStart({
   const [sending, setSending] = useState(false);
   const [mode, setMode] = useState('');
   const [auto, setAuto] = useState(false);
+  // 「强力搜索」 for the conversation about to start; saved on it (`extra`) when it is created.
+  const [strongSearch, setStrongSearch] = useState(false);
   const [team, setTeam] = useState<GuidTeam>({ members: [] });
   const grouped = withMembers && team.members.length > 1;
   const [files, setFiles] = usePersistentDraft<ChatFileRef[]>(
@@ -277,12 +310,14 @@ export default function AssistantStart({
       onStart({ assistant: leader, request: text.trim(), files, team });
       return;
     }
+    const extra = strongSearch ? { [STRONG_SEARCH_KEY]: true } : undefined;
     if (withAuto && auto) {
       // Auto picks the agent, model and effort of the first message itself; the permission is the page's default.
-      onStart({ assistant, request: text.trim(), files, auto: true });
+      onStart({ assistant, request: text.trim(), files, auto: true, extra });
       return;
     }
     onStart({
+      extra,
       assistant,
       request: text.trim(),
       // What is displayed is what is used, so the conversation matches the label. Right after the app opens the
@@ -438,6 +473,10 @@ export default function AssistantStart({
                 modeLabelFormatter={(row) => t(`agentMode.${row.value}`, { defaultValue: row.label })}
               />
             </span>
+          )}
+          {/* 「强力搜索」, as in the chat window's send box (group chats have none). */}
+          {!grouped && (
+            <StrongSearchControl on={strongSearch} onChange={setStrongSearch} testId='assistant-start-strong-search' />
           )}
           <SpeechInputButton
             onTranscript={(spoken) =>

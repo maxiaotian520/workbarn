@@ -38,7 +38,14 @@ vi.mock('@/renderer/components/workspace/projectMembers/GuidTeamMembers', () => 
   ),
 }));
 
-import AssistantStart, { type AssistantChoice } from '@renderer/pages/inbox/AssistantStart';
+// Auto's decision for a start composer (the main process is not here).
+const autoStartChoice = vi.hoisted(() => vi.fn());
+vi.mock('@/renderer/components/agentThread/autoAgent', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/renderer/components/agentThread/autoAgent')>()),
+  autoStartChoice,
+}));
+
+import AssistantStart, { resolveStartChoice, type AssistantChoice } from '@renderer/pages/inbox/AssistantStart';
 
 const agent = (id: string): Assistant =>
   ({ id, name: id, agent: { type: 'acp', acp_backend: id } }) as unknown as Assistant;
@@ -117,5 +124,68 @@ describe('start composer modes', () => {
     type('Hi');
     expect(onStart.mock.calls[0][0]).toMatchObject({ assistant: agents[1] });
     expect(onStart.mock.calls[0][0].auto).toBeUndefined();
+  });
+
+  it('「强力搜索」: on, the new conversation is created with it; group chats have no switch', async () => {
+    const onStart = renderStart({ withAuto: true, withMembers: true });
+    const control = screen.getByTestId('assistant-start-strong-search');
+    fireEvent.click(control.querySelector('button[role="switch"]') as Element);
+    type('Find suppliers in Germany');
+    expect(onStart.mock.calls[0][0].extra).toEqual({ workbarn_strong_search: true });
+    cleanup();
+
+    const second = renderStart({ withAuto: true });
+    await pickAuto();
+    fireEvent.click(
+      screen.getByTestId('assistant-start-strong-search').querySelector('button[role="switch"]') as Element
+    );
+    type('Compare prices');
+    expect(second.mock.calls[0][0]).toMatchObject({ auto: true, extra: { workbarn_strong_search: true } });
+    cleanup();
+
+    renderStart({ withMembers: true });
+    fireEvent.click(await screen.findByTestId('pick-two'));
+    expect(screen.queryByTestId('assistant-start-strong-search')).toBeNull();
+  });
+
+  it('off by default: no extra keys', () => {
+    const onStart = renderStart();
+    type('Hello');
+    expect(onStart.mock.calls[0][0].extra).toBeUndefined();
+  });
+});
+
+describe('resolveStartChoice', () => {
+  const base: AssistantChoice = { assistant: agents[0], request: 'Summarise', files: [], model: 'm', mode: 'plan' };
+
+  it('passes a concrete agent through unchanged', async () => {
+    autoStartChoice.mockClear();
+    expect(await resolveStartChoice(base, agents)).toEqual({ choice: base });
+    expect(autoStartChoice).not.toHaveBeenCalled();
+  });
+
+  it("Auto: takes the agent, model, effort, flags and note Auto picked, and keeps the page's own extra keys", async () => {
+    autoStartChoice.mockResolvedValueOnce({
+      assistant: agents[1],
+      model: 'gpt-x',
+      thoughtLevel: 'high',
+      extra: { workbarn_auto: true, workbarn_auto_reason: 'code' },
+      note: 'dispatch',
+      decisionId: 'auto-start-1',
+    });
+    const { choice, decisionId } = await resolveStartChoice(
+      { ...base, auto: true, extra: { workbarn_strong_search: true } },
+      agents
+    );
+    expect(autoStartChoice).toHaveBeenCalledWith({ agents, assistant: agents[0], text: 'Summarise', files: [] });
+    expect(decisionId).toBe('auto-start-1');
+    expect(choice).toMatchObject({
+      assistant: agents[1],
+      model: 'gpt-x',
+      thoughtLevel: 'high',
+      mode: undefined,
+      note: 'dispatch',
+      extra: { workbarn_strong_search: true, workbarn_auto: true, workbarn_auto_reason: 'code' },
+    });
   });
 });

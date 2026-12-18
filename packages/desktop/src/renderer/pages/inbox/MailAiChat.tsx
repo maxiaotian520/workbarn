@@ -11,7 +11,7 @@ import { assistantRuntimeKey, type Assistant } from '@/common/types/agent/assist
 import AcpModelSelector from '@/renderer/components/agent/AcpModelSelector';
 import NextAgentSettings, { type HandOffSettings } from '@/renderer/components/agentThread/NextAgentSettings';
 import AutoReasonTag from '@/renderer/components/agentThread/AutoReasonTag';
-import { AUTO_AGENT_ID } from '@/renderer/components/agentThread/autoAgent';
+import { AUTO_AGENT_ID, adoptAutoDecision } from '@/renderer/components/agentThread/autoAgent';
 import useThreadAuto from '@/renderer/components/agentThread/useThreadAuto';
 import { messageText } from '@renderer/hooks/editResend/useEditResend';
 import AcpChat from '@renderer/pages/conversation/platforms/acp/AcpChat';
@@ -19,7 +19,8 @@ import { useActiveLease } from '@renderer/pages/conversation/hooks/useActiveLeas
 import { getConversationOrNull } from '@renderer/pages/conversation/utils/conversationCache';
 import { buildEditedInput } from '@/renderer/hooks/editResend/editedTurns';
 import { ensureBackendMcpCatalog, toSessionMcpServer } from '@/renderer/hooks/mcp/catalog';
-import AssistantStart, { saveFirstMessage, type AssistantChoice } from './AssistantStart';
+import { StrongSearchRootContext } from '@renderer/pages/conversation/components/StrongSearchSwitch';
+import AssistantStart, { resolveStartChoice, saveFirstMessage, type AssistantChoice } from './AssistantStart';
 import {
   AgentSwitch,
   inboxBrowserServer,
@@ -328,6 +329,8 @@ function MailChatSurface({
   const lastOwner = ownerOf(agents, last);
   const next = !auto && chosen && chosen.id !== lastOwner?.id ? chosen : undefined;
   const { sending, send } = useMailSender(messageKey);
+  const root = parts[0].conversation;
+  const strongSearchSlot = useMemo(() => ({ root, testId: 'inbox-ai-strong-search' }), [root]);
 
   // The agent hands over a reply to send in a ```send block once the user tells it to; act on each block once.
   useEffect(() => {
@@ -406,30 +409,33 @@ function MailChatSurface({
         </Tooltip>
       </div>
       <div className={styles.aiChatBody}>
-        <AcpChat
-          key={conversation.id}
-          conversation_id={conversation.id}
-          workspace={extra.workspace}
-          backend={backend}
-          messageSlot={parts.length > 1 ? <ThreadTimeline parts={parts} /> : undefined}
-          teamSendMessage={next ? ({ input }) => onHandOff(next, input) : undefined}
-          beforeSend={auto ? autoSend : undefined}
-          onDraftChange={auto ? prepareAuto : undefined}
-          sendBoxExtra={(input, clear) => (
-            <Tooltip content={t('update.inbox.sendTypedHint')}>
-              <Button
-                size='mini'
-                type='secondary'
-                icon={<Send theme='outline' size='12' />}
-                disabled={!input.trim() || sending}
-                onClick={() => void send(input.trim(), true).then((sent) => sent && clear())}
-                data-testid='inbox-send-typed'
-              >
-                {t('update.inbox.sendTyped')}
-              </Button>
-            </Tooltip>
-          )}
-        />
+        {/* 「强力搜索」 sits in the send box, as in the chat window. */}
+        <StrongSearchRootContext.Provider value={strongSearchSlot}>
+          <AcpChat
+            key={conversation.id}
+            conversation_id={conversation.id}
+            workspace={extra.workspace}
+            backend={backend}
+            messageSlot={parts.length > 1 ? <ThreadTimeline parts={parts} /> : undefined}
+            teamSendMessage={next ? ({ input }) => onHandOff(next, input) : undefined}
+            beforeSend={auto ? autoSend : undefined}
+            onDraftChange={auto ? prepareAuto : undefined}
+            sendBoxExtra={(input, clear) => (
+              <Tooltip content={t('update.inbox.sendTypedHint')}>
+                <Button
+                  size='mini'
+                  type='secondary'
+                  icon={<Send theme='outline' size='12' />}
+                  disabled={!input.trim() || sending}
+                  onClick={() => void send(input.trim(), true).then((sent) => sent && clear())}
+                  data-testid='inbox-send-typed'
+                >
+                  {t('update.inbox.sendTyped')}
+                </Button>
+              </Tooltip>
+            )}
+          />
+        </StrongSearchRootContext.Provider>
       </div>
     </div>
   );
@@ -555,18 +561,16 @@ export default function MailAiChat({
     chooseAgent(id);
   };
 
-  const start = async ({
-    assistant,
-    request: text,
-    model,
-    thoughtLevel,
-    mode,
-    files,
-  }: AssistantChoice): Promise<void> => {
+  const start = async (picked: AssistantChoice): Promise<void> => {
     setStarting(true);
     try {
-      const prompt = buildMailPrompt(detail, text, kind, inboxContext(accounts, inboxMessages));
-      const id = await createPart(assistant, prompt, { model, thoughtLevel, mode, files });
+      // "Auto": the agent, model and effort Auto picks for the first message; the conversation stays on Auto.
+      const { choice, decisionId } = await resolveStartChoice(picked, agents);
+      const { assistant, request: text, model, thoughtLevel, mode, files, extra, note } = choice;
+      const access = [inboxContext(accounts, inboxMessages), note].filter(Boolean).join('\n\n');
+      const prompt = buildMailPrompt(detail, text, kind, access);
+      const id = await createPart(assistant, prompt, { model, thoughtLevel, mode, files, extra });
+      if (decisionId) void adoptAutoDecision(decisionId, id);
       setChat([id]);
       chooseAgent(undefined);
     } catch (error) {
@@ -601,6 +605,7 @@ export default function MailAiChat({
     <AssistantStart
       agents={agents}
       draftKey={`inbox.mail.${detail.key}`}
+      withAuto
       hint={t('update.inbox.aiHint')}
       quick={[t('update.inbox.quickSummary'), t('update.inbox.quickDraft')]}
       placeholder={t('update.inbox.aiRequestPlaceholder')}

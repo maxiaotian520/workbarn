@@ -41,7 +41,15 @@ export default function StartPane({
   const [starting, setStarting] = useState(false);
   const category = categories.find((row) => row.id === categoryId) ?? categories[0];
 
-  const start = async ({ assistant, request, model, thoughtLevel, mode, files }: AssistantChoice): Promise<void> => {
+  const start = async ({
+    assistant,
+    request,
+    model,
+    thoughtLevel,
+    mode,
+    files,
+    extra,
+  }: AssistantChoice): Promise<void> => {
     if (!info || !category) {
       Message.error(t('update.workbench.notReady'));
       return;
@@ -62,6 +70,8 @@ export default function StartPane({
           workbarn_improvement: category.id,
           workbarn_engine: assistantRuntimeKey(assistant),
           ...(model ? { current_model_id: model } : {}),
+          // Set by the start composer, e.g. 「强力搜索」 on.
+          ...extra,
         },
       });
       try {

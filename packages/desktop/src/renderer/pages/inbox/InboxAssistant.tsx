@@ -12,7 +12,7 @@ import { assistantRuntimeKey, type Assistant } from '@/common/types/agent/assist
 import AcpModelSelector from '@/renderer/components/agent/AcpModelSelector';
 import SharedAgentSwitch from '@/renderer/components/agentThread/AgentSwitch';
 import AutoReasonTag from '@/renderer/components/agentThread/AutoReasonTag';
-import { AUTO_AGENT_ID } from '@/renderer/components/agentThread/autoAgent';
+import { AUTO_AGENT_ID, adoptAutoDecision } from '@/renderer/components/agentThread/autoAgent';
 import useThreadAuto from '@/renderer/components/agentThread/useThreadAuto';
 import NextAgentSettings, { type HandOffSettings } from '@/renderer/components/agentThread/NextAgentSettings';
 import ThreadTimeline from '@/renderer/components/agentThread/ThreadTimeline';
@@ -29,7 +29,13 @@ import { ensureBackendMcpCatalog, toSessionMcpServer } from '@/renderer/hooks/mc
 import AcpChat from '@renderer/pages/conversation/platforms/acp/AcpChat';
 import { useActiveLease } from '@renderer/pages/conversation/hooks/useActiveLease';
 import { getConversationOrNull } from '@renderer/pages/conversation/utils/conversationCache';
-import AssistantStart, { agentLabel, saveFirstMessage, type AssistantChoice } from './AssistantStart';
+import { StrongSearchRootContext } from '@renderer/pages/conversation/components/StrongSearchSwitch';
+import AssistantStart, {
+  agentLabel,
+  resolveStartChoice,
+  saveFirstMessage,
+  type AssistantChoice,
+} from './AssistantStart';
 import type { ChatFileRef } from '@/common/types/chatFile';
 import { replyAgents } from './MailAiChat';
 import { ConversationOpenContext } from '@/renderer/hooks/context/ConversationOpenContext';
@@ -307,6 +313,8 @@ function ThreadSurface({
   const extra = last.conversation.extra as { current_model_id?: string; workspace?: string };
   const lastOwner = ownerOf(agents, last);
   const next = !auto && chosen && chosen.id !== lastOwner?.id ? chosen : undefined;
+  const root = parts[0].conversation;
+  const strongSearchSlot = useMemo(() => ({ root, testId: 'inbox-ai-strong-search' }), [root]);
   return (
     <div className={styles.aiChat} data-testid='inbox-ai-chat'>
       <div className={styles.aiChatHeader}>
@@ -343,16 +351,19 @@ function ThreadSurface({
         </span>
       </div>
       <div className={styles.aiChatBody}>
-        <AcpChat
-          key={last.id}
-          conversation_id={last.id}
-          workspace={extra.workspace}
-          backend={last.backend}
-          messageSlot={parts.length > 1 ? <ThreadTimeline parts={parts} /> : undefined}
-          teamSendMessage={next ? ({ input }) => onHandOff(next, input) : undefined}
-          beforeSend={auto ? autoSend : undefined}
-          onDraftChange={auto ? prepareAuto : undefined}
-        />
+        {/* 「强力搜索」 sits in the send box, as in the chat window. */}
+        <StrongSearchRootContext.Provider value={strongSearchSlot}>
+          <AcpChat
+            key={last.id}
+            conversation_id={last.id}
+            workspace={extra.workspace}
+            backend={last.backend}
+            messageSlot={parts.length > 1 ? <ThreadTimeline parts={parts} /> : undefined}
+            teamSendMessage={next ? ({ input }) => onHandOff(next, input) : undefined}
+            beforeSend={auto ? autoSend : undefined}
+            onDraftChange={auto ? prepareAuto : undefined}
+          />
+        </StrongSearchRootContext.Provider>
       </div>
     </div>
   );
@@ -481,17 +492,23 @@ export default function InboxAssistant({
     return created.id;
   };
 
-  const start = async ({ assistant, request, model, thoughtLevel, mode, files }: AssistantChoice): Promise<void> => {
+  const start = async (picked: AssistantChoice): Promise<void> => {
     setStarting(true);
     try {
-      const id = await createPart(assistant, buildInboxPrompt(accounts, messages, request), {
+      // "Auto": the agent, model and effort Auto picks for the first message; the conversation stays on Auto.
+      const { choice, decisionId } = await resolveStartChoice(picked, agents);
+      const { assistant, request, model, thoughtLevel, mode, files, extra, note } = choice;
+      const context = [inboxContext(accounts, messages), note].filter(Boolean).join('\n\n');
+      const id = await createPart(assistant, buildEditedInput(request, context), {
         name: chatTitle(request) || t('update.inbox.assistantTitle'),
         model,
         thoughtLevel,
         mode,
         files,
+        extra,
       });
-      update(() => ({ thread: [id], agent: assistant.id }));
+      if (decisionId) void adoptAutoDecision(decisionId, id);
+      update(() => ({ thread: [id], agent: choice.auto ? null : assistant.id }));
     } catch (error) {
       Message.error(t('update.inbox.aiFailed', { reason: error instanceof Error ? error.message : String(error) }));
     } finally {
@@ -561,6 +578,7 @@ export default function InboxAssistant({
       draftKey='inbox.assistant'
       agentId={state.agent}
       onAgentChange={choose}
+      withAuto
       headerExtra={history}
       hint={t('update.inbox.assistantHint')}
       quick={[t('update.inbox.quickImportant'), t('update.inbox.quickNeedsReply'), t('update.inbox.quickUnread')]}

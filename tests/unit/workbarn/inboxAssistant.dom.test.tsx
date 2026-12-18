@@ -68,44 +68,51 @@ vi.mock('@renderer/pages/conversation/utils/conversationCache', () => ({
   getConversationOrNull: hooks.getConversation,
   refreshConversationCache: vi.fn(async () => undefined),
 }));
-vi.mock('@renderer/pages/conversation/platforms/acp/AcpChat', () => ({
-  default: ({
-    conversation_id,
-    messageSlot,
-    teamSendMessage,
-    beforeSend,
-    onDraftChange,
-  }: {
-    conversation_id: string;
-    messageSlot?: React.ReactNode;
-    teamSendMessage?: (payload: { input: string; files: unknown[] }) => Promise<void>;
-    beforeSend?: (payload: { input: string; files: unknown[] }) => Promise<boolean>;
-    onDraftChange?: (draft: string) => void;
-  }) => (
-    <div>
-      <div data-testid='fake-chat' data-merged={messageSlot ? 'yes' : 'no'}>
-        {conversation_id}
-      </div>
-      {messageSlot}
-      <button
-        type='button'
-        data-testid='fake-send'
-        onClick={() =>
-          void (teamSendMessage
-            ? teamSendMessage({ input: 'Please go on', files: [] })
-            : beforeSend?.({ input: hooks.sendText(), files: hooks.sendFiles() }).then(hooks.sent))
-        }
-      >
-        {teamSendMessage ? 'handoff' : beforeSend ? 'auto' : 'plain'}
-      </button>
-      {onDraftChange && (
-        <button type='button' data-testid='fake-type' onClick={() => onDraftChange(hooks.sendText())}>
-          type
+vi.mock('@renderer/pages/conversation/platforms/acp/AcpChat', async () => {
+  // The real send box shows 「强力搜索」 for the conversation its page provides; the fake one does the same.
+  const { StrongSearchSendBoxSwitch } = await vi.importActual<
+    typeof import('@renderer/pages/conversation/components/StrongSearchSwitch')
+  >('@renderer/pages/conversation/components/StrongSearchSwitch');
+  return {
+    default: ({
+      conversation_id,
+      messageSlot,
+      teamSendMessage,
+      beforeSend,
+      onDraftChange,
+    }: {
+      conversation_id: string;
+      messageSlot?: React.ReactNode;
+      teamSendMessage?: (payload: { input: string; files: unknown[] }) => Promise<void>;
+      beforeSend?: (payload: { input: string; files: unknown[] }) => Promise<boolean>;
+      onDraftChange?: (draft: string) => void;
+    }) => (
+      <div>
+        <div data-testid='fake-chat' data-merged={messageSlot ? 'yes' : 'no'}>
+          {conversation_id}
+        </div>
+        {messageSlot}
+        <button
+          type='button'
+          data-testid='fake-send'
+          onClick={() =>
+            void (teamSendMessage
+              ? teamSendMessage({ input: 'Please go on', files: [] })
+              : beforeSend?.({ input: hooks.sendText(), files: hooks.sendFiles() }).then(hooks.sent))
+          }
+        >
+          {teamSendMessage ? 'handoff' : beforeSend ? 'auto' : 'plain'}
         </button>
-      )}
-    </div>
-  ),
-}));
+        {onDraftChange && (
+          <button type='button' data-testid='fake-type' onClick={() => onDraftChange(hooks.sendText())}>
+            type
+          </button>
+        )}
+        <StrongSearchSendBoxSwitch />
+      </div>
+    ),
+  };
+});
 // The Auto progress card reads the main process's task list; the chat window's own tests cover it.
 vi.mock('@renderer/pages/conversation/PlanBar/AutoTaskCard', () => ({ default: () => null }));
 vi.mock('@renderer/pages/team/groupChat/GroupTimeline', () => ({
@@ -1218,5 +1225,42 @@ describe('Auto picks the agent of each message', () => {
       merge_extra: true,
     });
     expect(stored().agent).toBeNull();
+  });
+
+  it('Messages page: Auto is offered on the start screen; the new conversation starts on Auto', async () => {
+    localStorage.clear();
+    hooks.listAssistants.mockResolvedValue([claude, codex]);
+    hooks.catalog.mockResolvedValue({ userServers: [] });
+    hooks.create.mockResolvedValue({ id: 'chat-a' });
+    hooks.getConversation.mockImplementation(async () => conversation('chat-a', 'claude', { workbarn_auto: true }));
+    renderAssistant();
+    await waitFor(() => expect(screen.getByTestId('inbox-ai-agent')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('inbox-ai-agent').querySelector('.arco-select-view') as Element);
+    fireEvent.click(
+      await screen.findByText('conversation.auto.option', { selector: '.arco-select-option *, .arco-select-option' })
+    );
+    fireEvent.click(screen.getByText('update.inbox.quickImportant'));
+    await waitFor(() => expect(hooks.create).toHaveBeenCalledTimes(1));
+    expect(hooks.create.mock.calls[0][0].extra).toMatchObject({ workbarn_inbox: 'all', workbarn_auto: true });
+    await waitFor(() => expect(screen.getByTestId('fake-send').textContent).toBe('auto'));
+    expect(stored()).toEqual({ thread: ['chat-a'], agent: null });
+  });
+
+  it('Messages page: 「强力搜索」 on the start screen is saved on the new conversation and shown in its send box', async () => {
+    localStorage.clear();
+    hooks.listAssistants.mockResolvedValue([claude]);
+    hooks.catalog.mockResolvedValue({ userServers: [] });
+    hooks.create.mockResolvedValue({ id: 'chat-s' });
+    hooks.getConversation.mockImplementation(async () =>
+      conversation('chat-s', 'claude', { workbarn_strong_search: true })
+    );
+    renderAssistant();
+    const control = await screen.findByTestId('assistant-start-strong-search');
+    fireEvent.click(control.querySelector('button[role="switch"]') as Element);
+    fireEvent.click(screen.getByText('update.inbox.quickImportant'));
+    await waitFor(() => expect(hooks.create).toHaveBeenCalledTimes(1));
+    expect(hooks.create.mock.calls[0][0].extra).toMatchObject({ workbarn_strong_search: true });
+    const inChat = await screen.findByTestId('inbox-ai-strong-search');
+    expect(inChat.querySelector('button[role="switch"]')?.getAttribute('aria-checked')).toBe('true');
   });
 });
