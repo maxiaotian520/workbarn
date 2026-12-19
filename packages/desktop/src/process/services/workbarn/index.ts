@@ -92,7 +92,7 @@ import { HANDOFF_CATEGORY, openImprovement, takeHandoffs } from './improvement/h
 import { sweepExplainImages } from './improvement/maintenance/explainImages';
 
 const NEWLINE = '\n';
-const INBOX_ACTIONS: InboxAction[] = new Set(['read', 'unread', 'star', 'unstar', 'flag', 'unflag', 'archive', 'delete']);
+const INBOX_ACTIONS = new Set<InboxAction>(['read', 'unread', 'star', 'unstar', 'flag', 'unflag', 'archive', 'delete']);
 function inboxAction(value: unknown): InboxAction {
   if (INBOX_ACTIONS.has(value as InboxAction)) return value as InboxAction;
   throw new Error('Unknown message action: ' + String(value));
