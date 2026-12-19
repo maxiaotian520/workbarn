@@ -274,7 +274,12 @@ export async function autoStartChoice({
 
 /** Moves the decision logged under a start composer's provisional id to the conversation it created (best effort). */
 export async function adoptAutoDecision(from: string, to: string): Promise<void> {
-  await window.workbarnAPI?.request('autoAdopt', { from, to }).catch((): undefined => undefined);
+  // Never rejects: callers fire and forget it, so a failed (or not even started) request must not surface.
+  try {
+    await window.workbarnAPI?.request('autoAdopt', { from, to });
+  } catch {
+    // Best effort: the decision then stays under the provisional id.
+  }
 }
 
 /** A question asked again within this time counts as a re-ask of the previous answer. */

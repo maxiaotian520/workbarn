@@ -115,5 +115,16 @@
     "memberBusy": "{{name}} is still replying. Stop it first, then re-run.",
     "failed": "Re-run failed: {{reason}}"
   },
-  "loadEarlier": "Load earlier messages"
+  "loadEarlier": "Load earlier messages",
+  "openUi": {
+    "settingLabel": "Interactive views in replies (OpenUI)",
+    "settingDescription": "Lets agents draw tables, charts, forms and choice buttons in their replies. Off: agents are no longer told about it.",
+    "required": "Required",
+    "badLink": "This link cannot be opened.",
+    "openLinkTitle": "Open this web page?",
+    "openLinkOk": "Open",
+    "sendUnavailable": "The message could not be sent: no message box of this conversation is open.",
+    "formValues": "Form {{name}}:",
+    "drawFailed": "This view could not be drawn; its source is shown instead."
+  }
 }

@@ -115,5 +115,16 @@
     "memberBusy": "{{name}} antwortet noch. Erst stoppen, dann neu ausführen.",
     "failed": "Erneute Ausführung fehlgeschlagen: {{reason}}"
   },
-  "loadEarlier": "Frühere Nachrichten laden"
+  "loadEarlier": "Frühere Nachrichten laden",
+  "openUi": {
+    "settingLabel": "Interaktive Ansichten in Antworten (OpenUI)",
+    "settingDescription": "Erlaubt Agenten, in Antworten Tabellen, Diagramme, Formulare und Auswahlknöpfe zu zeichnen. Aus: Agenten erfahren nichts davon.",
+    "required": "Pflichtfeld",
+    "badLink": "Dieser Link kann nicht geöffnet werden.",
+    "openLinkTitle": "Diese Webseite öffnen?",
+    "openLinkOk": "Öffnen",
+    "sendUnavailable": "Die Nachricht wurde nicht gesendet: Kein Eingabefeld dieser Unterhaltung ist geöffnet.",
+    "formValues": "Formular {{name}}:",
+    "drawFailed": "Diese Ansicht konnte nicht gezeichnet werden; ihr Quelltext wird angezeigt."
+  }
 }

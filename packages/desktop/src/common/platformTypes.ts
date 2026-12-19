@@ -220,6 +220,8 @@ export type PlatformAction =
   | 'inboxAction'
   | 'inboxReconnect'
   | 'inboxAddAccount'
+  | 'openUiSettings'
+  | 'openUiSettingsSet'
   | 'inboxRead'
   | 'inboxWhatsAppFile'
   | 'inboxDraft'

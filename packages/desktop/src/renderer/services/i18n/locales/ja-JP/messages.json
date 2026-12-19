@@ -115,5 +115,16 @@
     "memberBusy": "{{name}} はまだ返信中です。停止してから再実行してください。",
     "failed": "再実行に失敗しました：{{reason}}"
   },
-  "loadEarlier": "以前のメッセージを読み込む"
+  "loadEarlier": "以前のメッセージを読み込む",
+  "openUi": {
+    "settingLabel": "回答内のインタラクティブ表示（OpenUI）",
+    "settingDescription": "エージェントが回答内に表・グラフ・フォーム・選択ボタンを描けるようにします。オフにするとこの機能をエージェントに伝えません。",
+    "required": "必須",
+    "badLink": "このリンクは開けません。",
+    "openLinkTitle": "このウェブページを開きますか？",
+    "openLinkOk": "開く",
+    "sendUnavailable": "メッセージを送信できません：この会話の入力欄が開いていません。",
+    "formValues": "フォーム {{name}}：",
+    "drawFailed": "この表示を描画できなかったため、元のテキストを表示します。"
+  }
 }

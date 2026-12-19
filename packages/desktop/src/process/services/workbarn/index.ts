@@ -63,6 +63,7 @@ async function startFleet(dataDir: string): Promise<void> {
 import { checkUpstreams } from './updates/UpstreamService';
 import { decideDiscovery, discoverProjects } from './updates/DiscoveryService';
 import { IntegrationService } from './IntegrationService';
+import { readOpenUiSettings, writeOpenUiSettings } from './memory/context';
 import { nextWeeklyRun, validateSettings } from './updatePolicy';
 import { installSchedule } from './updates/scheduler';
 import { cliDefaults, CliUpdateService, cliPath } from './updates/CliUpdateService';
@@ -91,9 +92,9 @@ import { HANDOFF_CATEGORY, openImprovement, takeHandoffs } from './improvement/h
 import { sweepExplainImages } from './improvement/maintenance/explainImages';
 
 const NEWLINE = '\n';
-const INBOX_ACTIONS: InboxAction[] = ['read', 'unread', 'star', 'unstar', 'flag', 'unflag', 'archive', 'delete'];
+const INBOX_ACTIONS: InboxAction[] = new Set(['read', 'unread', 'star', 'unstar', 'flag', 'unflag', 'archive', 'delete']);
 function inboxAction(value: unknown): InboxAction {
-  if (INBOX_ACTIONS.includes(value as InboxAction)) return value as InboxAction;
+  if (INBOX_ACTIONS.has(value as InboxAction)) return value as InboxAction;
   throw new Error('Unknown message action: ' + String(value));
 }
 
@@ -849,6 +850,10 @@ export class WorkbarnService {
         return this.inbox.markSeen();
       case 'inboxReconnect':
         return this.inbox.reconnect(String(payload.accountId));
+      case 'openUiSettings':
+        return readOpenUiSettings(this.knowledge.store.dataRoot);
+      case 'openUiSettingsSet':
+        return writeOpenUiSettings(this.knowledge.store.dataRoot, { enabled: payload.enabled !== false });
       case 'inboxAddAccount':
         return this.inbox.addAccount(String(payload.kind) as InboxAccountKind, String(payload.email ?? ''));
       case 'inboxAction':

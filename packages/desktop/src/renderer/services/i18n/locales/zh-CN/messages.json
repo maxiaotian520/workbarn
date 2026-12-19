@@ -115,5 +115,16 @@
     "memberBusy": "{{name}} 还在回复，请先停止再重新运行。",
     "failed": "重新运行失败：{{reason}}"
   },
-  "loadEarlier": "加载更早的消息"
+  "loadEarlier": "加载更早的消息",
+  "openUi": {
+    "settingLabel": "回答里的互动界面（OpenUI）",
+    "settingDescription": "允许 agent 在回答里画出表格、图表、表单和选项按钮。关闭后不再告诉 agent 这个功能。",
+    "required": "必填",
+    "badLink": "这个链接打不开。",
+    "openLinkTitle": "打开这个网页？",
+    "openLinkOk": "打开",
+    "sendUnavailable": "消息没发出去：这个对话的输入框没有打开。",
+    "formValues": "表单 {{name}}：",
+    "drawFailed": "这个界面画不出来，下面显示原文。"
+  }
 }

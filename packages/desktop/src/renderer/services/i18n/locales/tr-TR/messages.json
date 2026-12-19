@@ -115,5 +115,16 @@
     "memberBusy": "{{name}} hâlâ yanıt veriyor. Önce durdurun, sonra yeniden çalıştırın.",
     "failed": "Yeniden çalıştırma başarısız: {{reason}}"
   },
-  "loadEarlier": "Önceki mesajları yükle"
+  "loadEarlier": "Önceki mesajları yükle",
+  "openUi": {
+    "settingLabel": "Yanıtlarda etkileşimli görünümler (OpenUI)",
+    "settingDescription": "Ajanların yanıtlarında tablo, grafik, form ve seçim düğmeleri çizmesine izin verir. Kapalıyken ajanlara bundan söz edilmez.",
+    "required": "Zorunlu",
+    "badLink": "Bu bağlantı açılamıyor.",
+    "openLinkTitle": "Bu web sayfası açılsın mı?",
+    "openLinkOk": "Aç",
+    "sendUnavailable": "Mesaj gönderilemedi: bu sohbetin mesaj kutusu açık değil.",
+    "formValues": "Form {{name}}:",
+    "drawFailed": "Bu görünüm çizilemedi; kaynağı gösteriliyor."
+  }
 }

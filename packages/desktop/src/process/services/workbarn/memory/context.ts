@@ -3,6 +3,7 @@ import { current } from './intelligence/retrieval';
 import { atomicWrite, safePath } from './io';
 import type { ProjectMemoryEntry } from '@/common/platformTypes';
 import { stripWorkbarnContext } from '@/common/platformTypes';
+import { buildOpenUiRules } from '@/common/chat/openui/prompt';
 
 /** Budget for the memories retrieved for one message (characters). The core card is separate and small. */
 const RETRIEVED_BUDGET = 3600;
@@ -146,6 +147,8 @@ export function memoryContext(input: {
   platformRules?: string;
   /** Only for agents other than Claude Code and Codex: they read no CLAUDE.md / AGENTS.md of their own. */
   generalRules?: string;
+  /** The OpenUI section (see `openUiRules`); full block only, empty when the user switched OpenUI off. */
+  openUi?: string;
   /** Retrieved memories of this scope, best first. */
   entries: ContextEntry[];
   /** Strong matches in other scopes, best first; listed by title only. */
@@ -261,6 +264,7 @@ export function memoryContext(input: {
       retrieved,
       elsewhere,
       tools,
+      input.openUi || '',
       'Working style: for a task with three or more steps, publish the full step list with plan_update (Codex may use update_plan), then call it again after each step with exactly one step in_progress; the user sees it as a live checklist.',
       'Task follow-up (任务管家): end EVERY reply with exactly one hidden status line as its last line: <!--task:done--> the request is completely finished (also a question you fully answered); <!--task:waiting_user--> you need a decision or information from the user (ask plainly above it); <!--task:waiting_restart--> you just started an install that restarts Workbarn; <!--task:waiting:N--> you are waiting about N minutes for a build or another session. A reply without a status line counts as unfinished: Workbarn sends "continue" itself (up to 10 times, then asks for a final summary) and resumes open tasks after an interruption; never ask the user to say "continue".',
       input.scope !== 'platform'
@@ -279,6 +283,38 @@ export function memoryContext(input: {
       .join('\n\n'),
     used,
   };
+}
+
+/** Settings of OpenUI (interactive views in replies), `data/platform/openui.json`: `{ "enabled": boolean }`. */
+export const OPENUI_SETTINGS_FILE = 'openui.json';
+
+export type OpenUiSettings = { enabled: boolean };
+
+/** Whether agents are told about OpenUI; on unless the user switched it off (a missing or broken file is "on"). */
+export function readOpenUiSettings(dataRoot: string): OpenUiSettings {
+  try {
+    const row = JSON.parse(fs.readFileSync(safePath(dataRoot, 'platform', OPENUI_SETTINGS_FILE), 'utf8')) as {
+      enabled?: unknown;
+    };
+    return { enabled: row?.enabled !== false };
+  } catch {
+    return { enabled: true };
+  }
+}
+
+export function writeOpenUiSettings(dataRoot: string, settings: OpenUiSettings): OpenUiSettings {
+  const stored: OpenUiSettings = { enabled: settings.enabled !== false };
+  atomicWrite(safePath(dataRoot, 'platform', OPENUI_SETTINGS_FILE), JSON.stringify(stored, null, 2) + '\n');
+  return stored;
+}
+
+let openUiRulesText: string | null = null;
+
+/** The OpenUI section of the full block (built once from the component library), or '' when switched off. */
+export function openUiRules(dataRoot: string): string {
+  if (!readOpenUiSettings(dataRoot).enabled) return '';
+  openUiRulesText ??= buildOpenUiRules();
+  return openUiRulesText;
 }
 
 /** Strong search rules, next to preferences.md in the knowledge folder (user-editable, seeded once). */

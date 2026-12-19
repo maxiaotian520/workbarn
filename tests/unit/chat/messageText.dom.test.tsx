@@ -121,6 +121,15 @@ vi.mock('@/renderer/components/Markdown', () => ({
   ),
 }));
 
+vi.mock('@renderer/components/Markdown/OpenUi', () => ({
+  __esModule: true,
+  default: ({ code, closed }: { code: string; closed: boolean }) => (
+    <div data-testid='openui-stub' data-closed={String(closed)}>
+      {code}
+    </div>
+  ),
+}));
+
 vi.mock('@/renderer/utils/chat/skillSuggestParser', () => ({
   hasSkillSuggest: () => false,
   stripSkillSuggest: (content: string) => content,
@@ -441,6 +450,18 @@ describe('MessageText attachment paths', () => {
     expect(screen.queryByTestId('file-preview')).not.toBeInTheDocument();
     expect(mockFilePreview).not.toHaveBeenCalled();
     expect(ipcBridge.fs.getFileMetadata.invoke).not.toHaveBeenCalled();
+  });
+
+  it('draws an openui-lang block of a reply between its Markdown parts', () => {
+    renderMessageText(['Before', '```openui-lang', 'root = Stack([])', '```', 'After'].join('\n'));
+
+    const content = screen.getByTestId('message-text-content');
+    const stub = screen.getByTestId('openui-stub');
+    expect(stub).toHaveTextContent('root = Stack([])');
+    expect(stub.getAttribute('data-closed')).toBe('true');
+    expect(content).toHaveTextContent('Before');
+    expect(content).toHaveTextContent('After');
+    expect(content).not.toHaveTextContent('```openui-lang');
   });
 
   it('keeps teammate marker text visible without file previews', () => {

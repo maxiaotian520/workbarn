@@ -88,6 +88,13 @@ describe('Auto in a start composer (before the conversation exists)', () => {
     await adoptAutoDecision('auto-start-1', 'conv-1');
     expect(request).toHaveBeenCalledWith('autoAdopt', { from: 'auto-start-1', to: 'conv-1' });
   });
+
+  it('never rejects, also when the request fails or does not start', async () => {
+    request.mockRejectedValue(new Error('backend gone'));
+    await expect(adoptAutoDecision('a', 'b')).resolves.toBeUndefined();
+    request.mockReturnValue(undefined);
+    await expect(adoptAutoDecision('a', 'b')).resolves.toBeUndefined();
+  });
 });
 
 describe('app 「项目对话」 start', () => {

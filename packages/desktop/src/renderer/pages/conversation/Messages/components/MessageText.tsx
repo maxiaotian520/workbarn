@@ -25,6 +25,8 @@ import CollapsibleContent from '@renderer/components/chat/CollapsibleContent';
 import FilePreview from '@renderer/components/media/FilePreview';
 import HorizontalFileList from '@renderer/components/media/HorizontalFileList';
 import MarkdownView from '@renderer/components/Markdown';
+import OpenUiBlock from '@renderer/components/Markdown/OpenUi';
+import { splitOpenUi } from '@renderer/components/Markdown/OpenUi/splitOpenUi';
 import { stripThinkTags, hasThinkTags } from '@renderer/utils/chat/thinkTagFilter';
 import { buildTurnClipboardText } from '@renderer/utils/chat/turnCopy';
 import { stripSkillSuggest, hasSkillSuggest } from '@renderer/utils/chat/skillSuggestParser';
@@ -183,6 +185,12 @@ const MessageText: React.FC<{
     : visibleText;
   const { data, json } = useFormatContent(renderedText);
   const shouldRenderPlainText = isUserMessage || Boolean(contextResetNotice);
+  // A reply's ```openui-lang blocks are drawn as components between its Markdown parts (outside the Markdown's
+  // shadow root, so the Arco styles apply).
+  const segments = useMemo(
+    () => (!shouldRenderPlainText && !json && typeof data === 'string' ? splitOpenUi(data) : null),
+    [data, json, shouldRenderPlainText]
+  );
   const conversationContext = useConversationContextSafe();
   const forkConversation = useForkConversation(conversationContext?.conversation_id);
   const editResend = useEditResend(conversationContext?.conversation_id);
@@ -445,13 +453,25 @@ const MessageText: React.FC<{
               </CollapsibleContent>
             ) : (
               <div data-testid='message-text-content'>
-                <MarkdownView
-                  codeStyle={CODE_STYLE}
-                  onLocalFileLink={handleLocalFileLink}
-                  localFileBaseDir={conversationContext?.workspace}
-                >
-                  {data}
-                </MarkdownView>
+                {(segments ?? [{ kind: 'markdown' as const, text: data as string }]).map((segment, index) =>
+                  segment.kind === 'openui' ? (
+                    <OpenUiBlock
+                      key={index}
+                      code={segment.code}
+                      closed={segment.closed}
+                      conversationId={conversationContext?.conversation_id}
+                    />
+                  ) : (
+                    <MarkdownView
+                      key={index}
+                      codeStyle={CODE_STYLE}
+                      onLocalFileLink={handleLocalFileLink}
+                      localFileBaseDir={conversationContext?.workspace}
+                    >
+                      {segment.text}
+                    </MarkdownView>
+                  )
+                )}
               </div>
             )}
           </div>

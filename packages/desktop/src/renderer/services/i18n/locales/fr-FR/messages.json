@@ -115,5 +115,16 @@
     "memberBusy": "{{name}} est encore en train de répondre. Arrêtez-le d’abord, puis relancez.",
     "failed": "Échec de la relance : {{reason}}"
   },
-  "loadEarlier": "Charger les messages précédents"
+  "loadEarlier": "Charger les messages précédents",
+  "openUi": {
+    "settingLabel": "Vues interactives dans les réponses (OpenUI)",
+    "settingDescription": "Permet aux agents de dessiner des tableaux, graphiques, formulaires et boutons de choix dans leurs réponses. Désactivé, les agents n'en sont plus informés.",
+    "required": "Obligatoire",
+    "badLink": "Ce lien ne peut pas être ouvert.",
+    "openLinkTitle": "Ouvrir cette page web ?",
+    "openLinkOk": "Ouvrir",
+    "sendUnavailable": "Le message n'a pas été envoyé : aucune zone de saisie de cette conversation n'est ouverte.",
+    "formValues": "Formulaire {{name}} :",
+    "drawFailed": "Cette vue n'a pas pu être dessinée ; sa source est affichée."
+  }
 }

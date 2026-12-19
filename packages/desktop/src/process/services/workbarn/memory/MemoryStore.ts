@@ -11,7 +11,7 @@ import type {
   MemoryStatus,
 } from '@/common/platformTypes';
 import { atomicWrite, canonical, hash, identity, locked, readJson, redact, safePath } from './io';
-import { idleQuery, memoryContext, PLATFORM_RULES_FILE, textContent, type ContextEntry } from './context';
+import { idleQuery, memoryContext, openUiRules, PLATFORM_RULES_FILE, textContent, type ContextEntry } from './context';
 import { HybridIndex } from './intelligence/HybridIndex';
 import { coexistVerdict, memoryTime } from './intelligence/coexist';
 import { strongElsewhere } from './intelligence/retrieval';
@@ -865,6 +865,7 @@ export class MemoryStore {
       preferences,
       platformRules,
       generalRules: full && options.generalRules ? this.generalRules() : '',
+      openUi: full ? openUiRules(this.dataRoot) : '',
       entries: found,
       hints,
       map: full ? this.mapBlock(id) : '',

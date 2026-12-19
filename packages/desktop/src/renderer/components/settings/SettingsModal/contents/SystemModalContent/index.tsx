@@ -33,6 +33,7 @@ import DeskAssistantSwitch from './DeskAssistantSwitch';
 import DirInputItem from './DirInputItem';
 import PreferenceRow from './PreferenceRow';
 import ScreenAskSwitch from './ScreenAskSwitch';
+import OpenUiSwitch from './OpenUiSwitch';
 import VoiceInputSection from './VoiceInputSection';
 
 /**
@@ -388,6 +389,13 @@ const SystemModalContent: React.FC = () => {
             label: t('screenAsk.settings.enable'),
             description: t('screenAsk.settings.enableDescription'),
             component: <ScreenAskSwitch />,
+          },
+          // OpenUI: whether agents are told they can draw interactive views (tables, charts, forms) in replies.
+          {
+            key: 'openUi',
+            label: t('messages.openUi.settingLabel'),
+            description: t('messages.openUi.settingDescription'),
+            component: <OpenUiSwitch />,
           },
         ]
       : []),

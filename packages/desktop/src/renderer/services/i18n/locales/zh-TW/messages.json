@@ -115,5 +115,16 @@
     "memberBusy": "{{name}} 還在回覆，請先停止再重新執行。",
     "failed": "重新執行失敗：{{reason}}"
   },
-  "loadEarlier": "載入更早的訊息"
+  "loadEarlier": "載入更早的訊息",
+  "openUi": {
+    "settingLabel": "回答中的互動介面（OpenUI）",
+    "settingDescription": "允許 agent 在回答中繪製表格、圖表、表單和選項按鈕。關閉後不再告訴 agent 這個功能。",
+    "required": "必填",
+    "badLink": "這個連結無法開啟。",
+    "openLinkTitle": "開啟這個網頁？",
+    "openLinkOk": "開啟",
+    "sendUnavailable": "訊息未送出：這個對話的輸入框沒有開啟。",
+    "formValues": "表單 {{name}}：",
+    "drawFailed": "這個介面無法繪製，下方顯示原文。"
+  }
 }

@@ -115,5 +115,16 @@
     "memberBusy": "{{name}}이(가) 아직 답변 중입니다. 먼저 중지한 뒤 다시 실행하세요.",
     "failed": "다시 실행 실패: {{reason}}"
   },
-  "loadEarlier": "이전 메시지 불러오기"
+  "loadEarlier": "이전 메시지 불러오기",
+  "openUi": {
+    "settingLabel": "답변 속 대화형 화면 (OpenUI)",
+    "settingDescription": "에이전트가 답변에 표, 차트, 양식, 선택 버튼을 그릴 수 있게 합니다. 끄면 에이전트에게 이 기능을 알리지 않습니다.",
+    "required": "필수",
+    "badLink": "이 링크를 열 수 없습니다.",
+    "openLinkTitle": "이 웹 페이지를 여시겠습니까?",
+    "openLinkOk": "열기",
+    "sendUnavailable": "메시지를 보내지 못했습니다: 이 대화의 입력창이 열려 있지 않습니다.",
+    "formValues": "양식 {{name}}:",
+    "drawFailed": "이 화면을 그릴 수 없어 원문을 표시합니다."
+  }
 }

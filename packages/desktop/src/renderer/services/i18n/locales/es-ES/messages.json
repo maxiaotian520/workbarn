@@ -115,5 +115,16 @@
     "memberBusy": "{{name}} todavía está respondiendo. Detenlo primero y luego vuelve a ejecutar.",
     "failed": "Error al volver a ejecutar: {{reason}}"
   },
-  "loadEarlier": "Cargar mensajes anteriores"
+  "loadEarlier": "Cargar mensajes anteriores",
+  "openUi": {
+    "settingLabel": "Vistas interactivas en las respuestas (OpenUI)",
+    "settingDescription": "Permite que los agentes dibujen tablas, gráficos, formularios y botones de elección en sus respuestas. Desactivado, no se informa a los agentes.",
+    "required": "Obligatorio",
+    "badLink": "No se puede abrir este enlace.",
+    "openLinkTitle": "¿Abrir esta página web?",
+    "openLinkOk": "Abrir",
+    "sendUnavailable": "No se envió el mensaje: no hay ningún cuadro de mensaje de esta conversación abierto.",
+    "formValues": "Formulario {{name}}:",
+    "drawFailed": "No se pudo dibujar esta vista; se muestra su código fuente."
+  }
 }
