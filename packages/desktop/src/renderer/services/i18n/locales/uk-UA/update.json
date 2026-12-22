@@ -241,12 +241,14 @@
     "executionHint": "Used for this chat, background planning and the approved build. Options come from the CLI catalog; you can enter a model ID. Availability depends on your CLI and account.",
     "cli": {
       "title": "CLI та моделі",
-      "description": "Workbarn щодня перевіряє CLI Claude Code і Codex, які використовує, оновлює їх до останньої офіційної версії власним засобом оновлення та оновлює список моделей.",
+      "description": "Workbarn щогодини перевіряє Claude Code CLI та Codex CLI, які використовує, оновлює їх до останнього офіційного випуску власним засобом оновлення кожного CLI, оновлює список моделей і повідомляє про появу нових моделей.",
       "autoUpdate": "Оновлювати автоматично",
       "checkNow": "Перевірити зараз",
       "current": "Встановлено",
       "latest": "Остання офіційна",
       "models": "Моделі",
+      "newModels": "Нові моделі від {{date}}",
+      "newModelsNotify": "Нові моделі в {{cli}}",
       "claudeAliases": "Псевдоніми Claude Code (default, sonnet, opus, haiku) завжди вказують на найновіші офіційні моделі.",
       "lastUpdate": "Останнє оновлення",
       "status": {

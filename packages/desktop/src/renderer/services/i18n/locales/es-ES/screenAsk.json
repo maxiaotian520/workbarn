@@ -12,7 +12,11 @@
     "send": "Enviar",
     "agentTooltip": "Agente que responde",
     "dialog": "Preguntar sobre el área marcada",
-    "submitFailed": "No se pudo enviar: {{reason}}"
+    "submitFailed": "No se pudo enviar: {{reason}}",
+    "save": "Guardar",
+    "saveTooltip": "Guardar esta área en la carpeta Descargas",
+    "saved": "Captura guardada en Descargas",
+    "saveFailed": "No se pudo guardar: {{reason}}"
   },
   "answer": {
     "looking": "Mirando la imagen…",
@@ -27,7 +31,7 @@
   },
   "settings": {
     "enable": "Preguntar a la IA sobre la pantalla: mantén pulsada solo la tecla Alt un momento para capturar y preguntar",
-    "enableDescription": "Mantén Alt → marca un rectángulo o un área libre → pregunta → la respuesta flota al lado; haz clic para cerrarla",
+    "enableDescription": "Mantén Alt → marca un rectángulo o un área libre → pregunta → la respuesta flota al lado; haz clic para cerrarla. También puedes guardar el área en Descargas",
     "hold": "Mantener",
     "seconds": "{{count}} s"
   }

@@ -1435,7 +1435,9 @@
       "model": "Modell wird geladen"
     },
     "modelHint": {
-      "qwen": "Empfohlen: am genauesten für Chinesisch und gemischtes Chinesisch-Englisch, etwas langsamer",
+      "fast": "Empfohlen: am genauesten und schnell",
+      "fastSmall": "Schneller, braucht weniger Grafikspeicher",
+      "qwen": "Ältere Engine, langsamer; dient als Reserve",
       "turbo": "Am schnellsten",
       "large": "Genaueres Whisper, langsamer",
       "medium": "Schneller",

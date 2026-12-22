@@ -12,7 +12,11 @@
     "send": "Envoyer",
     "agentTooltip": "Agent qui répond",
     "dialog": "Poser une question sur la zone marquée",
-    "submitFailed": "Envoi impossible : {{reason}}"
+    "submitFailed": "Envoi impossible : {{reason}}",
+    "save": "Enregistrer",
+    "saveTooltip": "Enregistrer cette zone dans le dossier Téléchargements",
+    "saved": "Capture enregistrée dans Téléchargements",
+    "saveFailed": "Enregistrement impossible : {{reason}}"
   },
   "answer": {
     "looking": "Analyse de l'image…",
@@ -27,7 +31,7 @@
   },
   "settings": {
     "enable": "Demander à l'IA à propos de l'écran : maintenez seulement Alt un instant pour capturer et demander",
-    "enableDescription": "Maintenez Alt → marquez un rectangle ou une zone à main levée → posez la question → la réponse flotte à côté ; cliquez pour la fermer",
+    "enableDescription": "Maintenez Alt → marquez un rectangle ou une zone à main levée → posez la question → la réponse flotte à côté ; cliquez pour la fermer. Vous pouvez aussi enregistrer la zone dans Téléchargements",
     "hold": "Maintien",
     "seconds": "{{count}} s"
   }

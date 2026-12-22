@@ -4,6 +4,7 @@ import {
   SCREEN_ASK_RESET_EVENT,
   SCREEN_ASK_SHOT_EVENT,
   type ScreenAskAnswerOp,
+  type ScreenAskSave,
   type ScreenAskSettings,
   type ScreenAskShot,
   type ScreenAskSubmit,
@@ -30,6 +31,10 @@ export const screenAskCancel = (session: string): Promise<null> => request<null>
 /** Hands what the user marked and asked to the main process, which opens the answer bubble beside it. */
 export const screenAskSubmit = (submit: ScreenAskSubmit): Promise<{ askId: string } | null> =>
   request<{ askId: string } | null>('screenAskSubmit', submit as unknown as Record<string, unknown>);
+
+/** Keeps the marked part as a PNG in the Downloads folder and ends the session; answers where it is. */
+export const screenAskSave = (save: ScreenAskSave): Promise<{ path: string }> =>
+  request<{ path: string }>('screenAskSave', save as unknown as Record<string, unknown>);
 
 /** What the answer bubble of `askId` has to ask. */
 export const screenAskTicket = (askId: string): Promise<ScreenAskTicket> =>

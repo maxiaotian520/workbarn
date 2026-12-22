@@ -12,7 +12,11 @@
     "send": "Send",
     "agentTooltip": "Agent that answers",
     "dialog": "Ask about the marked area",
-    "submitFailed": "Could not send: {{reason}}"
+    "submitFailed": "Could not send: {{reason}}",
+    "save": "Save image",
+    "saveTooltip": "Save this area to your Downloads folder",
+    "saved": "Screenshot saved to Downloads",
+    "saveFailed": "Could not save: {{reason}}"
   },
   "answer": {
     "looking": "Looking at the image…",
@@ -27,7 +31,7 @@
   },
   "settings": {
     "enable": "Ask AI about the screen: hold Alt alone for a moment to capture and ask",
-    "enableDescription": "Hold Alt → mark a rectangle or a freehand area → ask → the answer floats beside it; click it to dismiss.",
+    "enableDescription": "Hold Alt → mark a rectangle or a freehand area → ask → the answer floats beside it; click it to dismiss. You can also save the area to Downloads.",
     "hold": "Hold for",
     "seconds": "{{count}} s"
   }

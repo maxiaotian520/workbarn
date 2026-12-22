@@ -28,13 +28,14 @@ import {
   onScreenAskShot,
   screenAskCancel,
   screenAskReady,
+  screenAskSave,
   screenAskShot,
   screenAskSubmit,
 } from './screenAskApi';
 import styles from './ScreenAsk.module.css';
 
 /** The card's size before it could be measured. */
-const CARD_SIZE: Size = { width: 360, height: 150 };
+const CARD_SIZE: Size = { width: 400, height: 150 };
 
 /** The window's size in page pixels. */
 const windowSize = (): Size => ({ width: window.innerWidth, height: window.innerHeight });
@@ -61,7 +62,7 @@ export function defaultAgent(lastAgent: string, agents: Assistant[]): string {
 /**
  * The selection overlay of one display (`#/screen-ask/select?display=<id>`): kept loaded and hidden until the main
  * process has a screenshot for it. It then shows the frozen screen, dimmed; the user marks a rectangle or draws a
- * loop, types a question in the card beside it, picks the agent and sends. Escape or right-click step back (the card,
+ * loop, types a question in the card beside it, picks the agent and sends, or saves the marked part to Downloads. Escape or right-click step back (the card,
  * then the whole screen ask).
  */
 const SelectPage: React.FC = () => {
@@ -75,6 +76,7 @@ const SelectPage: React.FC = () => {
   const [question, setQuestion] = useState('');
   const [agentChoice, setAgentChoice] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [cardSize, setCardSize] = useState<Size>(CARD_SIZE);
   const [view, setView] = useState<Size>(windowSize);
   const image = useRef<HTMLImageElement>(null);
@@ -94,6 +96,7 @@ const SelectPage: React.FC = () => {
     setQuestion('');
     setAgentChoice(null);
     setSending(false);
+    setSaving(false);
     start.current = null;
     current.current = null;
     drawnSession.current = '';
@@ -162,7 +165,7 @@ const SelectPage: React.FC = () => {
   const dipPerPx = shot && view.width > 0 ? shot.bounds.width / view.width : 1;
 
   const beginDraw = (event: React.MouseEvent): void => {
-    if (event.button !== 0 || !shot || sending) return;
+    if (event.button !== 0 || !shot || sending || saving) return;
     event.preventDefault();
     const point = { x: event.clientX, y: event.clientY };
     start.current = point;
@@ -257,7 +260,7 @@ const SelectPage: React.FC = () => {
 
   const send = async (): Promise<void> => {
     const text = question.trim();
-    if (!shot || !selection || !text || sending || !image.current) return;
+    if (!shot || !selection || !text || sending || saving || !image.current) return;
     setSending(true);
     try {
       const imagePng = cropSelection(image.current, selection, ratio, shot.width, shot.height);
@@ -275,6 +278,22 @@ const SelectPage: React.FC = () => {
       setSending(false);
       Message.error(
         t('screenAsk.select.submitFailed', { reason: error instanceof Error ? error.message : String(error) })
+      );
+    }
+  };
+
+  /** Keeps the marked part as a file in Downloads; the question is not needed and nothing is asked. */
+  const save = async (): Promise<void> => {
+    if (!shot || !selection || sending || saving || !image.current) return;
+    setSaving(true);
+    try {
+      const imagePng = cropSelection(image.current, selection, ratio, shot.width, shot.height);
+      await screenAskSave({ session: shot.session, imagePng, mode: selection.mode });
+      reset();
+    } catch (error) {
+      setSaving(false);
+      Message.error(
+        t('screenAsk.select.saveFailed', { reason: error instanceof Error ? error.message : String(error) })
       );
     }
   };
@@ -319,6 +338,8 @@ const SelectPage: React.FC = () => {
               onAgent={setAgentChoice}
               sending={sending}
               onSend={() => void send()}
+              saving={saving}
+              onSave={() => void save()}
             />
           )}
         </>

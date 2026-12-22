@@ -128,6 +128,9 @@ const hooks = vi.hoisted(() => {
     displays: [] as Display[],
     cursor: { x: 0, y: 0 },
     captures: 0,
+    downloads: '',
+    opened: [] as string[],
+    notices: [] as Array<{ title: string; body: string; whileFocused?: boolean; onClick?: () => void }>,
     /** The windows that existed (visible or not) at the moment of each capture. */
     visibleAtCapture: [] as boolean[],
     config: {} as Record<string, unknown>,
@@ -141,8 +144,15 @@ const hooks = vi.hoisted(() => {
 });
 
 vi.mock('electron', () => ({
-  app: { getAppPath: () => 'D:/app', isPackaged: true, isReady: () => true, whenReady: async () => {} },
+  app: {
+    getPath: () => hooks.downloads,
+    getAppPath: () => 'D:/app',
+    isPackaged: true,
+    isReady: () => true,
+    whenReady: async () => {},
+  },
   BrowserWindow: hooks.FakeWindow,
+  shell: { showItemInFolder: (file: string) => hooks.opened.push(file) },
   desktopCapturer: {
     getSources: async (options: { thumbnailSize: { width: number; height: number } }) => {
       hooks.captures++;
@@ -170,6 +180,12 @@ vi.mock('electron', () => ({
 }));
 vi.mock('@process/utils/zoom', () => ({ getZoomFactor: () => 1 }));
 vi.mock('@process/services/workbarn/workspace/browser/host/frameWindows', () => ({ markSatelliteWindow: () => {} }));
+vi.mock('@process/services/i18n', () => ({ default: { t: (key: string) => key } }));
+vi.mock('@process/bridge/notificationBridge', () => ({
+  showNotification: async (notice: (typeof hooks.notices)[number]) => {
+    hooks.notices.push(notice);
+  },
+}));
 vi.mock('@process/bridge/themeBridge', () => ({ onThemeChanged: () => () => {} }));
 vi.mock('@process/utils/initStorage', () => ({
   ProcessConfig: {
@@ -266,6 +282,9 @@ beforeEach(async () => {
   hooks.config = {};
   hooks.watchers.length = 0;
   imageFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'workbarn-screen-ask-'));
+  hooks.downloads = path.join(imageFolder, 'Downloads');
+  hooks.opened = [];
+  hooks.notices = [];
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.resetModules();
   screenAsk = await import('@process/screenAsk');
@@ -478,6 +497,59 @@ describe('asking', () => {
       await request('screenAskSubmit', submitPayload(session), senderOf(overlayOn(1)));
     }
     expect(bubbles()).toHaveLength(2);
+  });
+});
+
+describe('saving the marked part', () => {
+  const save = (session: string, sender = senderOf(overlayOn(1))) =>
+    request('screenAskSave', { session, imagePng: PNG, mode: 'freehand' }, sender) as Promise<{ path: string }>;
+
+  it('writes the picture to Downloads, tells the user, ends the session and asks nothing', async () => {
+    const { session } = (await request('screenAskStart')) as { session: string };
+    await pagesLoaded();
+    await request('screenAskReady', { displayId: '1', session }, senderOf(overlayOn(1)));
+    const { path: file } = await save(session);
+    expect(path.dirname(file)).toBe(hooks.downloads);
+    expect(path.basename(file)).toMatch(/^Screenshot \d{4}-\d{2}-\d{2} \d{6}\.png$/);
+    expect(fs.readFileSync(file).toString('base64')).toBe(PNG.split(',')[1]);
+    expect(overlays().every((window) => !window.visible)).toBe(true);
+    expect(bubbles()).toHaveLength(0);
+    // Only the picture in Downloads: no copy is kept for a conversation.
+    expect(fs.readdirSync(imageFolder)).toEqual(['Downloads']);
+
+    expect(hooks.notices).toMatchObject([
+      { title: 'screenAsk.select.saved', body: path.basename(file), whileFocused: true },
+    ]);
+    hooks.notices[0].onClick?.();
+    expect(hooks.opened).toEqual([file]);
+    await vi.waitFor(() => expect(hooks.config['screenAsk.mode']).toBe('freehand'));
+    expect(hooks.config['screenAsk.lastAgent']).toBeUndefined();
+    expect(await request('screenAskStart')).not.toBeNull();
+  });
+
+  it('keeps the overlay when the file cannot be written', async () => {
+    // A file where the folder should be.
+    fs.writeFileSync(hooks.downloads, '');
+    const { session } = (await request('screenAskStart')) as { session: string };
+    await pagesLoaded();
+    await request('screenAskReady', { displayId: '1', session }, senderOf(overlayOn(1)));
+    await expect(save(session)).rejects.toThrow();
+    expect(overlayOn(1).visible).toBe(true);
+    expect(hooks.notices).toHaveLength(0);
+  });
+
+  it('refuses other pages, a session that ended and data that is not a PNG', async () => {
+    const { session } = (await request('screenAskStart')) as { session: string };
+    await expect(save(session, MAIN_SENDER)).rejects.toThrow('Not a screen ask overlay');
+    await expect(save('old')).rejects.toThrow('ended');
+    await expect(
+      request(
+        'screenAskSave',
+        { session, imagePng: 'data:image/png;base64,AAAA', mode: 'rect' },
+        senderOf(overlayOn(1))
+      )
+    ).rejects.toThrow('not a PNG');
+    expect(fs.existsSync(hooks.downloads)).toBe(false);
   });
 });
 

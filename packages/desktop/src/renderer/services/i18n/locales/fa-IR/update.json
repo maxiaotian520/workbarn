@@ -241,12 +241,14 @@
     "executionHint": "Used for this chat, background planning and the approved build. Options come from the CLI catalog; you can enter a model ID. Availability depends on your CLI and account.",
     "cli": {
       "title": "CLIها و مدل‌ها",
-      "description": "Workbarn هر روز CLIهای Claude Code و Codex مورد استفاده را بررسی می‌کند، با به‌روزرسان رسمی هرکدام آن‌ها را به آخرین نسخه رسمی می‌رساند و فهرست مدل‌ها را تازه می‌کند.",
+      "description": "Workbarn هر ساعت Claude Code CLI و Codex CLI را که استفاده می‌کند بررسی می‌کند، هر کدام را با به‌روزرسان رسمی خودش به آخرین نسخه رسمی می‌رساند، فهرست مدل‌ها را تازه می‌کند و هنگام آمدن مدل‌های تازه به شما خبر می‌دهد.",
       "autoUpdate": "به‌روزرسانی خودکار",
       "checkNow": "اکنون بررسی کن",
       "current": "نصب‌شده",
       "latest": "آخرین نسخه رسمی",
       "models": "مدل‌ها",
+      "newModels": "مدل‌های تازه در {{date}}",
+      "newModelsNotify": "مدل‌های تازه در {{cli}}",
       "claudeAliases": "نام‌های مستعار Claude Code (default، sonnet، opus، haiku) همیشه به آخرین مدل‌های رسمی اشاره می‌کنند.",
       "lastUpdate": "آخرین به‌روزرسانی",
       "status": {

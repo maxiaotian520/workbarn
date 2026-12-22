@@ -14,7 +14,7 @@ const STATUS_COLORS: Record<CliTargetState['status'], string> = {
   failed: 'red',
 };
 
-/** Daily version and model alignment for the CLIs Workbarn launches. */
+/** Hourly version and model alignment for the CLIs Workbarn launches. */
 export default function CliUpdatesCard(): React.ReactElement | null {
   const { t } = useTranslation();
   const state = useCliUpdateState();
@@ -59,6 +59,18 @@ export default function CliUpdatesCard(): React.ReactElement | null {
                   <Typography.Text type='secondary'>{t('update.workbarn.cli.models')}:</Typography.Text>
                   {target.models.map((model) => (
                     <Tag key={model.id} size='small'>
+                      {model.label}
+                    </Tag>
+                  ))}
+                </Space>
+              )}
+              {target.newModels && target.newModels.length > 0 && target.newModelsAt && (
+                <Space wrap size={4} data-testid={'cli-new-models-' + engine}>
+                  <Typography.Text type='secondary'>
+                    {t('update.workbarn.cli.newModels', { date: new Date(target.newModelsAt).toLocaleDateString() })}:
+                  </Typography.Text>
+                  {target.newModels.map((model) => (
+                    <Tag key={model.id} size='small' color='arcoblue'>
                       {model.label}
                     </Tag>
                   ))}

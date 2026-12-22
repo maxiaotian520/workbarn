@@ -81,6 +81,18 @@ afterEach(() => {
 });
 
 describe('showNotification', () => {
+  it('shows a notice with `whileFocused` over a focused window, and a click runs only its own action', async () => {
+    const window = makeWindow(true);
+    setNotificationMainWindow(window as never);
+    const onClick = vi.fn();
+    await showNotification({ title: 'Saved', body: 'a.png', whileFocused: true, onClick });
+    expect(FakeElectronNotification.instances).toHaveLength(1);
+    FakeElectronNotification.instances[0].handlers.click();
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(window.focus).not.toHaveBeenCalled();
+    expect(clickedEmit).not.toHaveBeenCalled();
+  });
+
   it('shows a native notification when the main window is not focused', async () => {
     setNotificationMainWindow(makeWindow(false) as never);
     await showNotification({ title: 'Workbarn', body: 'done', conversation_id: 'c1' });

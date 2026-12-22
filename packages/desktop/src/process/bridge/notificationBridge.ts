@@ -61,7 +61,7 @@ const getNotificationIcon = (): string | undefined => {
  * Can be called directly from main process or via IPC from renderer.
  *
  * Skips when `system.notificationEnabled` is off, or when the main window is
- * already focused (no nagging). When a real Electron notification is available,
+ * already focused (no nagging; `whileFocused` shows it anyway). When a real Electron notification is available,
  * clicking it focuses the main window and emits `notification.clicked` so the
  * renderer can navigate to the originating conversation.
  *
@@ -72,12 +72,18 @@ export async function showNotification({
   body,
   conversation_id,
   route,
+  whileFocused = false,
+  onClick,
 }: {
   title: string;
   body: string;
   conversation_id?: string;
   /** Page to open on click when the notification is not about a conversation (e.g. "/inbox"). */
   route?: string;
+  /** The notice answers something the user just did: shown also while the main window is focused. */
+  whileFocused?: boolean;
+  /** Runs on click instead of bringing the main window to the front (main process only). */
+  onClick?: () => void;
 }): Promise<void> {
   // Check if notification is enabled
   const notificationEnabled = await ProcessConfig.get('system.notificationEnabled');
@@ -87,7 +93,7 @@ export async function showNotification({
   }
 
   // Do not notify while the user is already looking at the app.
-  if (mainWindowRef && !mainWindowRef.isDestroyed() && mainWindowRef.isFocused()) {
+  if (!whileFocused && mainWindowRef && !mainWindowRef.isDestroyed() && mainWindowRef.isFocused()) {
     console.log('[Notification] Skipped: main window is focused');
     return;
   }
@@ -99,6 +105,10 @@ export async function showNotification({
     try {
       const notification = new electronNotification({ title, body, ...(iconPath ? { icon: iconPath } : {}) });
       notification.on('click', () => {
+        if (onClick) {
+          onClick();
+          return;
+        }
         const win = mainWindowRef;
         if (win && !win.isDestroyed()) {
           if (win.isMinimized()) win.restore();

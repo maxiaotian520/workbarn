@@ -1,8 +1,9 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  FAST_SPEECH_MODELS,
   LOCAL_SPEECH_LANGUAGES,
   LOCAL_SPEECH_MODELS,
   QWEN_SPEECH_MODELS,
@@ -10,6 +11,7 @@ import {
   type LocalSpeechState,
 } from '@/common/platformTypes';
 import { runCommand } from '../workbarn/processTools';
+import { FAST_SERVER_SCRIPT } from './fastServerScript';
 import { MicMuteGuard, windowsMicHelper } from './MicMuteGuard';
 import { QWEN_SERVER_SCRIPT } from './qwenServerScript';
 import { WHISPER_SERVER_SCRIPT } from './whisperServerScript';
@@ -19,7 +21,29 @@ const PACKAGES = ['faster-whisper>=1.1', 'av>=11,<17', 'nvidia-cublas-cu12', 'nv
 /** Qwen3-ASR runs on PyTorch; the CUDA 12.8 build also runs on the CPU when there is no NVIDIA card. */
 const QWEN_TORCH = ['torch', '--index-url', 'https://download.pytorch.org/whl/cu128'];
 const QWEN_PACKAGES = ['qwen-asr>=0.0.6', 'av>=11'];
-const DEFAULT_MODEL = 'qwen3-asr-0.6b';
+/** The speech.cpp bridge only decodes audio; the recognizer itself is the pinned release below. */
+const FAST_PACKAGES = ['av>=11', 'numpy'];
+type Download = { url: string; sha256: string; file: string };
+const FAST_ENGINE: Download = {
+  url: 'https://github.com/nyosegawa/speech.cpp/releases/download/v0.20.0/speech-0.20.0-windows-x64-vulkan.zip',
+  sha256: 'cf375bfb105aa46ec982c041cd03826d7ff8aff98e31d2cc5cb103bafa3f30c2',
+  file: 'speech-0.20.0-windows-x64-vulkan.zip',
+};
+const FAST_MODELS: Record<string, Download> = {
+  'qwen3-asr-1.7b-q8': {
+    url: 'https://huggingface.co/sakasegawa/Qwen3-ASR-1.7B-GGUF/resolve/0403ffb5f8dd48f1e8b8dfc21544a9f4ae98dee5/Qwen3-ASR-1.7B-Q8_0.gguf',
+    sha256: '5f219b78a1d9c3b9e97da27708b36f8a0bc1bfc1650b541c0a6dbaf87c9a62d0',
+    file: 'Qwen3-ASR-1.7B-Q8_0.gguf',
+  },
+  'qwen3-asr-0.6b-q8': {
+    url: 'https://huggingface.co/sakasegawa/Qwen3-ASR-0.6B-GGUF/resolve/e6744a19008a6296a361d58868077101e85d210b/Qwen3-ASR-0.6B-Q8_0.gguf',
+    sha256: '416e10c15b4a3d9002bd337d18fc450233fdf68502b6e10d1379d2789838afd0',
+    file: 'Qwen3-ASR-0.6B-Q8_0.gguf',
+  },
+};
+const DEFAULT_MODEL = 'qwen3-asr-1.7b-q8';
+/** Takes over while the default is not set up yet, and for a clip speech.cpp fails on. */
+const FALLBACK_MODEL = 'qwen3-asr-0.6b';
 /** Words the recognizers otherwise mishear (heard as "Cloud Code", "Germini", "Personalize"…). */
 export const DEFAULT_SPEECH_VOCABULARY = [
   'Workbarn',
@@ -39,12 +63,14 @@ export const DEFAULT_SPEECH_VOCABULARY = [
 ].join('\n');
 const MAX_VOCABULARY = 4000;
 
-/** The two runtimes: each its own venv, install marker and resident worker script. */
-type Family = 'whisper' | 'qwen';
-const familyOf = (model: string): Family => (QWEN_SPEECH_MODELS.includes(model) ? 'qwen' : 'whisper');
+/** The three runtimes: each its own venv, install marker and resident worker script. */
+type Family = 'whisper' | 'qwen' | 'fast';
+const familyOf = (model: string): Family =>
+  FAST_SPEECH_MODELS.includes(model) ? 'fast' : QWEN_SPEECH_MODELS.includes(model) ? 'qwen' : 'whisper';
 const RUNTIMES: Record<Family, { venv: string; marker: string; script: string; source: string }> = {
   whisper: { venv: 'venv', marker: 'installed.json', script: 'whisper_server.py', source: WHISPER_SERVER_SCRIPT },
   qwen: { venv: 'qwen-venv', marker: 'installed-qwen.json', script: 'qwen_server.py', source: QWEN_SERVER_SCRIPT },
+  fast: { venv: 'fast-venv', marker: 'installed-fast.json', script: 'fast_server.py', source: FAST_SERVER_SCRIPT },
 };
 
 const CJK_DIGITS: Record<string, string> = {
@@ -102,6 +128,8 @@ const PYTHON_VERSIONS = ['-3.12', '-3.11', '-3.10', '-3'];
 const MAX_AUDIO_BYTES = 30 * 1024 * 1024;
 const IDLE_MS = 10 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 3 * 60 * 1000;
+/** speech.cpp answers a minute of speech in about 2 s; past this it hangs and the fallback takes the clip. */
+const FAST_TIMEOUT_MS = 45 * 1000;
 const EXTENSIONS: Record<string, string> = {
   'audio/webm': 'webm',
   'audio/ogg': 'ogg',
@@ -121,7 +149,7 @@ export function normalizePunctuation(text: string, language: string): string {
 
 type Saved = Pick<LocalSpeechState, 'engine' | 'model' | 'language' | 'device' | 'vocabulary'> & {
   error?: string | null;
-  /** 2 = the default model moved from large-v3-turbo to Qwen3-ASR (2026-11-16). */
+  /** 2 = the default moved from large-v3-turbo to Qwen3-ASR (2026-11-16); 3 = to speech.cpp (2026-12-21). */
   defaults?: number;
 };
 type Pending = {
@@ -132,7 +160,7 @@ type Pending = {
 type Deps = { run: typeof runCommand; spawn: typeof spawn };
 
 /**
- * Offline dictation with Qwen3-ASR (default) or faster-whisper. Each runtime is its own venv under `runtime/speech`
+ * Offline dictation with Qwen3-ASR on speech.cpp (default) or PyTorch, or faster-whisper. Each runtime is its own venv under `runtime/speech`
  * (never the system Python); models live in `data/speech/models`; audio never leaves this PC.
  */
 /** Delay after start-up before the speech model is loaded in the background (start-up work goes first). */
@@ -167,6 +195,21 @@ export class LocalSpeechService {
   private get family(): Family {
     return familyOf(this.saved().model);
   }
+  /** The model that answers now: the selected one, or the fallback while speech.cpp is still being set up. */
+  private activeModel(): string {
+    const { model } = this.saved();
+    return !this.installed(familyOf(model), model) && this.canFallBack(model) ? FALLBACK_MODEL : model;
+  }
+  private canFallBack(model: string): boolean {
+    return familyOf(model) === 'fast' && this.installed('qwen');
+  }
+  /** speech.cpp and its model files. */
+  private get engineDir(): string {
+    return path.join(this.home, 'speech-cpp');
+  }
+  private get fastModels(): string {
+    return path.join(this.dataDir, 'models', 'gguf');
+  }
   get python(): string {
     return this.pythonOf(this.family);
   }
@@ -176,22 +219,30 @@ export class LocalSpeechService {
   private markerOf(family: Family): string {
     return path.join(this.home, RUNTIMES[family].marker);
   }
-  private installed(family: Family): boolean {
-    return fs.existsSync(this.pythonOf(family)) && fs.existsSync(this.markerOf(family));
+  private installed(family: Family, model?: string): boolean {
+    if (!fs.existsSync(this.pythonOf(family)) || !fs.existsSync(this.markerOf(family))) return false;
+    if (family !== 'fast' || !model) return true;
+    return (
+      fs.existsSync(path.join(this.engineDir, 'speech.exe')) &&
+      fs.existsSync(path.join(this.fastModels, FAST_MODELS[model].file))
+    );
   }
   /**
-   * The default model became Qwen3-ASR: a saved choice of the old default (large-v3-turbo) follows it once;
-   * any other model the user picked stays.
+   * The default model moved twice (turbo → Qwen3-ASR → Qwen3-ASR on speech.cpp): a saved choice of an old default
+   * follows once; any other model the user picked stays.
    */
   private upgradeDefaults(): void {
     try {
       if (!fs.existsSync(this.stateFile)) return;
       const raw = JSON.parse(fs.readFileSync(this.stateFile, 'utf8')) as Partial<Saved>;
-      if ((raw.defaults ?? 0) >= 2) return;
-      const moved = raw.model === 'large-v3-turbo' && raw.engine !== 'cloud';
-      this.save({ defaults: 2, ...(moved ? { model: DEFAULT_MODEL } : {}) });
+      const seen = raw.defaults ?? 0;
+      if (seen >= 3) return;
+      const old = raw.model === FALLBACK_MODEL || (seen < 2 && raw.model === 'large-v3-turbo');
+      const moved = old && raw.engine !== 'cloud';
+      this.save({ defaults: 3, ...(moved ? { model: DEFAULT_MODEL } : {}) });
       // Dictation worked before the move: set the new runtime up right away instead of asking for an install.
-      if (moved && this.installed('whisper') && !this.installed('qwen')) this.install();
+      const worked = this.installed('whisper') || this.installed('qwen');
+      if (moved && worked && !this.installed('fast', DEFAULT_MODEL)) this.install();
     } catch {
       /* An unreadable state file keeps the defaults. */
     }
@@ -227,7 +278,7 @@ export class LocalSpeechService {
       model: saved.model,
       language: saved.language,
       device: saved.device,
-      installed: this.installed(familyOf(saved.model)),
+      installed: this.installed(familyOf(this.activeModel()), this.activeModel()),
       installing: Boolean(this.installing),
       progress: this.progress,
       error: saved.error ?? null,
@@ -259,7 +310,7 @@ export class LocalSpeechService {
     // A different model is loaded lazily by a fresh worker; a runtime not set up yet is installed now.
     if (change.model) {
       this.stop();
-      if (!this.installed(familyOf(change.model)) && this.saved().engine === 'local') this.install();
+      if (!this.installed(familyOf(change.model), change.model) && this.saved().engine === 'local') this.install();
     }
     return this.status();
   }
@@ -275,7 +326,8 @@ export class LocalSpeechService {
   }
   private async performInstall(): Promise<void> {
     const log = path.join(this.dataDir, 'install.log');
-    const family = this.family;
+    const { model } = this.saved();
+    const family = familyOf(model);
     const python = this.pythonOf(family);
     fs.mkdirSync(this.home, { recursive: true });
     fs.mkdirSync(this.dataDir, { recursive: true });
@@ -297,16 +349,21 @@ export class LocalSpeechService {
               [...pip, ...QWEN_TORCH],
               [...pip, ...QWEN_PACKAGES],
             ]
-          : [[...pip, ...PACKAGES]];
+          : [[...pip, ...(family === 'fast' ? FAST_PACKAGES : PACKAGES)]];
       for (const args of steps)
         await this.deps.run(python, args, this.home, { timeout: 60 * 60 * 1000, log, env: this.environment() });
+      if (family === 'fast') await this.installEngine(log);
       this.writeScript(family);
       this.progress = 'model';
+      if (family === 'fast') await this.download(FAST_MODELS[model], this.fastModels, log);
       fs.rmSync(this.markerOf(family), { force: true });
-      const warm = await this.request({ warmup: true }, 60 * 60 * 1000);
+      const warm = await this.request({ warmup: true }, model, 60 * 60 * 1000);
       fs.writeFileSync(
         this.markerOf(family),
-        JSON.stringify({ packages: family === 'qwen' ? QWEN_PACKAGES : PACKAGES, at: new Date().toISOString() })
+        JSON.stringify({
+          packages: { whisper: PACKAGES, qwen: QWEN_PACKAGES, fast: [...FAST_PACKAGES, FAST_ENGINE.file] }[family],
+          at: new Date().toISOString(),
+        })
       );
       this.save({ device: warm.device === 'cuda' ? 'cuda' : 'cpu', error: null });
       this.progress = '';
@@ -315,6 +372,49 @@ export class LocalSpeechService {
       this.save({ error: ((error as Error).message || String(error)).slice(0, 500) });
       throw error;
     }
+  }
+  /** Unpacks the pinned speech.cpp release next to the other runtimes. */
+  private async installEngine(log: string): Promise<void> {
+    if (fs.existsSync(path.join(this.engineDir, 'speech.exe'))) return;
+    const archive = await this.download(FAST_ENGINE, this.home, log);
+    const staging = this.engineDir + '.new';
+    fs.rmSync(staging, { recursive: true, force: true });
+    fs.mkdirSync(staging, { recursive: true });
+    // Windows' own tar reads zip files; the one of Git for Windows, often first on PATH, does not.
+    const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+    await this.deps.run(tar, ['-xf', archive, '-C', staging], this.home, { timeout: 5 * 60 * 1000, log });
+    fs.renameSync(staging, this.engineDir);
+    fs.rmSync(archive, { force: true });
+  }
+  /** Fetches a pinned file once: resumes a broken download and keeps only one with the expected SHA-256. */
+  private async download(item: Download, directory: string, log: string): Promise<string> {
+    const target = path.join(directory, item.file);
+    if (fs.existsSync(target)) return target;
+    fs.mkdirSync(directory, { recursive: true });
+    const partial = target + '.part';
+    let failure: unknown;
+    try {
+      await this.deps.run(
+        'curl.exe',
+        ['--fail', '--location', '--silent', '--show-error', '--retry', '5', '-C', '-', '-o', partial, item.url],
+        this.home,
+        { timeout: 2 * 60 * 60 * 1000, log }
+      );
+    } catch (error) {
+      // Also raised when an earlier run already fetched everything (nothing left to resume): the hash decides.
+      failure = error;
+    }
+    if (failure && !fs.existsSync(partial)) throw failure;
+    const hash = createHash('sha256');
+    for await (const chunk of fs.createReadStream(partial)) hash.update(chunk as Buffer);
+    if (hash.digest('hex') !== item.sha256) {
+      // An interrupted download stays, to be resumed by the next try.
+      if (failure) throw failure;
+      fs.rmSync(partial, { force: true });
+      throw new Error('The downloaded file ' + item.file + ' is damaged. Try again.');
+    }
+    fs.renameSync(partial, target);
+    return target;
   }
   private async basePython(): Promise<string> {
     for (const version of PYTHON_VERSIONS) {
@@ -355,7 +455,7 @@ export class LocalSpeechService {
   /** Load the model ahead of time (e.g. when recording starts) so the first transcript is fast. */
   warmup(): { ok: boolean } {
     if (!this.status().installed) return { ok: false };
-    void this.request({ warmup: true }).catch((): undefined => undefined);
+    void this.request({ warmup: true }, this.activeModel()).catch((): undefined => undefined);
     return { ok: true };
   }
   /** Transcribe one recorded clip (base64) with the selected local model. */
@@ -372,11 +472,21 @@ export class LocalSpeechService {
     const file = path.join(directory, randomUUID() + '.' + (EXTENSIONS[mime] || 'webm'));
     fs.writeFileSync(file, audio);
     try {
-      const { model, language, vocabulary } = this.saved();
-      const result = await this.request({ path: file, language: language === 'auto' ? null : language, vocabulary });
+      const { language, vocabulary } = this.saved();
+      let model = this.activeModel();
+      const body = { path: file, language: language === 'auto' ? null : language, vocabulary };
+      let result: Record<string, unknown>;
+      try {
+        result = await this.request(body, model);
+      } catch (error) {
+        // speech.cpp failed or hangs (a driver crash, no graphics memory): this clip goes to the older engine.
+        if (!this.canFallBack(model)) throw error;
+        model = FALLBACK_MODEL;
+        result = await this.request(body, model);
+      }
       if (result.device === 'cuda' || result.device === 'cpu') this.save({ device: result.device });
       const raw = String(result.text || '');
-      const text = applyVocabulary(familyOf(model) === 'qwen' ? normalizeNumbers(raw) : raw, vocabulary);
+      const text = applyVocabulary(familyOf(model) === 'whisper' ? raw : normalizeNumbers(raw), vocabulary);
       return {
         text: normalizePunctuation(text, language),
         language: typeof result.language === 'string' ? result.language : undefined,
@@ -387,10 +497,13 @@ export class LocalSpeechService {
       fs.rmSync(file, { force: true });
     }
   }
-  private request(body: Record<string, unknown>, timeout = REQUEST_TIMEOUT_MS): Promise<Record<string, unknown>> {
-    const server = this.ensureServer();
+  private request(
+    body: Record<string, unknown>,
+    model: string,
+    timeout = familyOf(model) === 'fast' ? FAST_TIMEOUT_MS : REQUEST_TIMEOUT_MS
+  ): Promise<Record<string, unknown>> {
+    const server = this.ensureServer(familyOf(model));
     const id = randomUUID();
-    const { model } = this.saved();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
@@ -405,13 +518,13 @@ export class LocalSpeechService {
       this.touch();
     });
   }
-  private ensureServer(): ChildProcessWithoutNullStreams {
-    const family = this.family;
+  private ensureServer(family: Family): ChildProcessWithoutNullStreams {
     if (this.server && this.server.exitCode === null && this.serverFamily === family) return this.server;
     this.stop();
     const models = path.join(this.dataDir, 'models');
     fs.mkdirSync(models, { recursive: true });
-    const child = this.deps.spawn(this.pythonOf(family), ['-u', this.writeScript(family), models], {
+    const places = family === 'fast' ? [this.engineDir, this.fastModels] : [models];
+    const child = this.deps.spawn(this.pythonOf(family), ['-u', this.writeScript(family), ...places], {
       cwd: this.home,
       env: this.environment(),
       windowsHide: true,

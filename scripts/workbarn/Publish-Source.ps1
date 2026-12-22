@@ -12,9 +12,12 @@
 # -PushOnly (the nightly task Workbarn-PublishNightly, 03:00): push only commits that already exist; uncommitted
 # changes are left alone, because another conversation may be in the middle of editing them.
 #
+# A commit on main also starts it with -PushOnly (tools/hooks/post-commit, when `git config workbarn.autoPublish` is true).
+#
 # The outcome is appended to data\platform\publish.log and written to data\platform\publish-state.json.
 param([string]$Workspace, [string]$RunId = 'manual', [string]$Title = '', [string]$Branch = 'main', [switch]$PushOnly, [switch]$DryRun)
 $ErrorActionPreference = 'Stop'
+$env:WORKBARN_PUBLISHING = '1'   # the commit made below must not start a second push
 $platformRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 if (-not $Workspace) { $Workspace = $platformRoot }
 $Workspace = [IO.Path]::GetFullPath($Workspace)

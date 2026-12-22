@@ -8,6 +8,7 @@
 import { ipcBridge } from '@/common';
 import type { IMcpServer } from '@/common/config/storage';
 import AgentModeSelector from '@/renderer/components/agent/AgentModeSelector';
+import { groupPermissionModes, permissionLabel } from '@/renderer/components/agent/permissionLevels';
 import { StrongSearchControl } from '@/renderer/pages/conversation/components/StrongSearchSwitch';
 import { DROPDOWN_SEARCH_THRESHOLD } from '@/renderer/components/agent/runtimeSelectorOptions';
 import WorkbarnInlineSearchInput from '@/renderer/components/base/WorkbarnInlineSearchInput';
@@ -190,8 +191,8 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
     [onFilesUploaded, t]
   );
 
-  const getModeDisplayLabel = (mode: AgentModeOption): string =>
-    t(`agentMode.${mode.value}`, { defaultValue: mode.label });
+  const getModeDisplayLabel = (mode: AgentModeOption, modes: AgentModeOption[]): string =>
+    permissionLabel(mode, modes, t);
 
   const isWebUI = !isElectronDesktop();
 
@@ -275,9 +276,10 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
 
     // Permission / agent mode.
     if (dynamicModes.length > 0) {
-      const modeOptions: MobileActionSheetOption[] = dynamicModes.map((mode) => ({
+      const { shared, own } = groupPermissionModes(dynamicModes);
+      const modeOptions: MobileActionSheetOption[] = [...shared, ...own].map((mode) => ({
         key: mode.value,
-        label: t(`agentMode.${mode.value}`, { defaultValue: mode.label }),
+        label: getModeDisplayLabel(mode, dynamicModes),
         description: mode.description,
         active: mode.value === selectedMode,
       }));

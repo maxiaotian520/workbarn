@@ -1435,7 +1435,9 @@
       "model": "Downloading model"
     },
     "modelHint": {
-      "qwen": "Recommended: most accurate for Chinese and mixed Chinese-English, a little slower",
+      "fast": "Recommended: most accurate, and fast",
+      "fastSmall": "Faster, uses less graphics memory",
+      "qwen": "Older engine, slower; kept as the fallback",
       "turbo": "Fastest",
       "large": "More accurate Whisper, slower",
       "medium": "Faster",

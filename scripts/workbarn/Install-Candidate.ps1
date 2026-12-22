@@ -3,7 +3,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\workbarn\Install-Candidate.ps1 -RunId <id> [-CheckOnly]
 #
 # -CheckOnly : rehearse integrity verification and the data backup without closing or switching anything.
-# -PruneOnly : only remove release copies beyond the newest -KeepReleases (default 5); add -DryRun to list them.
+# -PruneOnly : only remove release copies beyond the newest -KeepReleases (default 3); add -DryRun to list them.
 #              A successful install does the same cleanup at the end when data\platform\release-retention.json
 #              ({"keep": N}) exists.
 # Otherwise:
@@ -18,14 +18,14 @@
 # Activation runs IntegrationService bundled to CommonJS inside the candidate's own electron.exe
 # (ELECTRON_RUN_AS_NODE): the data backup needs better-sqlite3, which is built for Electron only.
 param([string]$RunId, [switch]$CheckOnly, [switch]$NoCliOnFailure, [int]$CloseTimeoutSeconds = 45,
-  [switch]$PruneOnly, [switch]$DryRun, [int]$KeepReleases = 5)
+  [switch]$PruneOnly, [switch]$DryRun, [int]$KeepReleases = 3)
 $ErrorActionPreference = 'Stop'
 $platformRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 . (Join-Path $PSScriptRoot 'BuildEnvironment.ps1')
 $releases = [IO.Path]::GetFullPath((Join-Path $platformRoot 'releases')) + [IO.Path]::DirectorySeparatorChar
 
 function Remove-OldReleases {
-  # Owner's rule (2026-11-16): keep only the newest $KeepReleases release copies. Each is ~1.3 GB plus a ~0.8 GB data
+  # Owner's rule (2026-12-21): the active release and the two before it; $KeepReleases counts all three. Each is ~1.3 GB plus a ~0.8 GB data
   # backup, and ~90 of them had nearly filled drive D. Never removed: the current and the previous release (the
   # rollback target), a release any running process uses, and directories no run in updates.json owns
   # (initial, installers, unknown ones). A removed run's data backup (data\backups\<run id>) goes with it, unless

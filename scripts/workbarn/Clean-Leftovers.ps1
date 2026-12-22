@@ -2,7 +2,7 @@
 # before a build (Build-Platform.ps1), after a successful install (Install-Candidate.ps1) and every night
 # (scheduled task Workbarn-PublishNightly). By hand:
 #
-#   powershell -ExecutionPolicy Bypass -File scripts\workbarn\Clean-Leftovers.ps1 [-DryRun] [-NeedFreeGB 8]
+#   powershell -ExecutionPolicy Bypass -File scripts\workbarn\Clean-Leftovers.ps1 [-DryRun] [-NeedFreeGB 8] [-Weekly Now]
 #
 # Removed, only when it is old enough that no running build can still need it and no process uses it:
 #   1. release folders no registered run owns (failed or abandoned builds), older than a day;
@@ -12,11 +12,19 @@
 #   4. finished build worktrees and build scripts under .tmp\ (a worktree with uncommitted or unmerged work stays)
 #   5. one-off scheduled tasks (Workbarn-build-*, Workbarn-install-*) that will never run again
 #   6. the backend's debug build output when it is large or the drive is short, and old build temp files
+# Once a week (owner's rule, 2026-12-21) the first run from Monday on also does the deep part, so a Monday with the
+# computer off is made up for later. -Weekly Now forces it, -Weekly Never leaves it out; a run before a build never does it.
+#   7. release copies beyond release-retention.json "keep" (the active one and the ones before it), if an install left any
+#   8. Workbarn's temporary folder: what tests and builds left there after a day, anything else after 7 days untouched.
+#      Chat attachments (workbarn) and explanation pictures (explain-images) stay: old conversations show them
+#   9. throwaway app profiles that window checks left under data\artifacts\platform, after 14 days
+#  10. then weekly-scan.mjs writes the report: growth, source files nothing uses, and what only the owner can decide
 # Never touched: conversations, memory, settings, sources, hand-made backups, anything this list does not name.
 #
 # Exit code 0: done. 3: done, but less than -NeedFreeGB is free. The outcome goes to data\platform\cleanup.log.
 # ASCII only: Windows PowerShell 5.1 reads a file without BOM in the system code page.
-param([switch]$DryRun, [double]$NeedFreeGB = 0, [string]$PlatformRoot, [switch]$SkipTasks)
+param([switch]$DryRun, [double]$NeedFreeGB = 0, [string]$PlatformRoot, [switch]$SkipTasks,
+  [ValidateSet('Auto', 'Now', 'Never')][string]$Weekly = 'Auto')
 $ErrorActionPreference = 'Stop'
 
 $DebugLimitGB = 10      # the debug output of core\target is dropped above this size ...
@@ -70,12 +78,26 @@ function Remove-Leftover([string]$path, [string]$why) {
   $isFolder = Test-Path -LiteralPath $full -PathType Container
   $size = if ($isFolder) { Measure-Tree $full } else { (Get-Item -LiteralPath $full -Force).Length }
   if (-not $DryRun) {
+    # The \\?\ form also removes paths over 260 characters; without it rd stalls on them.
     # rd removes a link inside the folder, never what the link points to (worktrees link to node_modules).
-    if ($isFolder) { cmd /c rd /s /q "$full" 2>$null } else { Remove-Item -LiteralPath $full -Force -ErrorAction SilentlyContinue }
+    if ($isFolder) { cmd /c "rd /s /q ""\\?\$full"" <nul >nul 2>&1" } else { Remove-Item -LiteralPath $full -Force -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $full) { Say ('locked, the next run retries: ' + $full); return }
   }
   $script:freed += $size
   Count-Leftover $why $size
+}
+function Test-Touched([string]$path, [datetime]$since) {
+  $stack = New-Object System.Collections.Generic.Stack[string]
+  $stack.Push($path)
+  while ($stack.Count) {
+    try {
+      foreach ($e in (New-Object IO.DirectoryInfo ($stack.Pop())).EnumerateFileSystemInfos()) {
+        if ($e.LastWriteTime -ge $since) { return $true }
+        if (($e -is [IO.DirectoryInfo]) -and -not ($e.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $stack.Push($e.FullName) }
+      }
+    } catch { return $true }   # cannot be read: somebody has it open
+  }
+  return $false
 }
 $script:counts = @{}
 $script:sizes = @{}
@@ -201,6 +223,56 @@ Step 'compiler output' {
   }
 }
 
+# The weekly part.
+$weeklyFile = Join-Path $platform 'weekly-clean.json'
+$monday = $now.Date.AddDays(-(([int]$now.DayOfWeek + 6) % 7))
+$last = Read-Json $weeklyFile
+$weeklyDue = $Weekly -eq 'Now' -or ($Weekly -eq 'Auto' -and $NeedFreeGB -le 0 -and -not ($last -and $last.lastRun -and [datetime]$last.lastRun -ge $monday))
+if ($weeklyDue) {
+  Step 'old releases' {
+    # The installer owns this rule; it works on its own platform folder only.
+    $installer = Join-Path $PSScriptRoot 'Install-Candidate.ps1'
+    $own = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..')).TrimEnd('\')
+    if ($retention -and [int]$retention.keep -ge 2 -and $own -eq $PlatformRoot -and (Test-Path -LiteralPath $installer)) {
+      $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $installer, '-PruneOnly', '-KeepReleases', [int]$retention.keep)
+      if ($DryRun) { $arguments += '-DryRun' }
+      & powershell @arguments | Where-Object { $_ -match '^(Freed|Would free|Not removed)' } | ForEach-Object { Say ('releases: ' + $_) }
+    }
+  }
+  Step 'temporary folder' {
+    $folder = Join-Path $PlatformRoot 'data\desktop\temporary'
+    if (Test-Path -LiteralPath $folder) {
+      $keepNames = @('workbarn', 'explain-images')
+      # Names that only tests, compilers and test tools make: mkdtemp endings, Rust's .tmpXXXXXX, the test runner's cache.
+      $made = '^(workbarn|fleet|task-loop|clean-leftovers|blockout-engine-src|geometry-report-src|wt-dialog-watch|playwright-artifacts)[A-Za-z0-9-]*-[A-Za-z0-9]{6}$|^\.tmp[A-Za-z0-9]{6}$|^[A-Za-z0-9_-]{21}$'
+      foreach ($e in Get-ChildItem -LiteralPath $folder -Force) {
+        if ($keepNames -contains $e.Name -or ($e.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+        $hours = if ($e.PSIsContainer -and $e.Name -cmatch $made) { 24 } else { 24 * 7 }
+        if (-not (Older $e $hours)) { continue }
+        # A folder's own time does not change when a file deeper inside does.
+        if ($e.PSIsContainer -and (Test-Touched $e.FullName $now.AddHours(-$hours))) { continue }
+        Remove-Leftover $e.FullName 'temporary file'
+      }
+    }
+  }
+  Step 'test profiles' {
+    $folder = Join-Path $PlatformRoot 'data\artifacts\platform'
+    if (Test-Path -LiteralPath $folder) {
+      $stack = New-Object System.Collections.Generic.Stack[string]
+      $stack.Push($folder)
+      while ($stack.Count) {
+        foreach ($d in Get-ChildItem -LiteralPath $stack.Pop() -Directory -Force -ErrorAction SilentlyContinue) {
+          if (($d.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $d.Name -eq 'node_modules') { continue }
+          # A profile folder by name, and with the files every browser profile has.
+          if ($d.Name -match '^(gui-)?profile(-[a-z0-9-]+)?$' -and (Test-Path -LiteralPath (Join-Path $d.FullName 'Local State')) -and (Test-Path -LiteralPath (Join-Path $d.FullName 'GPUCache'))) {
+            if (Older $d (24 * 14)) { Remove-Leftover $d.FullName 'test profile' }
+          } else { $stack.Push($d.FullName) }
+        }
+      }
+    }
+  }
+}
+
 foreach ($why in @($script:counts.Keys | Sort-Object)) {
   Say ('{0}: {1}, {2:N1} GB' -f $why, $script:counts[$why], ($script:sizes[$why] / 1GB))
 }
@@ -209,6 +281,13 @@ $verb = if ($DryRun) { 'would free' } else { 'freed' }
 Say ('{0} up to {1:N1} GB; {2:N1} GB free now' -f $verb, ($script:freed / 1GB), $free)
 if (-not $DryRun -and (Test-Path -LiteralPath $platform)) {
   Add-Content -LiteralPath (Join-Path $platform 'cleanup.log') -Encoding UTF8 -Value ($now.ToString('yyyy-MM-dd HH:mm') + '  ' + ($script:lines -join ' | '))
+}
+if ($weeklyDue -and -not $DryRun -and (Test-Path -LiteralPath $platform)) {
+  $items = @($script:counts.Keys | Sort-Object | ForEach-Object { @{ what = $_; count = $script:counts[$_]; bytes = $script:sizes[$_] } })
+  $state = @{ lastRun = $now.ToString('s'); freedBytes = $script:freed; freeGB = [Math]::Round($free, 1); items = $items; lines = @($script:lines) }
+  [IO.File]::WriteAllText($weeklyFile, ($state | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
+  $scan = Join-Path $PSScriptRoot 'weekly-scan.mjs'
+  if (Test-Path -LiteralPath $scan) { & $node $scan $PlatformRoot }
 }
 if ($NeedFreeGB -gt 0 -and $free -lt $NeedFreeGB) { exit 3 }
 exit 0

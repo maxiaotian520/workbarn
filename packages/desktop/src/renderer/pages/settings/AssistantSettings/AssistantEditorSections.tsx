@@ -1,3 +1,4 @@
+import { groupPermissionModes, permissionLabel } from '@/renderer/components/agent/permissionLevels';
 import { ipcBridge } from '@/common';
 import type { AssistantEditorViewModel, AssistantListItem } from './types';
 import { useManagedAgentRuntimeCatalog } from '@/renderer/hooks/agent/useManagedAgents';
@@ -171,14 +172,11 @@ const AssistantEditorSections: React.FC<AssistantEditorSectionsProps> = ({ edito
 
     return [];
   }, [currentAgentRuntimeModelInfo, currentBackend, editAgent]);
-  const permissionOptions = useMemo<AgentModeOption[]>(
-    () =>
-      buildAgentRuntimeModeState(currentAgentRuntimeCatalog).options.map((option) => ({
-        ...option,
-        label: t(`agentMode.${option.value}`, { defaultValue: option.label }),
-      })),
-    [currentAgentRuntimeCatalog, localeKey, t]
-  );
+  const permissionOptions = useMemo<AgentModeOption[]>(() => {
+    const modes = buildAgentRuntimeModeState(currentAgentRuntimeCatalog).options;
+    const { shared, own } = groupPermissionModes(modes);
+    return [...shared, ...own].map((option) => ({ ...option, label: permissionLabel(option, modes, t) }));
+  }, [currentAgentRuntimeCatalog, localeKey, t]);
   const thoughtLevelOption = useMemo(
     () => buildAgentRuntimeThoughtLevelOption(currentAgentRuntimeCatalog),
     [currentAgentRuntimeCatalog]

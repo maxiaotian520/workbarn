@@ -4,6 +4,7 @@ import type { ProjectMember } from '@/common/platformTypes';
 import type { TTeam } from '@/common/types/team/teamTypes';
 import type { ChatFileRef } from '@/common/types/chatFile';
 import type { TeamMemberDraft } from '@renderer/pages/team/components/memberPicker/TeamMemberDraftList';
+import { setTeamStrongSearch } from '@renderer/pages/conversation/utils/strongSearch';
 import { resolveDefaultTeamAgentModel } from '@renderer/pages/team/components/teamCreateModelResolver';
 
 /** Picked assistants in the order shown, the leader marked; the first one leads when none is chosen. */
@@ -74,8 +75,11 @@ export async function startTeamConversation(input: {
   members: ProjectMember[];
   message: string;
   files?: ChatFileRef[];
+  /** 「强力搜索」 was on when the message was sent: stored first, so the first message already carries its rules. */
+  strongSearch?: boolean;
 }): Promise<TTeam> {
   const team = await createProjectTeam(input);
+  if (input.strongSearch) await setTeamStrongSearch(team, true);
   await ipcBridge.team.ensureSession.invoke({ team_id: team.id });
   await ipcBridge.team.sendMessage.invoke({ team_id: team.id, input: input.message, files: input.files ?? [] });
   return team;

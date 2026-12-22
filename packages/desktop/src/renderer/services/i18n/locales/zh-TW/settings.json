@@ -1437,7 +1437,9 @@
       "model": "下載模型"
     },
     "modelHint": {
-      "qwen": "推薦：中文和中英混說最準，稍慢",
+      "fast": "推薦：最準，也很快",
+      "fastSmall": "更快，占用顯示記憶體更少",
+      "qwen": "舊引擎，較慢，作備用",
       "turbo": "最快",
       "large": "Whisper 較準，較慢",
       "medium": "較快",

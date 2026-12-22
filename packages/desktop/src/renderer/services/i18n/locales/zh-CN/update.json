@@ -241,12 +241,14 @@
     "executionHint": "选择用于改进对话、后台规划及采纳后的构建。优先读取 CLI 模型目录，也可输入模型 ID；实际支持取决于 CLI、模型与账号。",
     "cli": {
       "title": "CLI 与模型",
-      "description": "Workbarn 每天检查它使用的 Claude Code 与 Codex CLI，用各自的官方升级命令更新到最新正式版，并刷新可用模型。",
+      "description": "Workbarn 每小时检查它使用的 Claude Code 与 Codex CLI，用各自的官方升级命令更新到最新正式版，并刷新可用模型；有新模型时会通知你。",
       "autoUpdate": "自动升级",
       "checkNow": "立即检查",
       "current": "已安装",
       "latest": "官方最新",
       "models": "可用模型",
+      "newModels": "{{date}} 新增模型",
+      "newModelsNotify": "{{cli}} 有新模型",
       "claudeAliases": "Claude Code 的模型别名（default、sonnet、opus、haiku）始终指向官方最新模型。",
       "lastUpdate": "最近升级",
       "status": {

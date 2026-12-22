@@ -3,9 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  addedModels,
+  CLI_CHECK_EVERY_MS,
   CliUpdateService,
   compareVersions,
   parseCatalogModels,
+  parseClaudeInitModels,
   parseCodexModels,
   parseVersion,
 } from '@/process/services/workbarn/updates/CliUpdateService';
@@ -124,7 +127,7 @@ describe('CLI version helpers', () => {
   });
 });
 
-describe('daily CLI update check', () => {
+describe('hourly CLI update check', () => {
   it('updates an outdated CLI with its official updater and records models', async () => {
     const state = await service().check('schedule');
     const updates = run.mock.calls.filter(([, args]) => args[0] === 'update');
@@ -142,8 +145,54 @@ describe('daily CLI update check', () => {
     expect(state.targets.codex.models.map((row) => row.id)).toEqual(['gpt-6.1-sol', 'gpt-6-luna']);
     // WorkbarnCore has no catalog refresh route; nothing calls it.
     expect(fetch).not.toHaveBeenCalledWith(expect.stringContaining('/api/agents/refresh'), expect.anything());
-    expect(state.nextCheck).toBe('2026-10-16T17:00:00.000Z');
+    expect(CLI_CHECK_EVERY_MS).toBe(60 * 60 * 1000);
+    expect(state.nextCheck).toBe('2026-10-15T18:00:00.000Z');
     expect(service().due()).toBe(false);
+  });
+  it('does not wait for the next-day time an older, daily-checking release saved', async () => {
+    await service().check('schedule');
+    const file = path.join(dir, 'state', 'cli-updates.json');
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const write = (lastCheck: string) =>
+      fs.writeFileSync(file, JSON.stringify({ ...saved, lastCheck, nextCheck: '2026-10-16T15:00:00.000Z' }));
+    write('2026-10-15T15:00:00.000Z');
+    expect(service().due()).toBe(true);
+    write('2026-10-15T16:30:00.000Z');
+    expect(service().due()).toBe(false);
+  });
+  it('checks once an hour while running, not every second hour', async () => {
+    vi.useFakeTimers({ now });
+    try {
+      const running = new CliUpdateService(path.join(dir, 'state'), {
+        run: run as never,
+        fetch: fetch as never,
+        now: () => new Date(),
+        backendPort: () => 4321,
+      });
+      const at: number[] = [];
+      vi.spyOn(running, 'check').mockImplementation(async () => {
+        // The check itself takes 20 seconds, so its next due time falls just after a full hour.
+        const done = new Date(Date.now() + 20_000);
+        at.push(Math.round((Date.now() - now.getTime()) / 60_000));
+        const state = running.read();
+        fs.mkdirSync(path.join(dir, 'state'), { recursive: true });
+        fs.writeFileSync(
+          path.join(dir, 'state', 'cli-updates.json'),
+          JSON.stringify({
+            ...state,
+            lastCheck: done.toISOString(),
+            nextCheck: new Date(done.getTime() + CLI_CHECK_EVERY_MS).toISOString(),
+          })
+        );
+        return state;
+      });
+      const stop = running.start();
+      await vi.advanceTimersByTimeAsync(4 * CLI_CHECK_EVERY_MS);
+      stop();
+      expect(at).toEqual([1, 65, 130, 195]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it('only reports a newer release when automatic updates are off', async () => {
     service().setAutoUpdate(false);
@@ -195,6 +244,147 @@ describe('daily CLI update check', () => {
   });
   it('rejects a non-boolean automatic update setting', () => {
     expect(() => service().setAutoUpdate('yes' as never)).toThrow('Invalid CLI update setting.');
+  });
+});
+
+/** Claude Code's stream-json answer to `initialize`, as 2.1.354 prints it (trimmed). */
+const claudeInit = (models: Array<[string, string]>): string =>
+  JSON.stringify({
+    type: 'control_response',
+    response: {
+      subtype: 'success',
+      request_id: 'workbarn-models',
+      response: {
+        models: models.map(([value, displayName]) => ({
+          value,
+          displayName,
+          supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+        })),
+      },
+    },
+  }) + '\n';
+const MODELS_55: Array<[string, string]> = [
+  ['default', 'Default (recommended)'],
+  ['opus', 'Opus 5.5'],
+  ['sonnet', 'Sonnet 5.5'],
+  ['haiku', 'Haiku 5.5'],
+];
+const MODELS_56: Array<[string, string]> = [
+  ['default', 'Default (recommended)'],
+  ['opus', 'Opus 5.6'],
+  ['claude-opus-5-5', 'Opus 5.5'],
+  ['sonnet', 'Sonnet 5.6'],
+  ['claude-sonnet-5-5', 'Sonnet 5.5'],
+  ['haiku', 'Haiku 5.5'],
+];
+
+describe('new models reach Workbarn without waiting for a conversation', () => {
+  it('reads the model list from the initialize answer and skips other lines', () => {
+    const output = '{"type":"system","subtype":"warning"}\nnot json\n' + claudeInit(MODELS_56);
+    const models = parseClaudeInitModels(output);
+    expect(models.map((row) => row.id)).toEqual([
+      'default',
+      'opus',
+      'claude-opus-5-5',
+      'sonnet',
+      'claude-sonnet-5-5',
+      'haiku',
+    ]);
+    expect(models[1]).toEqual({ id: 'opus', label: 'Opus 5.6', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] });
+    expect(parseClaudeInitModels('{"type":"result"}\n')).toEqual([]);
+  });
+
+  it('finds new models by name, so an alias moving to a newer model counts, and not on the first list', () => {
+    const before = parseClaudeInitModels(claudeInit(MODELS_55));
+    const after = parseClaudeInitModels(claudeInit(MODELS_56));
+    expect(addedModels(before, after).map((row) => row.label)).toEqual(['Opus 5.6', 'Sonnet 5.6']);
+    expect(addedModels(after, after)).toEqual([]);
+    expect(addedModels([], after)).toEqual([]);
+    // `default` only names another entry; it is never reported.
+    expect(addedModels(before, [{ id: 'default', label: 'Default · Opus 5.6', efforts: [] }])).toEqual([]);
+  });
+
+  it('asks Claude Code itself after an update, saves and announces the new models once', async () => {
+    let claudeList = MODELS_55;
+    const base = run.getMockImplementation()!;
+    run.mockImplementation(async (command: string, args: string[], cwd: string, options?: { input?: string }) => {
+      if (path.basename(command) === 'claude.exe' && args[0] === '--print') {
+        expect(args).toEqual([
+          '--print',
+          '--input-format',
+          'stream-json',
+          '--output-format',
+          'stream-json',
+          '--verbose',
+        ]);
+        expect(JSON.parse(options!.input!)).toMatchObject({
+          type: 'control_request',
+          request: { subtype: 'initialize' },
+        });
+        return claudeInit(claudeList);
+      }
+      return base(command, args, cwd, options);
+    });
+    const notices: Array<[string, string[]]> = [];
+    const cli = service();
+    cli.onNewModels = (engine, models) => notices.push([engine, models.map((row) => row.label)]);
+
+    // First check: the list is new to Workbarn, nothing is announced; the CLI's list wins over the catalog.
+    let state = await cli.check('startup');
+    expect(state.targets.claude.models.map((row) => row.label)).toEqual([
+      'Default (recommended)',
+      'Opus 5.5',
+      'Sonnet 5.5',
+      'Haiku 5.5',
+    ]);
+    expect(fetch).not.toHaveBeenCalledWith(expect.stringContaining('/api/agents/management'), expect.anything());
+    expect(notices).toEqual([]);
+
+    // A release adds Opus 5.6 and Sonnet 5.6: the next check sees them at once.
+    latest['@anthropic-ai/claude-code'] = '2.1.354';
+    claudeList = MODELS_56;
+    state = await cli.check('schedule');
+    expect(state.targets.claude.current).toBe('2.1.354');
+    expect(state.targets.claude.newModels?.map((row) => row.label)).toEqual(['Opus 5.6', 'Sonnet 5.6']);
+    expect(state.targets.claude.newModelsAt).toBe(now.toISOString());
+    expect(notices).toEqual([['claude', ['Opus 5.6', 'Sonnet 5.6']]]);
+
+    // Nothing new on the next check: no second notice, and the card still shows what arrived last.
+    state = await cli.check('schedule');
+    expect(notices).toHaveLength(1);
+    expect(state.targets.claude.newModels?.map((row) => row.label)).toEqual(['Opus 5.6', 'Sonnet 5.6']);
+  });
+
+  it('falls back to the conversation catalog when Claude Code cannot be asked, and a failing notice does not fail the check', async () => {
+    const cli = service();
+    const notice = vi.fn(() => {
+      throw new Error('notification failed');
+    });
+    cli.onNewModels = notice;
+    let state = await cli.check('manual');
+    expect(state.targets.claude.models.map((row) => row.id)).toEqual(['opus']);
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/agents/management'), expect.anything());
+    const base = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (url: string) =>
+      url.endsWith('/api/agents/management')
+        ? json({
+            data: [
+              {
+                backend: 'claude',
+                agent_source: 'builtin',
+                available_models: [
+                  { id: 'opus', label: 'Opus' },
+                  { id: 'fable', label: 'Fable' },
+                ],
+              },
+            ],
+          })
+        : base(url)
+    );
+    state = await cli.check('manual');
+    expect(notice).toHaveBeenCalledWith('claude', [{ id: 'fable', label: 'Fable', efforts: [] }]);
+    expect(state.targets.claude.newModels?.map((row) => row.id)).toEqual(['fable']);
+    expect(state.lastCheck).toBe(now.toISOString());
   });
 });
 

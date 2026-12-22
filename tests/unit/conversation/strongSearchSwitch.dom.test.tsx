@@ -77,6 +77,20 @@ describe('「强力搜索」 switch', () => {
     expect(switchOf().getAttribute('aria-checked')).toBe('true');
   });
 
+  it('stores the choice of a group chat with every member and reloads the page that shows it', async () => {
+    mocks.update.mockResolvedValue(true);
+    mocks.refresh.mockResolvedValue(undefined);
+    const onSaved = vi.fn();
+    render(
+      <StrongSearchRootContext.Provider value={{ root: { id: 'lead' }, alsoIds: ['m1', 'm2'], onSaved }}>
+        <StrongSearchSendBoxSwitch />
+      </StrongSearchRootContext.Provider>
+    );
+    fireEvent.click(switchOf());
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(mocks.update.mock.calls.map(([call]) => call.id)).toEqual(['lead', 'm1', 'm2']);
+  });
+
   it('start page control reports the choice without saving anything', () => {
     const onChange = vi.fn();
     render(<StrongSearchControl on={false} onChange={onChange} />);

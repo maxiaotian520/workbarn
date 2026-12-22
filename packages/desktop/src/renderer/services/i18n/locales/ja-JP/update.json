@@ -241,12 +241,14 @@
     "executionHint": "Used for this chat, background planning and the approved build. Options come from the CLI catalog; you can enter a model ID. Availability depends on your CLI and account.",
     "cli": {
       "title": "CLI とモデル",
-      "description": "Workbarn は使用中の Claude Code と Codex CLI を毎日確認し、各 CLI 公式のアップデーターで最新の正式版に更新して、利用可能なモデルを再取得します。",
+      "description": "Workbarn は使用している Claude Code と Codex CLI を1時間ごとに確認し、それぞれの公式アップデーターで最新の正式版に更新して、利用可能なモデルを再取得します。新しいモデルが出るとお知らせします。",
       "autoUpdate": "自動更新",
       "checkNow": "今すぐ確認",
       "current": "インストール済み",
       "latest": "公式の最新版",
       "models": "モデル",
+      "newModels": "{{date}} に追加されたモデル",
+      "newModelsNotify": "{{cli}} に新しいモデル",
       "claudeAliases": "Claude Code のエイリアス（default、sonnet、opus、haiku）は常に公式の最新モデルを指します。",
       "lastUpdate": "前回の更新",
       "status": {

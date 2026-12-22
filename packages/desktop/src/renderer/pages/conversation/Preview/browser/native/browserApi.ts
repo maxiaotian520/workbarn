@@ -3,7 +3,7 @@
  * use, and two small stores every browser frame shares.
  */
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { BrowserEngine, BrowserEvent } from './types';
 
 /** One request to the browser (`workbarnAPI.request('browser', { op, … })`). */
@@ -164,6 +164,44 @@ export function claimBrowserCaller(conversationId: string): void {
   void loadBrowserEngine()
     .then((engine) => (engine === 'native' ? browserRequest('group.claim', { conversationId }) : undefined))
     .catch((): undefined => undefined);
+}
+
+/** What already brought a browser panel up in this app run (kept while pages mount and unmount). */
+const shownFor = new Set<string>();
+
+/** For tests: forget what was shown. */
+export function resetBrowserReveal(): void {
+  shownFor.clear();
+}
+
+/**
+ * Calls `onReveal` when Workbarn's own browser should come up by itself on a page with its own browser panel
+ * (Messages, the improvement workbench). Same rule as the preview panel of the chat window, for `groupId` only:
+ * - an agent handed a page to the user (sign in, solve a check) and waits: once per request;
+ * - an agent starts working in the browser: once per conversation and app run. After that the panel is the user's:
+ *   closing it does not stop the agent, and the agent's later operations never bring it back.
+ * Agents of other conversations never open the panel here.
+ */
+export function useBrowserReveal(engine: BrowserEngine | undefined, groupId: string, onReveal: () => void): void {
+  const latest = useRef(onReveal);
+  latest.current = onReveal;
+  useEffect(() => {
+    if (engine !== 'native') return undefined;
+    return onBrowserEvent((event) => {
+      let key: string | undefined;
+      if (event.type === 'tabs' && event.groupId === groupId) {
+        key = event.tabs
+          .map((tab) => tab.attention && `ask:${tab.attention.id}`)
+          .find((ask) => ask && !shownFor.has(ask));
+      } else if (event.type === 'activity' && event.entry.groupId === groupId) {
+        const { actor, status } = event.entry;
+        if (actor === 'agent' && status === 'running') key = `work:${groupId}`;
+      }
+      if (!key || shownFor.has(key)) return;
+      shownFor.add(key);
+      latest.current();
+    });
+  }, [engine, groupId]);
 }
 
 // Asked once at start, so the first "open in browser" already knows where to go.

@@ -18,6 +18,7 @@ import { Down } from '@icon-park/react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import RuntimeSelectorPill from './RuntimeSelectorPill';
+import { groupPermissionModes } from './permissionLevels';
 
 const configErrorMessageKey = (error: unknown) => {
   const errorKind = classifyConfigSetError(error);
@@ -55,7 +56,7 @@ export interface AgentModeSelectorProps {
   /** Optional compact leading icon */
   compactLeadingIcon?: React.ReactNode;
   /** Optional display label formatter for mode options */
-  modeLabelFormatter?: (mode: AgentModeOption) => string;
+  modeLabelFormatter?: (mode: AgentModeOption, modes: AgentModeOption[]) => string;
   /** Optional compact prefix text, e.g. "Permission" / "权限" */
   compactLabelPrefix?: string;
   /** Hide compact prefix on mobile */
@@ -137,8 +138,8 @@ const AgentModeSelector: React.FC<AgentModeSelectorProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [dropdownVisible, setDropdownVisible] = useState(false);
   const getDisplayModeLabel = useCallback(
-    (mode: AgentModeOption) => modeLabelFormatter?.(mode) ?? mode.label,
-    [modeLabelFormatter]
+    (mode: AgentModeOption) => modeLabelFormatter?.(mode, modes) ?? mode.label,
+    [modeLabelFormatter, modes]
   );
 
   // A mode the backend accepted but has not applied yet (codex always; claude/agy when
@@ -239,35 +240,43 @@ const AgentModeSelector: React.FC<AgentModeSelectorProps> = ({
     return modeOption ? getDisplayModeLabel(modeOption) : current_mode;
   };
 
+  const renderModeItem = (mode: AgentModeOption) => (
+    <Menu.Item key={mode.value} className={current_mode === mode.value ? '!bg-2' : ''}>
+      <div className='flex items-center gap-8px' data-mode-value={mode.value} data-testid={`mode-option-${mode.value}`}>
+        {/* Fixed-width marker slot, three states now: ✓ = in force, ⏱ = accepted
+            but applies next turn, blank = neither. Reusing this slot rather than a
+            trailing badge is deliberate — the menu is ~260px and its labels already
+            truncate, so a right-hand "下一轮生效" would overflow. The two markers
+            are mutually exclusive by construction. */}
+        <span aria-hidden='true' className='w-16px shrink-0 text-primary'>
+          {current_mode === mode.value ? '✓' : pendingMode === mode.value ? '⏱' : ''}
+        </span>
+        {mode.description ? (
+          <Tooltip content={mode.description} position='right'>
+            <span className='min-w-0 truncate'>{getDisplayModeLabel(mode)}</span>
+          </Tooltip>
+        ) : (
+          <span className='min-w-0 truncate'>{getDisplayModeLabel(mode)}</span>
+        )}
+      </div>
+    </Menu.Item>
+  );
+  // The levels most agents share come first, in one order; modes only this agent has follow under a line.
+  const { shared, own } = groupPermissionModes(modes);
+
   // Dropdown menu (shared between compact and full mode)
   const dropdownMenu = (
     <Menu onClickMenuItem={(key) => void handleModeChange(key)}>
       <Menu.ItemGroup title={t('agentMode.switchMode', { defaultValue: 'Switch Mode' })}>
-        {modes.map((mode: AgentModeOption) => (
-          <Menu.Item key={mode.value} className={current_mode === mode.value ? '!bg-2' : ''}>
-            <div
-              className='flex items-center gap-8px'
-              data-mode-value={mode.value}
-              data-testid={`mode-option-${mode.value}`}
-            >
-              {/* Fixed-width marker slot, three states now: ✓ = in force, ⏱ = accepted
-                  but applies next turn, blank = neither. Reusing this slot rather than a
-                  trailing badge is deliberate — the menu is ~260px and its labels already
-                  truncate, so a right-hand "下一轮生效" would overflow. The two markers
-                  are mutually exclusive by construction. */}
-              <span aria-hidden='true' className='w-16px shrink-0 text-primary'>
-                {current_mode === mode.value ? '✓' : pendingMode === mode.value ? '⏱' : ''}
-              </span>
-              {mode.description ? (
-                <Tooltip content={mode.description} position='right'>
-                  <span className='min-w-0 truncate'>{getDisplayModeLabel(mode)}</span>
-                </Tooltip>
-              ) : (
-                <span className='min-w-0 truncate'>{getDisplayModeLabel(mode)}</span>
-              )}
-            </div>
-          </Menu.Item>
-        ))}
+        {shared.map(renderModeItem)}
+        {shared.length > 0 && own.length > 0 && (
+          <div
+            role='separator'
+            data-testid='mode-own-divider'
+            className='mx-12px my-4px h-1px bg-[var(--color-border-2)]'
+          />
+        )}
+        {own.map(renderModeItem)}
       </Menu.ItemGroup>
     </Menu>
   );

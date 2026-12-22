@@ -664,8 +664,8 @@ describe('AssistantEditorSections', () => {
     fireEvent.click(screen.getByTestId('select-assistant-default-permission'));
     await waitFor(() => {
       expect(screen.getByText('Default')).toBeInTheDocument();
-      expect(screen.getByText('Auto Edit')).toBeInTheDocument();
-      expect(screen.getByText('YOLO')).toBeInTheDocument();
+      expect(screen.getByText('Auto')).toBeInTheDocument();
+      expect(screen.getByText('Full Access')).toBeInTheDocument();
     });
   });
 

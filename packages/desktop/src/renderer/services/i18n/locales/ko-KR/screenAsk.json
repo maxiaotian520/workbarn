@@ -12,7 +12,11 @@
     "send": "보내기",
     "agentTooltip": "답변할 에이전트",
     "dialog": "선택한 영역에 대해 질문",
-    "submitFailed": "보내지 못했습니다: {{reason}}"
+    "submitFailed": "보내지 못했습니다: {{reason}}",
+    "save": "이미지 저장",
+    "saveTooltip": "이 영역을 다운로드 폴더에 저장",
+    "saved": "스크린샷을 다운로드 폴더에 저장했습니다",
+    "saveFailed": "저장하지 못했습니다: {{reason}}"
   },
   "answer": {
     "looking": "이미지를 보는 중…",
@@ -27,7 +31,7 @@
   },
   "settings": {
     "enable": "화면에 대해 AI에게 묻기: Alt 키만 잠시 누르면 화면을 캡처해 질문",
-    "enableDescription": "Alt 길게 누르기 → 사각형 또는 자유형 영역 선택 → 질문 → 답변이 옆에 떠 있고, 클릭하면 사라짐",
+    "enableDescription": "Alt 길게 누르기 → 사각형 또는 자유형 영역 선택 → 질문 → 답변이 옆에 떠 있고, 클릭하면 사라짐. 영역을 다운로드 폴더에 저장할 수도 있음",
     "hold": "누르는 시간",
     "seconds": "{{count}}초"
   }

@@ -331,6 +331,7 @@ const GuidPage: React.FC = () => {
       members: toProjectMembers(guidTeam.members, guidTeam.leaderSelectionId),
       message,
       files: guidInput.files,
+      strongSearch,
     })
       .then(async (team) => {
         await mutateSwr(`teams/${userId}`);
@@ -341,7 +342,7 @@ const GuidPage: React.FC = () => {
       })
       .catch((error: Error) => Message.error(t('update.workbarn.projectTeamFailed', { error: error.message })))
       .finally(() => guidInput.setLoading(false));
-  }, [guidInput, guidTeam, mutateSwr, navigate, send, t, user?.id]);
+  }, [guidInput, guidTeam, mutateSwr, navigate, send, t, user?.id, strongSearch]);
 
   const handleInputKeyDown = useCallback(
     (event: React.KeyboardEvent) => {

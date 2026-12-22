@@ -5,6 +5,7 @@ import type { ProjectMember } from '@/common/platformTypes';
 import type { ChatFileRef } from '@/common/types/chatFile';
 import type { TTeam } from '@/common/types/team/teamTypes';
 import { createProjectTeam, teamsForWorkspace } from '@/renderer/components/workspace/projectMembers/projectTeam';
+import { isStrongSearch, setTeamStrongSearch } from '@/renderer/pages/conversation/utils/strongSearch';
 import { useTeamList } from '../hooks/useTeamList';
 import { readTeamSource, rememberTeamSource, teamSourceConversationId } from './teamSource';
 
@@ -81,6 +82,15 @@ export async function linkConversationTeam(
     updates: { extra: { [CONVERSATION_TEAM_KEY]: teamId } } as never,
     merge_extra: true,
   });
+  // 「强力搜索」 stays on when a conversation gains members; losing it must not undo the link.
+  if (isStrongSearch(conversation)) {
+    try {
+      const team = await ipcBridge.team.get.invoke({ id: teamId });
+      if (team) await setTeamStrongSearch(team, true);
+    } catch (error) {
+      console.warn('[conversationTeam] strong search was not carried over', error);
+    }
+  }
 }
 
 /**

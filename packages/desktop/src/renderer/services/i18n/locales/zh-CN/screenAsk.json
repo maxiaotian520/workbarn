@@ -12,7 +12,11 @@
     "send": "发送",
     "agentTooltip": "回答的 agent",
     "dialog": "针对选区提问",
-    "submitFailed": "发送失败：{{reason}}"
+    "submitFailed": "发送失败：{{reason}}",
+    "save": "保存截图",
+    "saveTooltip": "把这块截图保存到「下载」文件夹",
+    "saved": "截图已保存到「下载」",
+    "saveFailed": "保存失败：{{reason}}"
   },
   "answer": {
     "looking": "正在看图…",
@@ -27,7 +31,7 @@
   },
   "settings": {
     "enable": "截图问 AI：只按住 Alt 键一会儿就截图提问",
-    "enableDescription": "按住 Alt → 选方块或自定义区域 → 提问 → 回答浮在旁边，点一下消失",
+    "enableDescription": "按住 Alt → 选方块或自定义区域 → 提问 → 回答浮在旁边，点一下消失；也可以把截图保存到「下载」",
     "hold": "按住时长",
     "seconds": "{{count}} 秒"
   }

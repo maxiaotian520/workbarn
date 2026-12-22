@@ -68,6 +68,7 @@ import {
   loadBrowserEngine,
   noteViewedConversation,
   resetBrowserEngine,
+  resetBrowserReveal,
 } from '@renderer/pages/conversation/Preview/browser/native/browserApi';
 import SiderInboxEntry from '@renderer/components/layout/Sider/SiderNav/SiderInboxEntry';
 
@@ -497,7 +498,7 @@ describe('Messages page', () => {
     expect(screen.getByTestId('fake-browser').dataset.open).toBe('true');
   });
 
-  it('uses Workbarn’s own browser when it is on: no hidden page, the assistant’s tab group, opens for agents', async () => {
+  it('uses Workbarn’s own browser when it is on: no hidden page, the assistant’s tab group, opens once for its own agent', async () => {
     let browserEvents: ((event: unknown) => void) | null = null;
     const request = vi.fn(
       async (action: string): Promise<unknown> => (action === 'browser' ? { engine: 'native' } : state())
@@ -512,7 +513,10 @@ describe('Messages page', () => {
       },
     };
     resetBrowserEngine();
+    resetBrowserReveal();
     await loadBrowserEngine();
+    const work = (groupId: string, id: string): void =>
+      act(() => browserEvents?.({ type: 'activity', entry: { id, groupId, actor: 'agent', status: 'running' } }));
     const forget = noteViewedConversation('assistant-conversation');
     try {
       render(
@@ -527,19 +531,33 @@ describe('Messages page', () => {
       expect(screen.queryByTestId('fake-browser')).toBeNull();
       expect(screen.queryByTestId('fake-native-browser')).toBeNull();
 
+      // Agents of other conversations use the browser all day: that never opens it here (2026-12-21).
       act(() => hooks.browserActivity.current?.());
-      expect(screen.getByTestId('fake-native-browser').dataset.group).toBe('assistant-conversation');
-      fireEvent.click(screen.getByTestId('fake-native-browser-close'));
+      work('other-conversation', 'a0');
       expect(screen.queryByTestId('fake-native-browser')).toBeNull();
 
-      // An agent waiting for the user on a page brings the browser up as well.
-      act(() =>
-        browserEvents?.({
-          type: 'tabs',
-          groupId: 'assistant-conversation',
-          tabs: [{ id: 't1', attention: { id: 'q1', prompt: 'Sign in', kind: 'login' } }],
-        })
-      );
+      work('assistant-conversation', 'a1');
+      expect(screen.getByTestId('fake-native-browser').dataset.group).toBe('assistant-conversation');
+      fireEvent.click(screen.getByTestId('fake-native-browser-close'));
+      // Closed by the user: the agent's next operations do not bring it back.
+      work('assistant-conversation', 'a2');
+      expect(screen.queryByTestId('fake-native-browser')).toBeNull();
+
+      // An agent waiting for the user on a page brings the browser up as well, once per request.
+      const ask = (id: string): void =>
+        act(() =>
+          browserEvents?.({
+            type: 'tabs',
+            groupId: 'assistant-conversation',
+            tabs: [{ id: 't1', attention: { id, prompt: 'Sign in', kind: 'login' } }],
+          })
+        );
+      ask('q1');
+      expect(screen.getByTestId('fake-native-browser')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('fake-native-browser-close'));
+      ask('q1');
+      expect(screen.queryByTestId('fake-native-browser')).toBeNull();
+      ask('q2');
       expect(screen.getByTestId('fake-native-browser')).toBeInTheDocument();
     } finally {
       forget();

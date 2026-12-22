@@ -9,6 +9,7 @@ import {
   SCREEN_ASK_MIN_HOLD_MS,
   type ScreenAskAnswerOp,
   type ScreenAskMode,
+  type ScreenAskSave,
   type ScreenAskSettings,
   type ScreenAskSubmit,
   type ScreenRect,
@@ -76,11 +77,21 @@ export function parseSession(payload: Payload): string {
   return text(payload, 'session');
 }
 
-/** `screenAskSubmit`. */
-export function parseSubmit(payload: Payload): ScreenAskSubmit {
+function image(payload: Payload): string {
   const imagePng = text(payload, 'imagePng', { max: MAX_IMAGE_DATA_URL });
   if (!imagePng.startsWith(PNG_PREFIX) || imagePng.length === PNG_PREFIX.length)
     throw new Error('Invalid screen ask request: imagePng must be a PNG data URL.');
+  return imagePng;
+}
+
+/** `screenAskSave`. */
+export function parseSave(payload: Payload): ScreenAskSave {
+  return { session: text(payload, 'session'), imagePng: image(payload), mode: mode(payload.mode) };
+}
+
+/** `screenAskSubmit`. */
+export function parseSubmit(payload: Payload): ScreenAskSubmit {
+  const imagePng = image(payload);
   return {
     session: text(payload, 'session'),
     displayId: text(payload, 'displayId'),

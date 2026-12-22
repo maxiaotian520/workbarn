@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -20,6 +21,12 @@ const env = {
 };
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.CI;
+// The test profile runs Claude Code with the user's own ~/.claude. On a computer where only Workbarn's folder is signed in
+// that one answers "Not logged in", so use Workbarn's; clean-test-traces.mjs removes the session from either.
+const signedIn = (folder) => fs.existsSync(path.join(folder, '.credentials.json'));
+const ownClaude = path.join(root, 'data/cli-home/claude');
+if (!env.CLAUDE_CONFIG_DIR && !signedIn(path.join(os.homedir(), '.claude')) && signedIn(ownClaude))
+  env.CLAUDE_CONFIG_DIR = ownClaude;
 const app = await _electron.launch({ executablePath: path.join(release, 'Workbarn.exe'), env, timeout: 60000 });
 const child = app.process();
 const result = { passed: false, replies: [], errors: [] };

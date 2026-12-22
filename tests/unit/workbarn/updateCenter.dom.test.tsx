@@ -107,6 +107,23 @@ describe('update center Codex model', () => {
     fireEvent.click(screen.getByTestId('cli-auto-update'));
     await waitFor(() => expect(request).toHaveBeenCalledWith('cliSettings', { autoUpdate: false }));
   });
+  it('shows the models the last check found new, and nothing when there are none', async () => {
+    const cli = cliState();
+    cli.targets.claude = {
+      ...cli.targets.claude,
+      newModels: [
+        { id: 'opus', label: 'Opus 5.6', efforts: [] },
+        { id: 'sonnet', label: 'Sonnet 5.6', efforts: [] },
+      ],
+      newModelsAt: '2026-12-21T21:30:00.000Z',
+    };
+    await renderCenter(undefined, cli);
+    const row = await waitFor(() => screen.getByTestId('cli-new-models-claude'));
+    expect(row.textContent).toContain('update.workbarn.cli.newModels');
+    expect(row.textContent).toContain('Opus 5.6');
+    expect(row.textContent).toContain('Sonnet 5.6');
+    expect(screen.queryByTestId('cli-new-models-codex')).toBeNull();
+  });
   it('lists discoveries and official releases and sends follow decisions', async () => {
     const recent = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
     const request = vi.fn(async (action: string) => {

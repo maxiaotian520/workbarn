@@ -207,6 +207,35 @@ describe('「强力搜索」 on the send path', () => {
     expect(await prepareSend(knowledge, 'strong', '/compact')).toBe('/compact');
   });
 
+  it('sends the rules with group chat messages when the team has it on (stored with its Leader)', async () => {
+    const { knowledge, workspace } = setup();
+    stub(workspace);
+    const known = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const [, on] = url.match(/\/api\/teams\/team-(on|off)$/) ?? [];
+        if (!on) return known(url);
+        const assistants = [
+          { role: 'teammate', conversation_id: 'plain' },
+          { role: 'leader', conversation_id: on === 'on' ? 'strong' : 'plain' },
+        ];
+        return new Response(JSON.stringify({ data: { assistants } }), { status: 200 });
+      })
+    );
+    const send = (endpoint: string, body: Record<string, unknown>): Promise<unknown> =>
+      knowledge.prepare('POST', endpoint, body);
+    const rules = expect.stringMatching(/^查一下\n\n<!--[\s\S]*Workbarn strong search rules/);
+    expect(await send('/api/teams/team-on/messages', { content: '查一下' })).toEqual({ content: rules });
+    expect(await send('/api/teams/team-on/agents/s1/messages', { content: '查一下' })).toEqual({ content: rules });
+    expect(await send('/api/teams/team-on/agents/s1/interrupt', { message: '查一下' })).toEqual({ message: rules });
+    // Off, slash commands, an unreadable team and other team requests go out unchanged.
+    expect(await send('/api/teams/team-off/messages', { content: '查一下' })).toEqual({ content: '查一下' });
+    expect(await send('/api/teams/team-on/messages', { content: '/compact' })).toEqual({ content: '/compact' });
+    expect(await send('/api/teams/gone/messages', { content: '查一下' })).toEqual({ content: '查一下' });
+    expect(await send('/api/teams/team-on/session', {})).toEqual({});
+  });
+
   it('seeds an editable rules file and sends the edited text', async () => {
     const { knowledge, workspace } = setup();
     stub(workspace);

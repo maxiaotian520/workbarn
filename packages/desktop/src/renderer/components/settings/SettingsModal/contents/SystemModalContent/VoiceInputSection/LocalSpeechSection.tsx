@@ -12,6 +12,8 @@ import WorkbarnSelect from '@/renderer/components/base/WorkbarnSelect';
 import { getLocalSpeechStatus, updateLocalSpeech } from '@/renderer/services/speech/localSpeech';
 
 const MODEL_HINTS: Record<LocalSpeechModel, string> = {
+  'qwen3-asr-1.7b-q8': 'settings.localSpeech.modelHint.fast',
+  'qwen3-asr-0.6b-q8': 'settings.localSpeech.modelHint.fastSmall',
   'qwen3-asr-0.6b': 'settings.localSpeech.modelHint.qwen',
   'large-v3-turbo': 'settings.localSpeech.modelHint.turbo',
   'large-v3': 'settings.localSpeech.modelHint.large',

@@ -4,6 +4,7 @@ import { isBackendHttpError } from '@/common/adapter/httpBridge';
 import { isSideQuestionSupported } from '@/common/chat/sideQuestion';
 import { parseError, uuid } from '@/common/utils';
 import AgentModeSelector from '@/renderer/components/agent/AgentModeSelector';
+import { permissionLabel } from '@/renderer/components/agent/permissionLevels';
 import { StrongSearchSendBoxSwitch } from '@/renderer/pages/conversation/components/StrongSearchSwitch';
 import ContextUsageIndicator from '@/renderer/components/agent/ContextUsageIndicator';
 import CommandQueuePanel from '@/renderer/components/chat/CommandQueuePanel';
@@ -1065,7 +1066,7 @@ Please check your local CLI tool authentication status`,
         }
         rightTools={
           <div className='flex items-center gap-8px min-w-0'>
-            {/* 「强力搜索」 of the conversation around this send box (none in team chats). */}
+            {/* 「强力搜索」 of the conversation or team around this send box. */}
             <StrongSearchSendBoxSwitch />
             {showModeSelector && (
               <AgentModeSelector
@@ -1074,7 +1075,7 @@ Please check your local CLI tool authentication status`,
                 compact
                 initialMode={session_mode}
                 compactLeadingIcon={<Shield theme='outline' size='14' fill={iconColors.secondary} />}
-                modeLabelFormatter={(mode) => t(`agentMode.${mode.value}`, { defaultValue: mode.label })}
+                modeLabelFormatter={(mode, modes) => permissionLabel(mode, modes, t)}
                 compactLabelPrefix={t('agentMode.permission')}
                 hideCompactLabelPrefixOnMobile
                 onModeChanged={isLeaderInTeam ? teamPermission?.propagateMode : undefined}

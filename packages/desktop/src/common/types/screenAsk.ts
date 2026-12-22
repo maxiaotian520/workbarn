@@ -66,6 +66,9 @@ export type ScreenAskSubmit = {
   agent: string;
 };
 
+/** `screenAskSave` payload: the marked part is kept as a file in the user's Downloads folder; nothing is asked. */
+export type ScreenAskSave = Pick<ScreenAskSubmit, 'session' | 'imagePng' | 'mode'>;
+
 /** `screenAskTicket` → what the answer bubble needs to ask the question. */
 export type ScreenAskTicket = {
   askId: string;

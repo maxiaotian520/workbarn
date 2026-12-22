@@ -9,7 +9,7 @@ import AgentBrowserPanel, {
   useAgentBrowserActivity,
 } from '@renderer/pages/conversation/Preview/browser/AgentBrowserPanel';
 import BrowserPanel from '@renderer/pages/conversation/Preview/browser/native/BrowserPanel';
-import { onBrowserEvent, useBrowserEngine } from '@renderer/pages/conversation/Preview/browser/native/browserApi';
+import { useBrowserEngine, useBrowserReveal } from '@renderer/pages/conversation/Preview/browser/native/browserApi';
 import { useResizableSplit } from '@/renderer/hooks/ui/useResizableSplit';
 import { EmbeddedConversation } from '../EmbeddedChat';
 import RevertModal from './RevertModal';
@@ -81,7 +81,7 @@ function RevertButton({
 /**
  * The built-in browser beside an improvement conversation, as in the chat window. Its tab group is the conversation
  * id (the parts of an agent switch are aliased to it), so the user sees the pages its agent uses. It comes up by
- * itself when that agent starts using the browser or waits for the user on a page (sign in, a check).
+ * itself when that agent starts using the browser (once) or waits for the user on a page (sign in, a check).
  */
 function useWorkbenchBrowser(conversationId: string): {
   engine: ReturnType<typeof useBrowserEngine>;
@@ -95,15 +95,7 @@ function useWorkbenchBrowser(conversationId: string): {
   useAgentBrowserActivity(() => {
     if (engine === 'legacy') setOpen(true);
   });
-  useEffect(() => {
-    if (engine !== 'native') return undefined;
-    return onBrowserEvent((event) => {
-      const mine =
-        (event.type === 'activity' && event.entry.groupId === conversationId && event.entry.actor === 'agent') ||
-        (event.type === 'tabs' && event.groupId === conversationId && event.tabs.some((tab) => tab.attention));
-      if (mine) setOpen(true);
-    });
-  }, [engine, conversationId]);
+  useBrowserReveal(engine, conversationId, () => setOpen(true));
   return { engine, open, setOpen };
 }
 

@@ -239,6 +239,7 @@ export type PlatformAction =
   | 'screenAskReady'
   | 'screenAskCancel'
   | 'screenAskSubmit'
+  | 'screenAskSave'
   | 'screenAskTicket'
   | 'screenAskAnswerWindow'
   | 'screenAskSettings'
@@ -502,10 +503,20 @@ export type RoutingState = { settings: RoutingSettings; decisions: RoutingDecisi
 export type RoutedSend = { model?: string; modelLabel?: string; effort?: string; reason: string } | null;
 
 /**
- * Offline models offered for local dictation: Qwen3-ASR (default since 2026-11-16: much better Chinese and
- * Chinese-English mixed speech, a little slower) and the faster-whisper names.
+ * Offline models offered for local dictation: Qwen3-ASR on speech.cpp (`-q8`, default since 2026-12-21: the same
+ * models, about ten times faster), Qwen3-ASR on PyTorch (kept as the fallback) and the faster-whisper names.
  */
-export const LOCAL_SPEECH_MODELS = ['qwen3-asr-0.6b', 'large-v3-turbo', 'large-v3', 'medium', 'small'] as const;
+export const LOCAL_SPEECH_MODELS = [
+  'qwen3-asr-1.7b-q8',
+  'qwen3-asr-0.6b-q8',
+  'qwen3-asr-0.6b',
+  'large-v3-turbo',
+  'large-v3',
+  'medium',
+  'small',
+] as const;
+/** Models that run on speech.cpp (Vulkan). */
+export const FAST_SPEECH_MODELS: readonly string[] = ['qwen3-asr-1.7b-q8', 'qwen3-asr-0.6b-q8'];
 /** Models that run on the Qwen3-ASR runtime (PyTorch) instead of faster-whisper. */
 export const QWEN_SPEECH_MODELS: readonly string[] = ['qwen3-asr-0.6b'];
 export const LOCAL_SPEECH_LANGUAGES = ['zh', 'en', 'auto'] as const;
@@ -569,6 +580,9 @@ export type CliTargetState = {
   error: string | null;
   checkedAt: string | null;
   history: CliUpdateRecord[];
+  /** Models the last check that found any had and the check before did not (by name), and when that was. */
+  newModels?: CliModel[];
+  newModelsAt?: string;
 };
 /** Workbarn-owned record of the CLIs it launches; persisted in data/platform/cli-updates.json. */
 export type CliUpdateState = {

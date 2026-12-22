@@ -136,6 +136,89 @@ describe.skipIf(process.platform !== 'win32')('Clean-Leftovers.ps1', () => {
     expect(exists('.tmp/someones-notes/keep.txt')).toBe(true);
   }, 90_000);
 
+  it('once a week also clears the temporary folder and test profiles, and keeps chat pictures', () => {
+    const temp = 'data/desktop/temporary';
+    for (const name of [
+      'workbarn-release-Ab12Cd',
+      'busy-inside',
+      'someones-work',
+      'old-work',
+      'workbarn',
+      'explain-images',
+    ])
+      write(`${temp}/${name}/f`);
+    const profile = 'data/artifacts/platform/inbox/gui-profile-menu';
+    write(`${profile}/Local State`);
+    write(`${profile}/GPUCache/f`);
+    write('data/artifacts/platform/inbox/notes/keep.md');
+    const old: Record<string, number> = {
+      [`${temp}/workbarn-release-Ab12Cd/f`]: 48,
+      [`${temp}/workbarn-release-Ab12Cd`]: 48,
+    };
+    for (const name of ['old-work', 'workbarn', 'explain-images'])
+      old[`${temp}/${name}/f`] = old[`${temp}/${name}`] = 999;
+    age({
+      ...old,
+      [`${temp}/busy-inside`]: 999,
+      [`${temp}/someones-work`]: 48,
+      [profile]: 999,
+      'data/artifacts/platform/inbox/notes': 999,
+    });
+
+    clean('-Weekly', 'Never');
+    expect(exists(temp, 'old-work')).toBe(true);
+    clean('-NeedFreeGB', '0.001');
+    expect(exists(temp, 'old-work')).toBe(true);
+
+    const { out } = clean();
+    expect(out).not.toContain('skipped');
+    expect(fs.readdirSync(at(temp)).toSorted()).toEqual(['busy-inside', 'explain-images', 'someones-work', 'workbarn']);
+    expect(exists(profile)).toBe(false);
+    expect(exists('data/artifacts/platform/inbox/notes/keep.md')).toBe(true);
+    const reports = fs.readdirSync(at('data/platform/weekly-scan')).filter((name) => name.endsWith('.md'));
+    expect(reports).toHaveLength(1);
+    expect(fs.readFileSync(at('data/platform/weekly-scan', reports[0]), 'utf8')).toContain('临时目录里的旧文件：2 个');
+
+    // Done for this week: the next run leaves the deep part out.
+    write(`${temp}/old-work/f`);
+    age({ [`${temp}/old-work/f`]: 999, [`${temp}/old-work`]: 999 });
+    clean();
+    expect(exists(temp, 'old-work')).toBe(true);
+    // Last done before this week's Monday: due again.
+    write('data/platform/weekly-clean.json', JSON.stringify({ lastRun: '2020-01-06T03:00:00' }));
+    clean();
+    expect(exists(temp, 'old-work')).toBe(false);
+  }, 120_000);
+
+  it('removes folders with paths longer than Windows normally allows', () => {
+    const deep = path.join(at('releases/failed'), ...Array.from({ length: 6 }, () => 'd'.repeat(60)));
+    fs.mkdirSync(`\\\\?\\${deep}`, { recursive: true });
+    fs.writeFileSync(`\\\\?\\${path.join(deep, 'f')}`, 'x');
+    age({ 'releases/failed': 99 });
+    const { out } = clean('-Weekly', 'Never');
+    expect(exists('releases/failed'), out).toBe(false);
+  }, 60_000);
+
+  it('reports source files nothing uses and copies, without removing them', () => {
+    const src = 'packages/desktop/src';
+    const body = Array.from({ length: 50 }, (_, i) => `export const v${i} = ${i};`).join('\n');
+    write(`${src}/index.ts`, "import { v1 } from '@/used';\nimport './copy';\nconsole.log(v1);\n");
+    write(`${src}/used.ts`, body);
+    write(`${src}/copy.ts`, body);
+    write(`${src}/orphan.ts`, 'export const orphan = 1;\n');
+    write(`${src}/tested.ts`, 'export const tested = 1;\n');
+    write('tests/unit/a.test.ts', "import { tested } from '@/tested';\nconsole.log(tested);\n");
+    write('scripts/build.js', "build('packages/desktop/src/index.ts');\n");
+    git(root, 'init', '-q', '-b', 'main');
+    execFileSync(process.execPath, [path.resolve('scripts/workbarn/weekly-scan.mjs'), root]);
+    const name = fs.readdirSync(at('data/platform/weekly-scan')).find((file) => file.endsWith('.md')) ?? '';
+    const report = fs.readFileSync(at('data/platform/weekly-scan', name), 'utf8');
+    expect(report).toContain(`没有任何文件用到：1 个\n\n- \`${src}/orphan.ts\``);
+    expect(report).toContain(`只有测试用到：1 个\n\n- \`${src}/tested.ts\``);
+    expect(report).toContain(`\`${src}/copy.ts\` = \`${src}/used.ts\``);
+    expect(exists(src, 'orphan.ts')).toBe(true);
+  }, 60_000);
+
   it('says so when there is still too little space', () => {
     expect(clean('-DryRun', '-NeedFreeGB', '9999999').code).toBe(3);
   }, 60_000);

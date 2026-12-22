@@ -62,18 +62,18 @@ Enable it in **Settings → System → desktop assistant**. [What the assistant 
 
 ## More tools in the same workspace
 
-| Feature                  | In one line                                                                 |
-| ------------------------ | --------------------------------------------------------------------------- |
-| **Any agent**            | Switch agent, model and thinking effort in the middle of a conversation     |
-| **Teams and group chat** | Choose members explicitly, share a conversation and change the leader       |
-| **Task follow-up**       | Unfinished work continues by itself, resumes after a restart, then notifies |
-| **Scheduled tasks**      | Run an instruction in a new conversation at the time you set                |
-| **Built-in browser**     | Agents read, click and fill pages as data; you handle sign-ins and captchas |
-| **Messages**             | Mail, Teams and WhatsApp in one place, with guarded mail sending            |
-| **MCP connections**      | Each server starts once and every conversation shares it                    |
-| **Voice input**          | Speech is recognised on your computer, never uploaded                       |
-| **Screen ask**           | Hold Alt, mark part of the screen, ask;     the answer floats beside it     |
-| **Self-improvement**     | Ask an agent to change Workbarn itself, with a way back if it fails         |
+| Feature                  | In one line                                                                                  |
+| ------------------------ | -------------------------------------------------------------------------------------------- |
+| **Any agent**            | Switch agent, model and thinking effort in the middle of a conversation                      |
+| **Teams and group chat** | Choose members explicitly, share a conversation and change the leader                        |
+| **Task follow-up**       | Unfinished work continues by itself, resumes after a restart, then notifies                  |
+| **Scheduled tasks**      | Run an instruction in a new conversation at the time you set                                 |
+| **Built-in browser**     | Agents read, click and fill pages as data; you handle sign-ins and captchas                  |
+| **Messages**             | Mail, Teams and WhatsApp in one place, with guarded mail sending                             |
+| **MCP connections**      | Each server starts once and every conversation shares it                                     |
+| **Voice input**          | Speech is recognised on your computer, never uploaded                                        |
+| **Screen ask**           | Hold Alt, mark part of the screen, ask; the answer floats beside it, or save it to Downloads |
+| **Self-improvement**     | Ask an agent to change Workbarn itself, with a way back if it fails                          |
 
 Details for each one: [Feature guide](docs/guides/features.md).
 

@@ -14,8 +14,21 @@ import { userCliEnvironment } from '../workspace/cliHomes';
 
 const ENGINES: CliEngine[] = ['claude', 'codex'];
 const PACKAGES: Record<CliEngine, string> = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex' };
-const DAY = 24 * 60 * 60 * 1000;
+/**
+ * How often the CLIs are checked. A check is one registry lookup plus `--version` and a model read per CLI, and the
+ * official updater only runs when a newer release exists, so checking hourly costs little and a new model reaches
+ * Workbarn within the hour (a daily check once missed Claude Code 2.1.354 by 13 minutes and would have waited a day).
+ */
+export const CLI_CHECK_EVERY_MS = 60 * 60 * 1000;
+/**
+ * How often the timer looks whether a check is due. Shorter than the interval: a check finishes a little after its
+ * tick, so an hourly timer would always find the next check a few seconds away and really run every two hours.
+ */
+export const CLI_TICK_MS = 5 * 60 * 1000;
 const HISTORY_LIMIT = 20;
+/** The stream-json handshake that makes Claude Code print its model list and exit; no prompt is sent. */
+const CLAUDE_MODELS_REQUEST =
+  JSON.stringify({ type: 'control_request', request_id: 'workbarn-models', request: { subtype: 'initialize' } }) + '\n';
 
 type Trigger = CliUpdateRecord['trigger'];
 type Deps = {
@@ -155,6 +168,45 @@ export function parseCodexModels(output: string): CliModel[] {
     }));
 }
 
+/** Models from Claude Code's `initialize` answer (stream-json), in the CLI's own order. */
+export function parseClaudeInitModels(output: string): CliModel[] {
+  for (const line of output.split('\n')) {
+    let event: { type?: string; response?: { response?: { models?: unknown } } };
+    try {
+      event = JSON.parse(line) as typeof event;
+    } catch {
+      continue;
+    }
+    if (event.type !== 'control_response') continue;
+    const rows = event.response?.response?.models;
+    if (!Array.isArray(rows)) return [];
+    return (rows as Array<{ value?: string; displayName?: string; supportedEffortLevels?: string[] }>)
+      .filter((row) => typeof row.value === 'string' && row.value)
+      .map((row) => ({
+        id: row.value!,
+        label: row.displayName || row.value!,
+        efforts: Array.isArray(row.supportedEffortLevels) ? row.supportedEffortLevels : [],
+      }));
+  }
+  return [];
+}
+
+/**
+ * Models in `next` that `previous` did not offer, compared by name: a CLI alias such as `opus` keeps its id when it
+ * moves to a newer model, only its name changes. `default` is left out (it always names another entry). Empty when
+ * there was no earlier list, so the first check after installing is not reported as new models.
+ */
+export function addedModels(previous: CliModel[], next: CliModel[]): CliModel[] {
+  const known = new Set(previous.filter((model) => model.id !== 'default').map((model) => model.label));
+  if (!known.size) return [];
+  const seen = new Set<string>();
+  return next.filter((model) => {
+    if (model.id === 'default' || known.has(model.label) || seen.has(model.label)) return false;
+    seen.add(model.label);
+    return true;
+  });
+}
+
 /** Claude models as exposed by the WorkbarnCore runtime catalog for the builtin Claude agent. */
 export function parseCatalogModels(agents: unknown, engine: CliEngine): CliModel[] {
   const rows = Array.isArray(agents) ? (agents as Array<Record<string, unknown>>) : [];
@@ -213,6 +265,8 @@ function message(error: unknown): string {
  */
 export class CliUpdateService {
   readonly file: string;
+  /** Called once per check for each CLI whose model list gained models (e.g. to show a notification). */
+  onNewModels?: (engine: CliEngine, models: CliModel[]) => void;
   private running: Promise<CliUpdateState> | null = null;
   private readonly deps: Deps;
   constructor(stateRoot: string, deps: Partial<Deps> = {}) {
@@ -256,10 +310,13 @@ export class CliUpdateService {
     this.write(state);
     return this.read();
   }
-  /** Due when never checked or the daily interval has elapsed. */
+  /** Due when never checked or the check interval (`CLI_CHECK_EVERY_MS`) has elapsed. */
   due(): boolean {
-    const next = this.read().nextCheck;
-    return !next || new Date(next).getTime() <= this.deps.now().getTime();
+    const { lastCheck, nextCheck } = this.read();
+    if (!nextCheck || !lastCheck) return true;
+    // A state saved by a release that checked daily holds a time up to a day away; the interval counts, not that.
+    const next = Math.min(new Date(nextCheck).getTime(), new Date(lastCheck).getTime() + CLI_CHECK_EVERY_MS);
+    return next <= this.deps.now().getTime();
   }
   /** Concurrent callers share one in-flight check so the same CLI is never updated twice at once. */
   check(trigger: Trigger): Promise<CliUpdateState> {
@@ -270,19 +327,54 @@ export class CliUpdateService {
   }
   private async perform(trigger: Trigger): Promise<CliUpdateState> {
     const state = this.read();
-    // WorkbarnCore updates each agent's model list itself when that CLI next starts a session (there is no refresh route).
+    const before = Object.fromEntries(ENGINES.map((engine) => [engine, state.targets[engine].models])) as Record<
+      CliEngine,
+      CliModel[]
+    >;
     for (const engine of ENGINES) await this.checkTarget(state.targets[engine], trigger, state.autoUpdate);
-    const claudeModels = parseCatalogModels(
-      await this.backend('GET', '/api/agents/management').catch((): undefined => undefined),
-      'claude'
-    );
-    if (claudeModels.length) state.targets.claude.models = claudeModels;
+    // Claude Code is asked directly, so a new model shows here right after an update. WorkbarnCore's catalog (the
+    // fallback) only refreshes when that CLI next starts a session (there is no refresh route).
+    const claudeModels = await this.claudeModels(state.targets.claude.path).catch((): CliModel[] => []);
+    const catalogModels = claudeModels.length
+      ? []
+      : parseCatalogModels(
+          await this.backend('GET', '/api/agents/management').catch((): undefined => undefined),
+          'claude'
+        );
+    if (claudeModels.length || catalogModels.length)
+      state.targets.claude.models = claudeModels.length ? claudeModels : catalogModels;
     const now = this.deps.now();
+    const added: Array<[CliEngine, CliModel[]]> = [];
+    for (const engine of ENGINES) {
+      const models = addedModels(before[engine], state.targets[engine].models);
+      if (!models.length) continue;
+      state.targets[engine].newModels = models;
+      state.targets[engine].newModelsAt = now.toISOString();
+      added.push([engine, models]);
+    }
     state.autoUpdate = this.read().autoUpdate;
     state.lastCheck = now.toISOString();
-    state.nextCheck = new Date(now.getTime() + DAY).toISOString();
+    state.nextCheck = new Date(now.getTime() + CLI_CHECK_EVERY_MS).toISOString();
     this.write(state);
+    for (const [engine, models] of added) {
+      try {
+        this.onNewModels?.(engine, models);
+      } catch {
+        /* A failed notice must not fail the check. */
+      }
+    }
     return this.read();
+  }
+  /** Claude Code's model list, read with the same executable and folders the conversations use. */
+  private async claudeModels(executable: string): Promise<CliModel[]> {
+    if (!fs.existsSync(executable)) return [];
+    const output = await this.deps.run(
+      executable,
+      ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
+      path.dirname(executable),
+      { timeout: 60000, input: CLAUDE_MODELS_REQUEST }
+    );
+    return parseClaudeInitModels(output);
   }
   /** Returns true when the executable was replaced by a newer version. */
   private async checkTarget(target: CliTargetState, trigger: Trigger, autoUpdate: boolean): Promise<boolean> {
@@ -374,12 +466,12 @@ export class CliUpdateService {
     const value = (await response.json()) as { data?: unknown };
     return value && typeof value === 'object' && 'data' in value ? value.data : value;
   }
-  /** Check shortly after startup when due, then re-test hourly so sleep or a closed app still catches up within a day. */
+  /** Check shortly after startup when due, then keep looking every few minutes (sleep or a closed app catches up on the next tick). */
   start(): () => void {
     const tick = (trigger: Trigger): void => {
       if (this.due()) void this.check(trigger).catch((): undefined => undefined);
     };
-    const timer = setInterval(() => tick('schedule'), 60 * 60 * 1000);
+    const timer = setInterval(() => tick('schedule'), CLI_TICK_MS);
     timer.unref();
     // Give the conversation backend a minute to start so the model catalog can be refreshed too.
     const first = setTimeout(() => tick('startup'), 60 * 1000);

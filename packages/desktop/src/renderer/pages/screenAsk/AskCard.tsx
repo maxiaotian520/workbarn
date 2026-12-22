@@ -1,7 +1,7 @@
 import React, { forwardRef, useEffect, useRef } from 'react';
 import { Button, Input } from '@arco-design/web-react';
 import type { RefTextAreaType } from '@arco-design/web-react/es/Input';
-import { Send } from '@icon-park/react';
+import { Download, Send } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
 import type { Assistant } from '@/common/types/agent/assistantTypes';
 import AgentSwitch from '@/renderer/components/agentThread/AgentSwitch';
@@ -9,7 +9,8 @@ import styles from './ScreenAsk.module.css';
 
 /**
  * The small card beside the marked part: what to ask about it, which agent answers (Auto first, as in the chat's
- * agent switcher) and 发送. Enter sends, Shift+Enter starts a new line.
+ * agent switcher) and 发送. Enter sends, Shift+Enter starts a new line. 保存截图 needs no question: it keeps the marked
+ * part as a picture in the Downloads folder instead.
  */
 const AskCard = forwardRef<
   HTMLDivElement,
@@ -22,8 +23,10 @@ const AskCard = forwardRef<
     onAgent: (value: string) => void;
     sending: boolean;
     onSend: () => void;
+    saving: boolean;
+    onSave: () => void;
   }
->(({ position, question, onQuestion, agents, agent, onAgent, sending, onSend }, ref) => {
+>(({ position, question, onQuestion, agents, agent, onAgent, sending, onSend, saving, onSave }, ref) => {
   const { t } = useTranslation();
   const input = useRef<RefTextAreaType>(null);
   // The keyboard goes to the question as soon as the card appears.
@@ -50,7 +53,7 @@ const AskCard = forwardRef<
         onPressEnter={(event) => {
           if (event.shiftKey || event.nativeEvent.isComposing) return;
           event.preventDefault();
-          if (!empty && !sending) onSend();
+          if (!empty && !sending && !saving) onSend();
         }}
         data-testid='screen-ask-question'
       />
@@ -60,16 +63,29 @@ const AskCard = forwardRef<
           value={agent}
           onChange={onAgent}
           tooltip={t('screenAsk.select.agentTooltip')}
-          className='w-160px flex-none'
+          className='flex-1 min-w-0'
           testId='screen-ask-agent'
         />
-        <span className='flex-1' />
+        {/* A plain title: an open tooltip would take Escape (see `popupOpen`). */}
+        <Button
+          size='small'
+          className='flex-none'
+          icon={<Download theme='outline' size='12' />}
+          loading={saving}
+          disabled={sending}
+          onClick={onSave}
+          title={t('screenAsk.select.saveTooltip')}
+          data-testid='screen-ask-save'
+        >
+          {t('screenAsk.select.save')}
+        </Button>
         <Button
           type='primary'
           size='small'
+          className='flex-none'
           icon={<Send theme='outline' size='12' />}
           loading={sending}
-          disabled={empty}
+          disabled={empty || saving}
           onClick={onSend}
           data-testid='screen-ask-send'
         >

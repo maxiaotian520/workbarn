@@ -323,11 +323,11 @@ export const STRONG_SEARCH_FILE = 'strong-search.md';
 const STRONG_SEARCH_LIMIT = 6000;
 
 /**
- * The strong search protocol (user decision, 2026-12-17): with 「强力搜索」 switched on at the top of a conversation,
+ * The strong search protocol (user decision, 2026-12-17): with 「强力搜索」 switched on in a conversation,
  * every message carries these rules. Ordinary searching keeps the budgeted `deep-search` skill; this mode trades
  * tokens and time for coverage: parallel sub-agents, every relevant language and country, citation checks.
  */
-export const DEFAULT_STRONG_SEARCH_RULES = `# 强力搜索规则（用户在这个对话顶部打开了「强力搜索」，对本对话的每条消息都有效）
+export const DEFAULT_STRONG_SEARCH_RULES = `# 强力搜索规则（用户在这个对话里打开了「强力搜索」，对本对话的每条消息都有效）
 
 只对要到对话和项目文件以外找信息的问题生效；不用查资料的问题照常回答。生效时按下面做，不按技能 deep-search 的次数预算：不计 token 和时间，目标是把该找到的都找到、找准，范围是全世界、各种语言。
 

@@ -202,6 +202,16 @@ export function initApplicationBridge(): void {
     service.speech.preloadSoon();
     // A one-time move of Codex projects, when a migration plan is waiting.
     service.knowledge.startPendingImports();
+    // Claude Code / Codex offer new models (after an update, or an alias such as `opus` moving on): tell the user.
+    service.cli.onNewModels = (engine, models) => {
+      void showNotification({
+        title: i18n.t('update.workbarn.cli.newModelsNotify', {
+          cli: engine === 'claude' ? 'Claude Code' : 'Codex',
+        }),
+        body: models.map((model) => model.label).join(', '),
+        route: '/updates',
+      });
+    };
     service.cli.start();
     // Reading usage takes seconds (no tokens): done in the background every few minutes.
     service.startUsage();

@@ -10,6 +10,7 @@ import type { ITeamSlotWork, TeamAssistant, TeamContextResetAvailability, TTeam 
 import type { TChatConversation } from '@/common/config/storage';
 import { revalidateAcpConfigOptions } from '@/renderer/hooks/agent/useAcpConfigOptions';
 import ChatLayout from '@/renderer/pages/conversation/components/ChatLayout';
+import { StrongSearchRootContext } from '@/renderer/pages/conversation/components/StrongSearchSwitch';
 import ChatSlider from '@renderer/pages/conversation/components/ChatSlider.tsx';
 import { useTeamPendingPermissions } from './hooks/useTeamPendingPermissions';
 import { buildTeamRetryStartHandler } from './components/teamSendRuntime';
@@ -545,6 +546,22 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
     leadAssistant?.conversation_id ? ['team-conversation', leadAssistant.conversation_id] : null,
     () => getConversationOrNull(leadAssistant!.conversation_id)
   );
+  // 「强力搜索」 of the team: one switch for all members, read from the Leader's conversation.
+  const isMobile = useLayoutContext()?.isMobile ?? false;
+  const strongSearchSlot = useMemo(
+    () =>
+      dispatchConversation && !isMobile
+        ? {
+            root: dispatchConversation,
+            testId: 'team-strong-search',
+            alsoIds: assistants
+              .map((assistant) => assistant.conversation_id)
+              .filter((id) => id && id !== dispatchConversation.id),
+            onSaved: () => mutateDispatchConversation(),
+          }
+        : null,
+    [assistants, dispatchConversation, isMobile, mutateDispatchConversation]
+  );
   const leaderConversationIdForProject = leadAssistant?.conversation_id;
   // Prefer the synchronous list-snapshot project id for the leader conversation
   // so switching teams publishes the project immediately. `dispatchConversation`
@@ -952,35 +969,37 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
       runtimeStartingConversationIds={runtimeStartingConversationIds}
     >
       <TeamIdentityProvider colorOfConversation={colorOfConversation}>
-        {messageContext}
-        {embedded ? (
-          <TeamEmbeddedFrame title={team.name} controls={headerControls} tabs={tabsSlot} embedding={embedded}>
-            {teamBody}
-          </TeamEmbeddedFrame>
-        ) : (
-          <ChatLayout
-            title={team.name}
-            siderTitle={siderTitle}
-            sider={sider}
-            workspaceEnabled={workspaceEnabled}
-            previewHosted={Boolean(teamProjectId)}
-            tabsSlot={tabsSlot}
-            conversation_id={activeAssistant?.conversation_id}
-            agent_name={undefined}
-            workspacePath={effectiveWorkspace}
-            isTemporaryWorkspace={isTeamWorkspaceTemporary}
-            workspacePreferenceKey={team.id}
-            onRenameTitle={onRenameTeam}
-            headerExtra={headerControls}
-            headerLeading={
-              <span className='inline-flex w-16px h-16px items-center justify-center shrink-0 leading-none text-t-primary'>
-                <Peoples theme='outline' size='16' fill='currentColor' style={{ lineHeight: 0 }} />
-              </span>
-            }
-          >
-            {teamBody}
-          </ChatLayout>
-        )}
+        <StrongSearchRootContext.Provider value={strongSearchSlot}>
+          {messageContext}
+          {embedded ? (
+            <TeamEmbeddedFrame title={team.name} controls={headerControls} tabs={tabsSlot} embedding={embedded}>
+              {teamBody}
+            </TeamEmbeddedFrame>
+          ) : (
+            <ChatLayout
+              title={team.name}
+              siderTitle={siderTitle}
+              sider={sider}
+              workspaceEnabled={workspaceEnabled}
+              previewHosted={Boolean(teamProjectId)}
+              tabsSlot={tabsSlot}
+              conversation_id={activeAssistant?.conversation_id}
+              agent_name={undefined}
+              workspacePath={effectiveWorkspace}
+              isTemporaryWorkspace={isTeamWorkspaceTemporary}
+              workspacePreferenceKey={team.id}
+              onRenameTitle={onRenameTeam}
+              headerExtra={headerControls}
+              headerLeading={
+                <span className='inline-flex w-16px h-16px items-center justify-center shrink-0 leading-none text-t-primary'>
+                  <Peoples theme='outline' size='16' fill='currentColor' style={{ lineHeight: 0 }} />
+                </span>
+              }
+            >
+              {teamBody}
+            </ChatLayout>
+          )}
+        </StrongSearchRootContext.Provider>
       </TeamIdentityProvider>
     </TeamPermissionProvider>
   );

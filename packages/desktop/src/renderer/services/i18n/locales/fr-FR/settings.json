@@ -1435,7 +1435,9 @@
       "model": "Téléchargement du modèle"
     },
     "modelHint": {
-      "qwen": "Recommandé : le plus précis pour le chinois et le chinois mêlé d’anglais, un peu plus lent",
+      "fast": "Recommandé : le plus précis, et rapide",
+      "fastSmall": "Plus rapide, utilise moins de mémoire graphique",
+      "qwen": "Ancien moteur, plus lent ; gardé en secours",
       "turbo": "Le plus rapide",
       "large": "Whisper plus précis, plus lent",
       "medium": "Plus rapide",

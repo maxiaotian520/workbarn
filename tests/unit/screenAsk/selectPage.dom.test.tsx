@@ -71,6 +71,7 @@ vi.mock('@renderer/pages/screenAsk/selection', async (importOriginal) => ({
   cropSelection: (...args: unknown[]) => hooks.crop(...args),
 }));
 
+import { Message } from '@arco-design/web-react';
 import SelectPage from '@renderer/pages/screenAsk/SelectPage';
 
 const SHOT: ScreenAskShot = {
@@ -86,9 +87,11 @@ const SHOT: ScreenAskShot = {
 };
 
 let shot: ScreenAskShot = SHOT;
+let saveAnswer = (): unknown => ({ path: 'C:/Downloads/a.png' });
 const request = vi.fn(async (action: string, _payload?: Record<string, unknown>): Promise<unknown> => {
   if (action === 'screenAskShot') return shot;
   if (action === 'screenAskSubmit') return { askId: 'ask-1' };
+  if (action === 'screenAskSave') return saveAnswer();
   return null;
 });
 const calls = (action: string): unknown[] => request.mock.calls.filter(([name]) => name === action).map(([, p]) => p);
@@ -131,6 +134,7 @@ const mode = (): string | null => screen.getByTestId('screen-ask-select').getAtt
 
 beforeEach(() => {
   shot = SHOT;
+  saveAnswer = () => ({ path: 'C:/Downloads/a.png' });
   setWindow(1280, 720);
   hooks.listeners.clear();
   hooks.crop.mockClear();
@@ -244,6 +248,36 @@ describe('screen ask selection page', () => {
     expect(hooks.crop.mock.calls[0][2]).toBe(2);
     expect(hooks.crop.mock.calls[0][3]).toBe(2560);
     await waitFor(() => expect(screen.queryByTestId('screen-ask-shot')).toBeNull());
+  });
+
+  it('saves the marked part without a question, then closes; nothing is asked', async () => {
+    await mount();
+    drag([200, 100], [400, 250]);
+    fireEvent.click(screen.getByTestId('screen-ask-save'));
+    await waitFor(() => expect(calls('screenAskSave')).toHaveLength(1));
+    expect(calls('screenAskSave')[0]).toEqual({
+      session: 's1',
+      imagePng: 'data:image/png;base64,CROP',
+      mode: 'rect',
+    });
+    expect(hooks.crop.mock.calls[0][2]).toBe(2);
+    await waitFor(() => expect(screen.queryByTestId('screen-ask-shot')).toBeNull());
+    expect(calls('screenAskSubmit')).toHaveLength(0);
+  });
+
+  it('stays with the marked part and the question when saving fails', async () => {
+    const notice = vi.spyOn(Message, 'error').mockImplementation(() => () => {});
+    saveAnswer = () => {
+      throw new Error('disk full');
+    };
+    await mount();
+    drag([200, 100], [400, 250]);
+    fireEvent.change(screen.getByTestId('screen-ask-question'), { target: { value: 'Keep me' } });
+    fireEvent.click(screen.getByTestId('screen-ask-save'));
+    await waitFor(() => expect(notice).toHaveBeenCalledWith(expect.stringMatching(/saveFailed.*disk full/)));
+    notice.mockRestore();
+    expect((screen.getByTestId('screen-ask-question') as HTMLTextAreaElement).value).toBe('Keep me');
+    expect(screen.getByTestId('screen-ask-send').hasAttribute('disabled')).toBe(false);
   });
 
   it('converts with the page zoom when the window is not as wide in page pixels as the display in DIP', async () => {

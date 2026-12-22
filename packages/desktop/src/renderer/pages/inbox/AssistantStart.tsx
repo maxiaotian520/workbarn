@@ -8,6 +8,7 @@ import { CLI_EFFORTS, type CliDefaults } from '@/common/platformTypes';
 import { assistantRuntimeKey, CURSOR_DISPLAY_NAME, type Assistant } from '@/common/types/agent/assistantTypes';
 import { type ChatFileRef, chatFileRefPath, localFileRef, uploadFileRef } from '@/common/types/chatFile';
 import AgentModeSelector from '@/renderer/components/agent/AgentModeSelector';
+import { permissionLabel } from '@/renderer/components/agent/permissionLevels';
 import { AUTO_AGENT_ID, autoStartChoice } from '@/renderer/components/agentThread/autoAgent';
 import { STRONG_SEARCH_KEY, StrongSearchControl } from '@/renderer/pages/conversation/components/StrongSearchSwitch';
 import SpeechInputButton from '@/renderer/components/chat/SpeechInputButton';
@@ -470,7 +471,7 @@ export default function AssistantStart({
                 onModeSelect={setMode}
                 dynamicModes={modeState.options}
                 compactLeadingIcon={<Shield theme='outline' size='14' fill={iconColors.secondary} />}
-                modeLabelFormatter={(row) => t(`agentMode.${row.value}`, { defaultValue: row.label })}
+                modeLabelFormatter={(row, rows) => permissionLabel(row, rows, t)}
               />
             </span>
           )}

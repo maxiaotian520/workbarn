@@ -12,7 +12,11 @@
     "send": "Gönder",
     "agentTooltip": "Yanıtlayacak ajan",
     "dialog": "İşaretlenen alan hakkında sor",
-    "submitFailed": "Gönderilemedi: {{reason}}"
+    "submitFailed": "Gönderilemedi: {{reason}}",
+    "save": "Kaydet",
+    "saveTooltip": "Bu alanı İndirilenler klasörüne kaydet",
+    "saved": "Ekran görüntüsü İndirilenler klasörüne kaydedildi",
+    "saveFailed": "Kaydedilemedi: {{reason}}"
   },
   "answer": {
     "looking": "Görüntüye bakılıyor…",
@@ -27,7 +31,7 @@
   },
   "settings": {
     "enable": "Ekran hakkında yapay zekâya sor: yalnızca Alt tuşunu bir süre basılı tutarak ekran görüntüsüyle sorun",
-    "enableDescription": "Alt'ı basılı tutun → dikdörtgen veya serbest bir alan işaretleyin → sorun → yanıt yanında belirir; kapatmak için tıklayın",
+    "enableDescription": "Alt'ı basılı tutun → dikdörtgen veya serbest bir alan işaretleyin → sorun → yanıt yanında belirir; kapatmak için tıklayın. Alanı İndirilenler klasörüne de kaydedebilirsiniz",
     "hold": "Basılı tutma",
     "seconds": "{{count}} sn"
   }

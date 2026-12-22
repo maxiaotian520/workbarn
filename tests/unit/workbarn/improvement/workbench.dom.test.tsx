@@ -150,7 +150,11 @@ vi.mock('@/renderer/utils/model/agentRuntimeCatalog', () => ({
 }));
 
 import Workbench from '@renderer/pages/settings/Workbarn/SelfImprovementPage/Workbench';
-import { loadBrowserEngine, resetBrowserEngine } from '@renderer/pages/conversation/Preview/browser/native/browserApi';
+import {
+  loadBrowserEngine,
+  resetBrowserEngine,
+  resetBrowserReveal,
+} from '@renderer/pages/conversation/Preview/browser/native/browserApi';
 import {
   homedTeamIdsOf,
   isSidebarConversation,
@@ -560,7 +564,10 @@ describe('improvement conversation: the built-in browser beside the chat', () =>
       id === 'new' ? conversation('new', 'workbarn', 5) : null
     );
   });
-  afterEach(() => resetBrowserEngine());
+  afterEach(() => {
+    resetBrowserEngine();
+    resetBrowserReveal();
+  });
 
   it('toggles Workbarn’s own browser on the conversation’s tab group from the chat header', async () => {
     await useNativeBrowser();
@@ -595,6 +602,11 @@ describe('improvement conversation: the built-in browser beside the chat', () =>
     expect(screen.getByTestId('fake-native-browser').dataset.group).toBe('new');
 
     fireEvent.click(screen.getByTestId('fake-native-browser-close'));
+    // Closed by the user: the agent's next operations do not bring it back.
+    act(() =>
+      browserEvents?.({ type: 'activity', entry: { id: 'a2', groupId: 'new', actor: 'agent', status: 'running' } })
+    );
+    expect(screen.queryByTestId('fake-native-browser')).toBeNull();
     act(() =>
       browserEvents?.({
         type: 'tabs',

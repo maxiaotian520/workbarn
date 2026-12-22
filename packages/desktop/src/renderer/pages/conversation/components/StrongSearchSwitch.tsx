@@ -2,30 +2,22 @@ import React, { createContext, useContext, useState } from 'react';
 import { Message, Switch, Tooltip, Typography } from '@arco-design/web-react';
 import { Search } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
-import { ipcBridge } from '@/common';
 import { refreshConversationCache } from '@renderer/pages/conversation/utils/conversationCache';
+import { isStrongSearch, setStrongSearch, STRONG_SEARCH_KEY } from '@renderer/pages/conversation/utils/strongSearch';
 
-/** Root `extra` key of 「强力搜索」; the main process attaches the strong search rules to every message while it is on. */
-export const STRONG_SEARCH_KEY = 'workbarn_strong_search';
+export { isStrongSearch, setStrongSearch, STRONG_SEARCH_KEY };
 
-/** Root conversation whose 「强力搜索」 the send box under it shows; pages without it (team chats) show no switch. */
-export const StrongSearchRootContext = createContext<{
+type StrongSearchSlot = {
   root: { id: string; extra?: unknown };
   testId?: string;
-} | null>(null);
+  /** Conversations that keep the same value: the other members of a team (its Leader's conversation is the root). */
+  alsoIds?: string[];
+  /** After a change is stored, for pages that load the root under a cache key of their own. */
+  onSaved?: () => unknown;
+};
 
-/** Whether 「强力搜索」 is on for a conversation (read from its root). */
-export const isStrongSearch = (row: { extra?: unknown } | null | undefined): boolean =>
-  ((row?.extra ?? {}) as Record<string, unknown>)[STRONG_SEARCH_KEY] === true;
-
-/** Stores 「强力搜索」 on the root conversation, so it survives restarts and covers every later part. */
-export async function setStrongSearch(rootId: string, on: boolean): Promise<void> {
-  await ipcBridge.conversation.update.invoke({
-    id: rootId,
-    updates: { extra: { [STRONG_SEARCH_KEY]: on } },
-    merge_extra: true,
-  } as Parameters<typeof ipcBridge.conversation.update.invoke>[0]);
-}
+/** Root conversation whose 「强力搜索」 the send box under it shows; pages without it show no switch. */
+export const StrongSearchRootContext = createContext<StrongSearchSlot | null>(null);
 
 /** The 「强力搜索」 control itself (icon, label, switch); the start page keeps its value until the conversation exists. */
 export function StrongSearchControl({
@@ -59,21 +51,21 @@ export function StrongSearchControl({
 export default function StrongSearchSwitch({
   root,
   testId = 'strong-search-switch',
-}: {
-  root: { id: string; extra?: unknown };
-  testId?: string;
-}): React.ReactElement {
+  alsoIds = [],
+  onSaved,
+}: StrongSearchSlot): React.ReactElement {
   const { t } = useTranslation();
   const [choice, setChoice] = useState<{ root: string; on: boolean } | null>(null);
   const on = choice?.root === root.id ? choice.on : isStrongSearch(root);
   const change = (value: boolean): void => {
     const rootId = root.id;
     setChoice({ root: rootId, on: value });
+    const save = (): Promise<unknown> => Promise.all([rootId, ...alsoIds].map((id) => setStrongSearch(id, value)));
     // One retry; if it still fails the switch goes back to what is stored and says so.
-    void setStrongSearch(rootId, value)
-      .catch(() => setStrongSearch(rootId, value))
+    void save()
+      .catch(save)
       .then(
-        () => refreshConversationCache(rootId),
+        () => Promise.all([refreshConversationCache(rootId), onSaved?.()]),
         () => {
           setChoice(null);
           Message.error(t('conversation.strongSearch.saveFailed'));
@@ -84,8 +76,8 @@ export default function StrongSearchSwitch({
   return <StrongSearchControl on={on} onChange={change} testId={testId} />;
 }
 
-/** The switch for the conversation the surrounding page provides, or nothing (team chats, mobile, read-only). */
+/** The switch for the conversation the surrounding page provides, or nothing (mobile, read-only). */
 export function StrongSearchSendBoxSwitch(): React.ReactElement | null {
   const slot = useContext(StrongSearchRootContext);
-  return slot ? <StrongSearchSwitch root={slot.root} testId={slot.testId} /> : null;
+  return slot ? <StrongSearchSwitch {...slot} /> : null;
 }

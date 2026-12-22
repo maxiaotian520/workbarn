@@ -12,6 +12,7 @@ import {
   normalizeNumbers,
   normalizePunctuation,
 } from '@/process/services/speech/LocalSpeechService';
+import { FAST_SERVER_SCRIPT } from '@/process/services/speech/fastServerScript';
 import { QWEN_SERVER_SCRIPT } from '@/process/services/speech/qwenServerScript';
 import { WHISPER_SERVER_SCRIPT } from '@/process/services/speech/whisperServerScript';
 
@@ -64,6 +65,17 @@ const install = (): void => {
     fs.writeFileSync(path.join(root, 'runtime', 'speech', marker), '{}');
   }
 };
+/** speech.cpp set up as well, with the default model's file. */
+const installFast = (): void => {
+  const speech = path.join(root, 'runtime', 'speech');
+  fs.mkdirSync(path.join(speech, 'fast-venv', 'Scripts'), { recursive: true });
+  fs.writeFileSync(path.join(speech, 'fast-venv', 'Scripts', 'python.exe'), '');
+  fs.writeFileSync(path.join(speech, 'installed-fast.json'), '{}');
+  fs.mkdirSync(path.join(speech, 'speech-cpp'), { recursive: true });
+  fs.writeFileSync(path.join(speech, 'speech-cpp', 'speech.exe'), '');
+  fs.mkdirSync(path.join(root, 'data', 'speech', 'models', 'gguf'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'data', 'speech', 'models', 'gguf', 'Qwen3-ASR-1.7B-Q8_0.gguf'), '');
+};
 /** A state file as an earlier Workbarn left it. */
 const savedState = (state: Record<string, unknown>): void => {
   fs.mkdirSync(path.join(root, 'data', 'speech'), { recursive: true });
@@ -90,7 +102,7 @@ describe('local speech settings', () => {
   it('defaults to the offline engine with Qwen3-ASR in Chinese and a starter vocabulary', () => {
     expect(service().status()).toMatchObject({
       engine: 'local',
-      model: 'qwen3-asr-0.6b',
+      model: 'qwen3-asr-1.7b-q8',
       language: 'zh',
       installed: false,
       installing: false,
@@ -98,36 +110,37 @@ describe('local speech settings', () => {
     });
     expect(DEFAULT_SPEECH_VOCABULARY).toContain('Claude Code');
   });
-  it('moves a saved choice of the old default (turbo) to Qwen3-ASR once, and keeps other choices', () => {
-    savedState({ engine: 'local', model: 'large-v3-turbo', language: 'zh' });
-    expect(service().status().model).toBe('qwen3-asr-0.6b');
-    // Choosing turbo again afterwards sticks.
-    service().settings({ engine: 'cloud' });
+  it('moves a saved choice of an old default to speech.cpp once, and keeps other choices', () => {
+    for (const old of [{ model: 'large-v3-turbo' }, { model: 'qwen3-asr-0.6b', defaults: 2 }]) {
+      savedState({ engine: 'local', language: 'zh', ...old });
+      expect(service().status().model).toBe('qwen3-asr-1.7b-q8');
+    }
+    // Choosing an old default again afterwards sticks, and so does turbo picked after the first move.
     const speech = service();
-    speech.settings({ model: 'large-v3-turbo' });
+    speech.settings({ engine: 'cloud' });
+    speech.settings({ model: 'qwen3-asr-0.6b' });
+    expect(service().status().model).toBe('qwen3-asr-0.6b');
+    savedState({ engine: 'local', model: 'large-v3-turbo', defaults: 2 });
     expect(service().status().model).toBe('large-v3-turbo');
     savedState({ engine: 'local', model: 'small' });
     expect(service().status().model).toBe('small');
+    savedState({ engine: 'cloud', model: 'qwen3-asr-0.6b', defaults: 2 });
+    expect(service().status().model).toBe('qwen3-asr-0.6b');
   });
-  it('sets the Qwen3-ASR runtime up on its own when dictation already worked with Whisper', async () => {
-    fs.mkdirSync(path.join(root, 'runtime', 'speech', 'venv', 'Scripts'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'runtime', 'speech', 'venv', 'Scripts', 'python.exe'), '');
-    fs.writeFileSync(path.join(root, 'runtime', 'speech', 'installed.json'), '{}');
-    savedState({ engine: 'local', model: 'large-v3-turbo' });
-    const run = vi.fn(async (_command: string, args: string[]) => {
-      if (args.includes('venv')) {
-        fs.mkdirSync(path.join(root, 'runtime', 'speech', 'qwen-venv', 'Scripts'), { recursive: true });
-        fs.writeFileSync(path.join(root, 'runtime', 'speech', 'qwen-venv', 'Scripts', 'python.exe'), '');
-      }
-      return '';
-    });
-    const speech = service(run);
-    expect(speech.status()).toMatchObject({ model: 'qwen3-asr-0.6b', installing: true });
-    await vi.waitFor(() => expect(speech.status()).toMatchObject({ installing: false, installed: true }));
+  it('sets speech.cpp up on its own when dictation already worked, and keeps working until then', async () => {
+    install();
+    savedState({ engine: 'local', model: 'qwen3-asr-0.6b', defaults: 2 });
+    const speech = service(
+      vi.fn(async () => {
+        throw new Error('offline');
+      })
+    );
+    expect(speech.status()).toMatchObject({ model: 'qwen3-asr-1.7b-q8', installing: true, installed: true });
+    await vi.waitFor(() => expect(speech.status().installing).toBe(false));
+    // The set-up failed: the older engine still answers.
+    const result = await speech.transcribe({ audio: 'AAAA' });
+    expect(result).toMatchObject({ text: '你好，世界', model: 'qwen3-asr-0.6b' });
     speech.stop();
-    // A cloud user is not moved and nothing is installed.
-    savedState({ engine: 'cloud', model: 'large-v3-turbo' });
-    expect(service(run).status()).toMatchObject({ model: 'large-v3-turbo', installing: false });
   });
   it('saves the vocabulary and rejects an oversized one', () => {
     const speech = service();
@@ -186,7 +199,7 @@ describe('local transcription', () => {
         ? { ok: true, device: 'cuda' }
         : { ok: true, text: '我换了 Claude Code 二继续,GPT六点一也行', language: 'Chinese', device: 'cuda' };
     const speech = service();
-    speech.settings({ vocabulary: 'Claude Code, GPT' });
+    speech.settings({ model: 'qwen3-asr-0.6b', vocabulary: 'Claude Code, GPT' });
     const result = await speech.transcribe({ audio: Buffer.from('clip').toString('base64') });
     expect(result).toMatchObject({ text: '我换了 Claude Code 2继续，GPT6.1也行', model: 'qwen3-asr-0.6b' });
     expect(requests[0]).toMatchObject({ model: 'qwen3-asr-0.6b', language: 'zh', vocabulary: 'Claude Code, GPT' });
@@ -241,6 +254,68 @@ describe('local transcription', () => {
   });
 });
 
+describe('speech.cpp', () => {
+  it('runs the bridge with the engine and its model files', async () => {
+    install();
+    installFast();
+    const speech = service();
+    expect(await speech.transcribe({ audio: 'AAAA' })).toMatchObject({ model: 'qwen3-asr-1.7b-q8' });
+    const runtime = path.join(root, 'runtime', 'speech');
+    const [command, args] = fakeSpawn.mock.calls[0] as unknown as [string, string[]];
+    expect(command).toBe(path.join(runtime, 'fast-venv', 'Scripts', 'python.exe'));
+    expect(args).toEqual([
+      '-u',
+      path.join(runtime, 'fast_server.py'),
+      path.join(runtime, 'speech-cpp'),
+      path.join(root, 'data', 'speech', 'models', 'gguf'),
+    ]);
+    expect(fs.readFileSync(args[1], 'utf8')).toBe(FAST_SERVER_SCRIPT);
+    speech.stop();
+  });
+  it('gives a clip it fails on to the older engine, and returns to speech.cpp for the next one', async () => {
+    install();
+    installFast();
+    const working = reply;
+    reply = (request) =>
+      request.model === 'qwen3-asr-1.7b-q8' ? { ok: false, error: 'device lost' } : working(request);
+    const speech = service();
+    expect(await speech.transcribe({ audio: 'AAAA' })).toMatchObject({ text: '你好，世界', model: 'qwen3-asr-0.6b' });
+    reply = working;
+    expect(await speech.transcribe({ audio: 'AAAA' })).toMatchObject({ model: 'qwen3-asr-1.7b-q8' });
+    speech.stop();
+  });
+  it('reports the failure when there is no older engine', async () => {
+    installFast();
+    reply = () => ({ ok: false, error: 'device lost' });
+    const speech = service();
+    await expect(speech.transcribe({ audio: 'AAAA' })).rejects.toThrow('device lost');
+    speech.stop();
+  });
+  it('refuses a damaged download and keeps the older engine', async () => {
+    install();
+    const run = vi.fn(async (command: string, args: string[]) => {
+      if (args.includes('venv')) {
+        fs.mkdirSync(path.join(root, 'runtime', 'speech', 'fast-venv', 'Scripts'), { recursive: true });
+        fs.writeFileSync(path.join(root, 'runtime', 'speech', 'fast-venv', 'Scripts', 'python.exe'), '');
+      }
+      if (command === 'curl.exe') fs.writeFileSync(args[args.indexOf('-o') + 1], 'not the release');
+      return '';
+    });
+    const speech = service(run);
+    speech.install();
+    await vi.waitFor(() => expect(speech.status().installing).toBe(false));
+    expect(speech.status().error).toContain('is damaged');
+    expect(speech.status().installed).toBe(true);
+    expect(run.mock.calls.some(([command]) => command.endsWith('tar.exe'))).toBe(false);
+    expect(fs.readdirSync(path.join(root, 'runtime', 'speech')).some((name) => name.endsWith('.part'))).toBe(false);
+  });
+  it('picks the graphics card by name and drops a recited vocabulary', () => {
+    expect(FAST_SERVER_SCRIPT).toContain('for kind in ("gpu", "igpu"):');
+    expect(FAST_SERVER_SCRIPT).toContain('"--device", name');
+    expect(FAST_SERVER_SCRIPT).toContain('if echoes(text, words):');
+  });
+});
+
 describe('local runtime installation', () => {
   it('creates a private venv, installs pinned packages and downloads the model', async () => {
     savedState({ engine: 'local', model: 'large-v3', defaults: 2 });
@@ -286,7 +361,7 @@ describe('Qwen3-ASR runtime installation', () => {
       return '';
     });
     const speech = service(run);
-    speech.install();
+    speech.settings({ model: 'qwen3-asr-0.6b' });
     await vi.waitFor(() => expect(speech.status().installing).toBe(false));
     expect(speech.status()).toMatchObject({ installed: true, model: 'qwen3-asr-0.6b', error: null });
     const pips = run.mock.calls.filter(([, args]) => args.includes('pip')).map(([, args]) => args);
@@ -336,13 +411,14 @@ describe('voice input is ready after a restart', () => {
 
   it('loads the selected model in the background after start-up, not at the first recording', async () => {
     install();
+    installFast();
     vi.useFakeTimers();
     const speech = service();
     speech.preloadSoon(PRELOAD_DELAY_MS);
     expect(requests).toEqual([]);
     await vi.advanceTimersByTimeAsync(PRELOAD_DELAY_MS);
     expect(requests).toHaveLength(1);
-    expect(requests[0]).toMatchObject({ warmup: true, model: 'qwen3-asr-0.6b' });
+    expect(requests[0]).toMatchObject({ warmup: true, model: 'qwen3-asr-1.7b-q8' });
   });
 
   it('does not preload when the runtime is not installed or the cloud engine is chosen', async () => {
@@ -351,7 +427,7 @@ describe('voice input is ready after a restart', () => {
     await vi.advanceTimersByTimeAsync(20);
     expect(requests).toEqual([]);
     install();
-    savedState({ engine: 'cloud', model: 'qwen3-asr-0.6b', language: 'zh', defaults: 2 });
+    savedState({ engine: 'cloud', model: 'qwen3-asr-0.6b', language: 'zh', defaults: 3 });
     service().preloadSoon(10);
     await vi.advanceTimersByTimeAsync(20);
     expect(requests).toEqual([]);

@@ -1435,7 +1435,9 @@
       "model": "Model indiriliyor"
     },
     "modelHint": {
-      "qwen": "Önerilen: Çince ve karışık Çince-İngilizce için en doğru, biraz daha yavaş",
+      "fast": "Önerilen: en doğru ve hızlı",
+      "fastSmall": "Daha hızlı, daha az grafik belleği kullanır",
+      "qwen": "Eski motor, daha yavaş; yedek olarak tutulur",
       "turbo": "En hızlı",
       "large": "Daha doğru Whisper, daha yavaş",
       "medium": "Daha hızlı",

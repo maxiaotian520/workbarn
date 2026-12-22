@@ -1,4 +1,9 @@
 #!/bin/sh
 # Refuses a push that would publish a secret, a private file or a private word. Enable once per clone:
 #   git config core.hooksPath tools/hooks
-exec python tools/publish/check.py --pre-push
+# On Windows `python` can be a stub that only opens the Microsoft Store, so ask it to run something first.
+for run in python "py -3" python3; do
+  if $run -c "" >/dev/null 2>&1; then exec $run -B tools/publish/check.py --pre-push; fi
+done
+echo "pre-push: Python 3 is needed for the privacy check; nothing was pushed." >&2
+exit 1

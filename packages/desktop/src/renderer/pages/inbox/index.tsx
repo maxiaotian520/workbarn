@@ -54,8 +54,8 @@ import AgentBrowserPanel, {
 } from '@renderer/pages/conversation/Preview/browser/AgentBrowserPanel';
 import BrowserPanel from '@renderer/pages/conversation/Preview/browser/native/BrowserPanel';
 import {
-  onBrowserEvent,
   useBrowserEngine,
+  useBrowserReveal,
   useViewedConversation,
 } from '@renderer/pages/conversation/Preview/browser/native/browserApi';
 import { BROWSER_USER_GROUP } from '@renderer/pages/conversation/Preview/browser/native/types';
@@ -402,21 +402,18 @@ export default function InboxPage(): React.ReactElement {
   const [reading, setReading] = useState<InboxMessage | null>(null);
   /** The topic record on screen (in place of the list), and the message it was opened from, if any. */
   const [topicView, setTopicView] = useState<{ id: string; from: InboxMessage | null } | null>(null);
-  // The built-in browser the assistants drive; it opens by itself when an agent starts using it.
+  // The built-in browser the assistants drive. It comes up by itself once for the assistant conversation on screen
+  // (and when an agent waits for the user on a page); what agents of other conversations do never opens it here.
   const [browserOpen, setBrowserOpen] = useState(false);
-  useAgentBrowserActivity(() => setBrowserOpen(true));
   // Workbarn's own browser (`native`) shows the tab group of the assistant conversation on screen. Its pages live
   // in the main process, so the panel is simply not there while closed; the old webview has to stay off-screen.
   const browserEngine = useBrowserEngine();
   const browserGroup = useViewedConversation() ?? BROWSER_USER_GROUP;
-  useEffect(() => {
-    if (browserEngine !== 'native') return undefined;
-    // An agent waits for the user on a page (sign in, a check): the browser comes up by itself.
-    return onBrowserEvent((event) => {
-      if (event.type === 'tabs' && event.groupId === browserGroup && event.tabs.some((tab) => tab.attention))
-        setBrowserOpen(true);
-    });
-  }, [browserEngine, browserGroup]);
+  useBrowserReveal(browserEngine, browserGroup, () => setBrowserOpen(true));
+  // The old webview browser only knows that some agent uses it.
+  useAgentBrowserActivity(() => {
+    if (browserEngine === 'legacy') setBrowserOpen(true);
+  });
   const pane = useAssistantPaneWidth();
   const browserPane = useBrowserPaneWidth();
   /** What was "new" when the page opened stays marked while it is open. */

@@ -206,14 +206,10 @@ const DefaultsSection: React.FC<DefaultsSectionProps> = ({
               <Select.Option key={`${localeKey}-${option.value}`} value={option.value}>
                 {option.description ? (
                   <Tooltip content={option.description} position='right'>
-                    <span className='block min-w-0 truncate'>
-                      {t(`agentMode.${option.value}`, { defaultValue: option.label })}
-                    </span>
+                    <span className='block min-w-0 truncate'>{option.label}</span>
                   </Tooltip>
                 ) : (
-                  <span className='block min-w-0 truncate'>
-                    {t(`agentMode.${option.value}`, { defaultValue: option.label })}
-                  </span>
+                  <span className='block min-w-0 truncate'>{option.label}</span>
                 )}
               </Select.Option>
             ))}

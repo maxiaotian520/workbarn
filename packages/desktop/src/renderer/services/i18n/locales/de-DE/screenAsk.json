@@ -12,7 +12,11 @@
     "send": "Senden",
     "agentTooltip": "Agent, der antwortet",
     "dialog": "Zum markierten Bereich fragen",
-    "submitFailed": "Senden fehlgeschlagen: {{reason}}"
+    "submitFailed": "Senden fehlgeschlagen: {{reason}}",
+    "save": "Speichern",
+    "saveTooltip": "Diesen Bereich im Ordner „Downloads“ speichern",
+    "saved": "Screenshot unter „Downloads“ gespeichert",
+    "saveFailed": "Speichern fehlgeschlagen: {{reason}}"
   },
   "answer": {
     "looking": "Bild wird angesehen…",
@@ -27,7 +31,7 @@
   },
   "settings": {
     "enable": "KI zum Bildschirm fragen: nur Alt kurz gedrückt halten, um einen Ausschnitt zu fragen",
-    "enableDescription": "Alt gedrückt halten → Rechteck oder Freihandbereich markieren → fragen → die Antwort schwebt daneben; zum Schließen klicken",
+    "enableDescription": "Alt gedrückt halten → Rechteck oder Freihandbereich markieren → fragen → die Antwort schwebt daneben; zum Schließen klicken. Der Bereich lässt sich auch unter „Downloads“ speichern",
     "hold": "Haltedauer",
     "seconds": "{{count}} s"
   }

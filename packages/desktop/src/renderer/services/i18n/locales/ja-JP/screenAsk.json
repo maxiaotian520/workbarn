@@ -12,7 +12,11 @@
     "send": "送信",
     "agentTooltip": "回答するエージェント",
     "dialog": "選択した範囲について質問",
-    "submitFailed": "送信できませんでした：{{reason}}"
+    "submitFailed": "送信できませんでした：{{reason}}",
+    "save": "画像を保存",
+    "saveTooltip": "この範囲を「ダウンロード」フォルダーに保存",
+    "saved": "スクリーンショットを「ダウンロード」に保存しました",
+    "saveFailed": "保存できませんでした：{{reason}}"
   },
   "answer": {
     "looking": "画像を見ています…",
@@ -27,7 +31,7 @@
   },
   "settings": {
     "enable": "画面について AI に聞く：Alt キーだけを少し長押しするとスクリーンショットで質問",
-    "enableDescription": "Alt を長押し → 矩形かフリーハンドで範囲を選択 → 質問 → 回答がそばに浮かび、クリックで消えます",
+    "enableDescription": "Alt を長押し → 矩形かフリーハンドで範囲を選択 → 質問 → 回答がそばに浮かび、クリックで消えます。範囲を「ダウンロード」に保存することもできます",
     "hold": "長押し時間",
     "seconds": "{{count}} 秒"
   }

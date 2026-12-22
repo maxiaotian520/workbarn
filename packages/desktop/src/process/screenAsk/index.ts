@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { app, type BrowserWindow, type WebContents } from 'electron';
+import path from 'node:path';
+import { app, shell, type BrowserWindow, type WebContents } from 'electron';
 import type { PlatformAction } from '@/common/platformTypes';
 import {
   SCREEN_ASK_DEFAULT_HOLD_MS,
@@ -13,7 +14,9 @@ import {
   type ScreenAskShot,
   type ScreenAskTicket,
 } from '@/common/types/screenAsk';
+import { showNotification } from '@process/bridge/notificationBridge';
 import { onThemeChanged } from '@process/bridge/themeBridge';
+import i18n from '@process/services/i18n';
 import { ProcessConfig } from '@process/utils/initStorage';
 import { AltHoldWatcher, findAltHoldExe, type AltHoldSignal } from './altHold';
 import {
@@ -37,17 +40,20 @@ import { handleToDecimal } from './geometry';
 import { configureOverlays, destroyOverlays, overlayOf, sendToOverlays, warmOverlays } from './overlayWindows';
 import {
   clampHoldMs,
+  decodePng,
   parseAnswerOp,
   parseAskId,
   parseDisplaySession,
+  parseSave,
   parseSession,
   parseSettingsPatch,
   parseSubmit,
 } from './requests';
+import { saveCapture } from './saveCapture';
 
 /**
  * 截图问 AI (screen ask): holding Alt alone for a moment anywhere on the desktop freezes the screen; the user marks
- * part of it, asks an agent, and reads the answer beside the spot. This file wires the parts together (key watcher,
+ * part of it, asks an agent and reads the answer beside the spot, or just keeps the picture in Downloads. This file wires the parts together (key watcher,
  * capture session, overlays, answer bubbles), keeps the settings, and serves the `screenAsk*` requests. The contract
  * with the pages is `common/types/screenAsk.ts`.
  */
@@ -58,6 +64,7 @@ export const SCREEN_ASK_ACTIONS: ReadonlySet<PlatformAction> = new Set<PlatformA
   'screenAskReady',
   'screenAskCancel',
   'screenAskSubmit',
+  'screenAskSave',
   'screenAskTicket',
   'screenAskAnswerWindow',
   'screenAskSettings',
@@ -149,6 +156,19 @@ async function applySettings(patch: Partial<ScreenAskSettings>): Promise<ScreenA
   return settings;
 }
 
+/** Keeps the marked part as a file in the user's Downloads folder; the notice shows it in the file manager. */
+async function saveToDownloads(imagePng: string): Promise<string> {
+  const file = await saveCapture(app.getPath('downloads'), decodePng(imagePng));
+  void showNotification({
+    title: i18n.t('screenAsk.select.saved'),
+    body: path.basename(file),
+    // The user just asked for this file, also when Workbarn itself was on screen.
+    whileFocused: true,
+    onClick: () => shell.showItemInFolder(file),
+  }).catch((error: unknown) => console.warn('[ScreenAsk] saved notice failed:', error));
+  return file;
+}
+
 function requireOverlay(sender: WebContents, displayId?: string): void {
   if (isValidationRun()) return;
   const overlay = overlayOf(sender);
@@ -201,6 +221,18 @@ export async function handleScreenAskRequest(
         ProcessConfig.set('screenAsk.lastAgent', submit.agent),
       ]).catch((error: unknown) => console.warn('[ScreenAsk] Failed to remember the choice:', error));
       return { askId };
+    }
+    case 'screenAskSave': {
+      const save = parseSave(payload);
+      requireOverlay(sender);
+      if (!isCurrentSession(save.session)) throw new Error('The screen ask session has ended.');
+      // Saved first: when it fails the overlay stays and the page can say so.
+      const file = await saveToDownloads(save.imagePng);
+      if (isCurrentSession(save.session)) endSession();
+      void ProcessConfig.set('screenAsk.mode', save.mode).catch((error: unknown) =>
+        console.warn('[ScreenAsk] Failed to remember the choice:', error)
+      );
+      return { path: file };
     }
     case 'screenAskTicket': {
       const askId = parseAskId(payload);

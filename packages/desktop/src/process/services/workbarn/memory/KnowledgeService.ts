@@ -37,10 +37,18 @@ export function memoryCallerOf(servers: unknown): string | undefined {
 }
 
 /** A message with Workbarn's hidden block appended (the agent sees it; the chat shows only the visible text). */
-const withBlock = (body: Record<string, unknown>, block: string): Record<string, unknown> => ({
+const withBlock = (
+  body: Record<string, unknown>,
+  block: string,
+  key: 'content' | 'message' = 'content'
+): Record<string, unknown> => ({
   ...body,
-  content: `${String(body.content)}\n\n${WORKBARN_CONTEXT_START}\n${block}\n${WORKBARN_CONTEXT_END}`,
+  [key]: `${String(body[key])}\n\n${WORKBARN_CONTEXT_START}\n${block}\n${WORKBARN_CONTEXT_END}`,
 });
+
+/** A message to a team: to its Leader, to one member, or one that interrupts a member (that one sends `message`). */
+const TEAM_SEND = /^\/api\/teams\/([a-zA-Z0-9_-]+)\/(?:messages|agents\/[^/]+\/(messages|interrupt))$/;
+const STRONG_SEARCH_INTRO = 'Workbarn strong search rules for this conversation (the user switched 「强力搜索」 on):\n';
 
 export class KnowledgeService {
   readonly store: MemoryStore;
@@ -363,6 +371,8 @@ export class KnowledgeService {
       }
       return prepared;
     }
+    const team = endpoint.match(TEAM_SEND);
+    if (team) return this.prepareTeamSend(team[1], team[2] === 'interrupt' ? 'message' : 'content', body, input);
     const match = endpoint.match(/^\/api\/conversations\/([a-zA-Z0-9_-]+)\/messages$/);
     if (!match || typeof body.content !== 'string') return input;
     const conversation = await this.backend('/api/conversations/' + encodeURIComponent(match[1]));
@@ -372,8 +382,7 @@ export class KnowledgeService {
     const autoScope = this.autoScope(conversationExtra);
     // 「强力搜索」 is switched on the conversation the user sees (its root); its rules ride with every message.
     const search = (await this.strongSearchOn(conversationExtra))
-      ? 'Workbarn strong search rules for this conversation (the user switched 「强力搜索」 on):\n' +
-        readStrongSearchRules(this.store.base)
+      ? STRONG_SEARCH_INTRO + readStrongSearchRules(this.store.base)
       : '';
     if (!autoScope && !mailChat && (typeof workspace !== 'string' || !workspace))
       return search && !body.content.trimStart().startsWith('/') ? withBlock(body, search) : input;
@@ -399,6 +408,28 @@ export class KnowledgeService {
     const block = [handoff, rules, search, context].filter(Boolean).join('\n\n');
     if (!block) return input;
     return withBlock(body, block);
+  }
+  /** A group chat's 「强力搜索」 is stored on its Leader's conversation; its rules ride with a message to any member. */
+  private async prepareTeamSend(
+    teamId: string,
+    key: 'content' | 'message',
+    body: Record<string, unknown>,
+    input: unknown
+  ): Promise<unknown> {
+    const text = body[key];
+    if (typeof text !== 'string' || text.trimStart().startsWith('/')) return input;
+    try {
+      const team = await this.backend('/api/teams/' + encodeURIComponent(teamId));
+      const members = (Array.isArray(team.assistants) ? team.assistants : []).map(object);
+      const leader = members.find((row) => row.role === 'leader' || row.role === 'lead') ?? members[0];
+      if (typeof leader?.conversation_id !== 'string') return input;
+      const conversation = await this.backend('/api/conversations/' + encodeURIComponent(leader.conversation_id));
+      if (!(await this.strongSearchOn(object(conversation.extra)))) return input;
+    } catch {
+      // The team cannot be read: the message goes out without the rules rather than failing the send.
+      return input;
+    }
+    return withBlock(body, STRONG_SEARCH_INTRO + readStrongSearchRules(this.store.base), key);
   }
   /**
    * Whether 「强力搜索」 is on for the conversation a message is sent in. The switch is stored on the root: a part
