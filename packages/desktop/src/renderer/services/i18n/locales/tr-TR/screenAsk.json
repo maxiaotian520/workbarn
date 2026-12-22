@@ -6,14 +6,19 @@
     "rect": "Dikdörtgen (R)",
     "freehand": "Serbest (F)",
     "cancel": "İptal (Esc)",
-    "rectHint": "Bir alanı işaretlemek için sürükleyin · Tab ile mod değiştirin · Geri için sağ tık veya Esc",
+    "rectHint": "Bir alanı işaretlemek için sürükleyin · Tab ile mod değiştirin",
     "freehandHint": "Basılı tutup alanın çevresini çizin; bırakınca kapanır · Tab ile mod değiştirin",
+    "escHint": "Yanlışlıkla mı açıldı? İptal için Esc’ye basın",
     "placeholder": "Bu alan hakkında ne sormak istiyorsunuz?",
     "send": "Gönder",
     "agentTooltip": "Yanıtlayacak ajan",
     "dialog": "İşaretlenen alan hakkında sor",
     "submitFailed": "Gönderilemedi: {{reason}}",
-    "save": "Kaydet",
+    "copying": "Kopyalanıyor…",
+    "copied": "Kopyalandı, yapıştırabilirsiniz",
+    "copyFailed": "Kopyalanamadı. Alanı yeniden işaretleyin",
+    "done": "Bitti (Esc)",
+    "save": "İndirilenlere kaydet",
     "saveTooltip": "Bu alanı İndirilenler klasörüne kaydet",
     "saved": "Ekran görüntüsü İndirilenler klasörüne kaydedildi",
     "saveFailed": "Kaydedilemedi: {{reason}}"
@@ -31,7 +36,7 @@
   },
   "settings": {
     "enable": "Ekran hakkında yapay zekâya sor: yalnızca Alt tuşunu bir süre basılı tutarak ekran görüntüsüyle sorun",
-    "enableDescription": "Alt'ı basılı tutun → dikdörtgen veya serbest bir alan işaretleyin → sorun → yanıt yanında belirir; kapatmak için tıklayın. Alanı İndirilenler klasörüne de kaydedebilirsiniz",
+    "enableDescription": "Alt’ı basılı tutun → dikdörtgen veya serbest bir alan işaretleyin → alan kopyalanır, hemen yapıştırabilirsiniz. Ardından soru sorabilir (yanıt yanında belirir) veya “İndirilenlere kaydet” ile dosya olarak saklayabilirsiniz. Esc iptal eder",
     "hold": "Basılı tutma",
     "seconds": "{{count}} sn"
   }

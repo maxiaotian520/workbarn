@@ -129,6 +129,8 @@ const hooks = vi.hoisted(() => {
     cursor: { x: 0, y: 0 },
     captures: 0,
     downloads: '',
+    clipboard: null as null | { png: string; width: number; height: number },
+    clipboardBusy: false,
     opened: [] as string[],
     notices: [] as Array<{ title: string; body: string; whileFocused?: boolean; onClick?: () => void }>,
     /** The windows that existed (visible or not) at the moment of each capture. */
@@ -152,6 +154,21 @@ vi.mock('electron', () => ({
     whenReady: async () => {},
   },
   BrowserWindow: hooks.FakeWindow,
+  nativeImage: {
+    createFromBuffer: (bytes: Buffer) => ({
+      png: bytes.toString('base64'),
+      isEmpty: () => false,
+      getSize: () => ({ width: 1, height: 1 }),
+    }),
+  },
+  clipboard: {
+    writeImage: (image: { png: string }) => {
+      if (!hooks.clipboardBusy) hooks.clipboard = { png: image.png, width: 1, height: 1 };
+    },
+    readImage: () => ({
+      getSize: () => ({ width: hooks.clipboard?.width ?? 0, height: hooks.clipboard?.height ?? 0 }),
+    }),
+  },
   shell: { showItemInFolder: (file: string) => hooks.opened.push(file) },
   desktopCapturer: {
     getSources: async (options: { thumbnailSize: { width: number; height: number } }) => {
@@ -284,6 +301,8 @@ beforeEach(async () => {
   imageFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'workbarn-screen-ask-'));
   hooks.downloads = path.join(imageFolder, 'Downloads');
   hooks.opened = [];
+  hooks.clipboard = null;
+  hooks.clipboardBusy = false;
   hooks.notices = [];
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.resetModules();
@@ -500,6 +519,31 @@ describe('asking', () => {
   });
 });
 
+describe('copying the marked part', () => {
+  const copy = (session: string, sender = senderOf(overlayOn(1))) =>
+    request('screenAskCopy', { session, imagePng: PNG, mode: 'freehand' }, sender);
+
+  it('puts the picture on the clipboard, writes no file and keeps the session', async () => {
+    const { session } = (await request('screenAskStart')) as { session: string };
+    await pagesLoaded();
+    await request('screenAskReady', { displayId: '1', session }, senderOf(overlayOn(1)));
+    await copy(session);
+    expect(hooks.clipboard?.png).toBe(PNG.split(',')[1]);
+    expect(overlayOn(1).visible).toBe(true);
+    expect(fs.readdirSync(imageFolder)).toEqual([]);
+    expect(hooks.notices).toHaveLength(0);
+    await vi.waitFor(() => expect(hooks.config['screenAsk.mode']).toBe('freehand'));
+  });
+
+  it('says so when the clipboard did not take it, and refuses other pages and ended sessions', async () => {
+    const { session } = (await request('screenAskStart')) as { session: string };
+    await expect(copy(session, MAIN_SENDER)).rejects.toThrow('Not a screen ask overlay');
+    await expect(copy('old')).rejects.toThrow('ended');
+    hooks.clipboardBusy = true;
+    await expect(copy(session)).rejects.toThrow('clipboard');
+  });
+});
+
 describe('saving the marked part', () => {
   const save = (session: string, sender = senderOf(overlayOn(1))) =>
     request('screenAskSave', { session, imagePng: PNG, mode: 'freehand' }, sender) as Promise<{ path: string }>;
@@ -557,7 +601,7 @@ describe('the Alt key and the settings', () => {
   it('starts the watcher at startup; `arm` gets shots and overlays ready and `hold` starts a session once', async () => {
     await screenAsk.startScreenAsk();
     const [watcher] = hooks.watchers;
-    expect(watcher).toMatchObject({ running: true, holdMs: 800 });
+    expect(watcher).toMatchObject({ running: true, holdMs: 500 });
     watcher.onSignal('arm');
     expect(overlays()).toHaveLength(2);
     expect(hooks.captures).toBe(1);
@@ -594,6 +638,27 @@ describe('the Alt key and the settings', () => {
     await vi.waitFor(() => expect(hooks.captures).toBe(4));
   });
 
+  it('ends the session when Escape is pressed with Alt still held, also before the overlay is there', async () => {
+    await screenAsk.startScreenAsk();
+    const [watcher] = hooks.watchers;
+    watcher.onSignal('arm');
+    await pagesLoaded();
+    watcher.onSignal('hold');
+    // Still being started: nothing may appear afterwards.
+    watcher.onSignal('cancel');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(shotEvents(overlayOn(1))).toHaveLength(0);
+
+    watcher.onSignal('hold');
+    await vi.waitFor(() => expect(shotEvents(overlayOn(1))).toHaveLength(1));
+    const [{ data }] = shotEvents(overlayOn(1)) as Array<{ data: { session: string } }>;
+    await request('screenAskReady', { displayId: '1', session: data.session }, senderOf(overlayOn(1)));
+    expect(overlayOn(1).visible).toBe(true);
+    watcher.onSignal('cancel');
+    expect(overlayOn(1).visible).toBe(false);
+    expect(await request('screenAskStart')).not.toBeNull();
+  });
+
   it('never shows the early screenshots when started without the Alt key', async () => {
     await screenAsk.startScreenAsk();
     hooks.watchers[0].onSignal('arm');
@@ -627,7 +692,7 @@ describe('the Alt key and the settings', () => {
   });
 
   it('reads and saves the settings, and applies them at once', async () => {
-    expect(await request('screenAskSettings')).toEqual({ enabled: true, holdMs: 800 });
+    expect(await request('screenAskSettings')).toEqual({ enabled: true, holdMs: 500 });
     hooks.config['screenAsk.holdMs'] = 99999;
     expect(await request('screenAskSettings')).toEqual({ enabled: true, holdMs: 3000 });
     await screenAsk.startScreenAsk();

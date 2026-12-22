@@ -68,6 +68,7 @@ describe('reading the watcher', () => {
     expect(parseAltHoldLine('arm')).toBe('arm');
     expect(parseAltHoldLine('hold\r')).toBe('hold');
     expect(parseAltHoldLine(' hold ')).toBe('hold');
+    expect(parseAltHoldLine('cancel')).toBe('cancel');
     expect(parseAltHoldLine('holder')).toBeNull();
     expect(parseAltHoldLine('')).toBeNull();
   });

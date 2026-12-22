@@ -95,6 +95,13 @@
   white-space: nowrap;
 }
 
+.escHint {
+  composes: hint;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
 .card {
   position: absolute;
   display: flex;
@@ -113,6 +120,21 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* What happened to the marked part (copied), above the question. */
+.copyRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--color-text-2);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.copyFailed {
+  color: rgb(var(--danger-6));
 }
 
 /* ----------------------------------------------------------------------------------------------------------------

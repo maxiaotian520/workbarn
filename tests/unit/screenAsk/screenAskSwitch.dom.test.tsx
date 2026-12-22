@@ -37,8 +37,8 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('screen ask settings', () => {
-  it('offers 0.5 s to 3 s, the default among them', () => {
-    expect(HOLD_CHOICES).toEqual([500, 800, 1000, 1500, 2000, 2500, 3000]);
+  it('offers 0.3 s to 3 s, the default among them', () => {
+    expect(HOLD_CHOICES).toEqual([300, 500, 800, 1000, 1500, 2000, 2500, 3000]);
     expect(HOLD_CHOICES).toContain(SCREEN_ASK_DEFAULT_HOLD_MS);
   });
 

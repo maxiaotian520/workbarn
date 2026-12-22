@@ -4,6 +4,7 @@ import {
   SCREEN_ASK_RESET_EVENT,
   SCREEN_ASK_SHOT_EVENT,
   type ScreenAskAnswerOp,
+  type ScreenAskCopy,
   type ScreenAskSave,
   type ScreenAskSettings,
   type ScreenAskShot,
@@ -25,12 +26,16 @@ export const screenAskReady = (displayId: string, session: string): Promise<null
 export const screenAskShot = (displayId: string, session: string): Promise<ScreenAskShot> =>
   request<ScreenAskShot>('screenAskShot', { displayId, session });
 
-/** Ends `session` without asking (Escape or right-click with nothing marked). */
+/** Ends `session` without asking (Escape, 完成, or right-click with nothing marked). */
 export const screenAskCancel = (session: string): Promise<null> => request<null>('screenAskCancel', { session });
 
 /** Hands what the user marked and asked to the main process, which opens the answer bubble beside it. */
 export const screenAskSubmit = (submit: ScreenAskSubmit): Promise<{ askId: string } | null> =>
   request<{ askId: string } | null>('screenAskSubmit', submit as unknown as Record<string, unknown>);
+
+/** Puts the marked part on the clipboard; the session goes on. */
+export const screenAskCopy = (copy: ScreenAskCopy): Promise<null> =>
+  request<null>('screenAskCopy', copy as unknown as Record<string, unknown>);
 
 /** Keeps the marked part as a PNG in the Downloads folder and ends the session; answers where it is. */
 export const screenAskSave = (save: ScreenAskSave): Promise<{ path: string }> =>

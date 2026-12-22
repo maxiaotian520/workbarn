@@ -6,14 +6,19 @@
     "rect": "方块（R）",
     "freehand": "自定义（F）",
     "cancel": "取消（Esc）",
-    "rectHint": "拖动框选区域 · Tab 切换方式 · 右键或 Esc 返回",
+    "rectHint": "拖动框选区域 · Tab 切换方式",
     "freehandHint": "按住鼠标圈出区域，松手自动闭合 · Tab 切换方式",
+    "escHint": "误触了？按 Esc 取消",
     "placeholder": "想问这块图什么？",
     "send": "发送",
     "agentTooltip": "回答的 agent",
     "dialog": "针对选区提问",
     "submitFailed": "发送失败：{{reason}}",
-    "save": "保存截图",
+    "copying": "正在复制…",
+    "copied": "已复制，可直接粘贴",
+    "copyFailed": "没能复制，请重新框选",
+    "done": "完成（Esc）",
+    "save": "保存到下载",
     "saveTooltip": "把这块截图保存到「下载」文件夹",
     "saved": "截图已保存到「下载」",
     "saveFailed": "保存失败：{{reason}}"
@@ -31,7 +36,7 @@
   },
   "settings": {
     "enable": "截图问 AI：只按住 Alt 键一会儿就截图提问",
-    "enableDescription": "按住 Alt → 选方块或自定义区域 → 提问 → 回答浮在旁边，点一下消失；也可以把截图保存到「下载」",
+    "enableDescription": "按住 Alt → 选方块或自定义区域 → 自动复制，可直接粘贴；也可以接着提问（回答浮在旁边），或点「保存到下载」存成文件。误触按 Esc 取消",
     "hold": "按住时长",
     "seconds": "{{count}} 秒"
   }

@@ -6,14 +6,19 @@
     "rect": "사각형 (R)",
     "freehand": "자유형 (F)",
     "cancel": "취소 (Esc)",
-    "rectHint": "드래그해 영역 선택 · Tab으로 전환 · 오른쪽 클릭 또는 Esc로 돌아가기",
+    "rectHint": "드래그해 영역 선택 · Tab으로 전환",
     "freehandHint": "누른 채로 영역을 둘러 그리고, 놓으면 자동으로 닫힘 · Tab으로 전환",
+    "escHint": "잘못 열렸나요? Esc를 눌러 취소",
     "placeholder": "이 영역에 대해 무엇을 물어볼까요?",
     "send": "보내기",
     "agentTooltip": "답변할 에이전트",
     "dialog": "선택한 영역에 대해 질문",
     "submitFailed": "보내지 못했습니다: {{reason}}",
-    "save": "이미지 저장",
+    "copying": "복사 중…",
+    "copied": "복사됨 — 바로 붙여넣을 수 있음",
+    "copyFailed": "복사하지 못했습니다. 영역을 다시 선택하세요",
+    "done": "완료 (Esc)",
+    "save": "다운로드에 저장",
     "saveTooltip": "이 영역을 다운로드 폴더에 저장",
     "saved": "스크린샷을 다운로드 폴더에 저장했습니다",
     "saveFailed": "저장하지 못했습니다: {{reason}}"
@@ -31,7 +36,7 @@
   },
   "settings": {
     "enable": "화면에 대해 AI에게 묻기: Alt 키만 잠시 누르면 화면을 캡처해 질문",
-    "enableDescription": "Alt 길게 누르기 → 사각형 또는 자유형 영역 선택 → 질문 → 답변이 옆에 떠 있고, 클릭하면 사라짐. 영역을 다운로드 폴더에 저장할 수도 있음",
+    "enableDescription": "Alt 길게 누르기 → 사각형 또는 자유형 영역 선택 → 자동으로 복사되어 바로 붙여넣기 가능. 이어서 질문하거나(답변이 옆에 표시됨) ‘다운로드에 저장’을 눌러 파일로 저장할 수도 있음. Esc로 취소",
     "hold": "누르는 시간",
     "seconds": "{{count}}초"
   }

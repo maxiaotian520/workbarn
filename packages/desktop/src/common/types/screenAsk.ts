@@ -66,6 +66,9 @@ export type ScreenAskSubmit = {
   agent: string;
 };
 
+/** `screenAskCopy` payload: the marked part goes to the clipboard as soon as it is marked; the session goes on. */
+export type ScreenAskCopy = Pick<ScreenAskSubmit, 'session' | 'imagePng' | 'mode'>;
+
 /** `screenAskSave` payload: the marked part is kept as a file in the user's Downloads folder; nothing is asked. */
 export type ScreenAskSave = Pick<ScreenAskSubmit, 'session' | 'imagePng' | 'mode'>;
 
@@ -93,10 +96,10 @@ export type ScreenAskAnswerOp =
 export type ScreenAskSettings = {
   /** Holding Alt alone starts a screen ask. Default true. */
   enabled: boolean;
-  /** How long Alt must be held, in milliseconds (500–3000). Default 800. */
+  /** How long Alt must be held, in milliseconds (300–3000). Default 500. */
   holdMs: number;
 };
 
-export const SCREEN_ASK_DEFAULT_HOLD_MS = 800;
-export const SCREEN_ASK_MIN_HOLD_MS = 500;
+export const SCREEN_ASK_DEFAULT_HOLD_MS = 500;
+export const SCREEN_ASK_MIN_HOLD_MS = 300;
 export const SCREEN_ASK_MAX_HOLD_MS = 3000;

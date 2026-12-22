@@ -6,14 +6,19 @@
     "rect": "方塊（R）",
     "freehand": "自訂（F）",
     "cancel": "取消（Esc）",
-    "rectHint": "拖曳框選區域 · Tab 切換方式 · 右鍵或 Esc 返回",
+    "rectHint": "拖曳框選區域 · Tab 切換方式",
     "freehandHint": "按住滑鼠圈出區域，放開自動閉合 · Tab 切換方式",
+    "escHint": "誤觸了？按 Esc 取消",
     "placeholder": "想問這塊圖什麼？",
     "send": "傳送",
     "agentTooltip": "回答的 agent",
     "dialog": "針對選取區域提問",
     "submitFailed": "傳送失敗：{{reason}}",
-    "save": "儲存截圖",
+    "copying": "正在複製…",
+    "copied": "已複製，可直接貼上",
+    "copyFailed": "無法複製，請重新框選",
+    "done": "完成（Esc）",
+    "save": "儲存到下載",
     "saveTooltip": "把這塊截圖儲存到「下載」資料夾",
     "saved": "截圖已儲存到「下載」",
     "saveFailed": "儲存失敗：{{reason}}"
@@ -31,7 +36,7 @@
   },
   "settings": {
     "enable": "截圖問 AI：只按住 Alt 鍵一會兒就截圖提問",
-    "enableDescription": "按住 Alt → 選方塊或自訂區域 → 提問 → 回答浮在旁邊，點一下消失；也可以把截圖儲存到「下載」",
+    "enableDescription": "按住 Alt → 選方塊或自訂區域 → 自動複製，可直接貼上；也可以接著提問（回答浮在旁邊），或點「儲存到下載」存成檔案。誤觸按 Esc 取消",
     "hold": "按住時間",
     "seconds": "{{count}} 秒"
   }

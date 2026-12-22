@@ -13,6 +13,7 @@ import { readScreenAskSettings, writeScreenAskSettings } from '@renderer/pages/s
 export const HOLD_CHOICES: readonly number[] = [
   SCREEN_ASK_MIN_HOLD_MS,
   SCREEN_ASK_DEFAULT_HOLD_MS,
+  800,
   1000,
   1500,
   2000,

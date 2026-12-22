@@ -6,14 +6,19 @@
     "rect": "Rectangle (R)",
     "freehand": "Freehand (F)",
     "cancel": "Cancel (Esc)",
-    "rectHint": "Drag to mark an area · Tab switches mode · Right-click or Esc to go back",
+    "rectHint": "Drag to mark an area · Tab switches mode",
     "freehandHint": "Hold and draw around an area; release to close the loop · Tab switches mode",
+    "escHint": "Opened by mistake? Press Esc to cancel",
     "placeholder": "What do you want to ask about this area?",
     "send": "Send",
     "agentTooltip": "Agent that answers",
     "dialog": "Ask about the marked area",
     "submitFailed": "Could not send: {{reason}}",
-    "save": "Save image",
+    "copying": "Copying…",
+    "copied": "Copied — ready to paste",
+    "copyFailed": "Could not copy. Mark the area again",
+    "done": "Done (Esc)",
+    "save": "Save to Downloads",
     "saveTooltip": "Save this area to your Downloads folder",
     "saved": "Screenshot saved to Downloads",
     "saveFailed": "Could not save: {{reason}}"
@@ -31,7 +36,7 @@
   },
   "settings": {
     "enable": "Ask AI about the screen: hold Alt alone for a moment to capture and ask",
-    "enableDescription": "Hold Alt → mark a rectangle or a freehand area → ask → the answer floats beside it; click it to dismiss. You can also save the area to Downloads.",
+    "enableDescription": "Hold Alt → mark a rectangle or a freehand area → it is copied, ready to paste. You can then ask about it (the answer floats beside it) or click Save to Downloads to keep a file. Press Esc to cancel.",
     "hold": "Hold for",
     "seconds": "{{count}} s"
   }

@@ -8,6 +8,7 @@ import {
   SCREEN_ASK_MAX_HOLD_MS,
   SCREEN_ASK_MIN_HOLD_MS,
   type ScreenAskAnswerOp,
+  type ScreenAskCopy,
   type ScreenAskMode,
   type ScreenAskSave,
   type ScreenAskSettings,
@@ -84,8 +85,8 @@ function image(payload: Payload): string {
   return imagePng;
 }
 
-/** `screenAskSave`. */
-export function parseSave(payload: Payload): ScreenAskSave {
+/** `screenAskCopy` and `screenAskSave`: the marked picture and how it was marked. */
+export function parsePicture(payload: Payload): ScreenAskCopy & ScreenAskSave {
   return { session: text(payload, 'session'), imagePng: image(payload), mode: mode(payload.mode) };
 }
 

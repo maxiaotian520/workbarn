@@ -5,7 +5,7 @@
  */
 
 import path from 'node:path';
-import { app, shell, type BrowserWindow, type WebContents } from 'electron';
+import { app, clipboard, nativeImage, shell, type BrowserWindow, type WebContents } from 'electron';
 import type { PlatformAction } from '@/common/platformTypes';
 import {
   SCREEN_ASK_DEFAULT_HOLD_MS,
@@ -29,6 +29,7 @@ import {
 } from './answerWindows';
 import {
   activeSessionId,
+  cancelSession,
   captureEarly,
   endSession,
   isCurrentSession,
@@ -44,7 +45,7 @@ import {
   parseAnswerOp,
   parseAskId,
   parseDisplaySession,
-  parseSave,
+  parsePicture,
   parseSession,
   parseSettingsPatch,
   parseSubmit,
@@ -53,9 +54,10 @@ import { saveCapture } from './saveCapture';
 
 /**
  * 截图问 AI (screen ask): holding Alt alone for a moment anywhere on the desktop freezes the screen; the user marks
- * part of it, asks an agent and reads the answer beside the spot, or just keeps the picture in Downloads. This file wires the parts together (key watcher,
- * capture session, overlays, answer bubbles), keeps the settings, and serves the `screenAsk*` requests. The contract
- * with the pages is `common/types/screenAsk.ts`.
+ * part of it, which copies it to the clipboard, and may then ask an agent and read the answer beside the spot, or keep
+ * the picture in Downloads. This file wires the parts together (key watcher, capture session, overlays, answer
+ * bubbles), keeps the settings, and serves the `screenAsk*` requests. The contract with the pages is
+ * `common/types/screenAsk.ts`.
  */
 
 export const SCREEN_ASK_ACTIONS: ReadonlySet<PlatformAction> = new Set<PlatformAction>([
@@ -64,6 +66,7 @@ export const SCREEN_ASK_ACTIONS: ReadonlySet<PlatformAction> = new Set<PlatformA
   'screenAskReady',
   'screenAskCancel',
   'screenAskSubmit',
+  'screenAskCopy',
   'screenAskSave',
   'screenAskTicket',
   'screenAskAnswerWindow',
@@ -116,6 +119,10 @@ function onSignal(signal: AltHoldSignal): void {
     warmOverlays();
     return;
   }
+  if (signal === 'cancel') {
+    cancelSession();
+    return;
+  }
   void startSession(remembered, true).catch((error: unknown) => console.warn('[ScreenAsk] capture failed:', error));
 }
 
@@ -154,6 +161,23 @@ async function applySettings(patch: Partial<ScreenAskSettings>): Promise<ScreenA
   if (settings.enabled) startWatcher(settings.holdMs);
   else stopWatcher();
   return settings;
+}
+
+/** Puts the marked part on the clipboard as a picture; throws when another program kept the clipboard to itself. */
+function copyToClipboard(imagePng: string): void {
+  const image = nativeImage.createFromBuffer(decodePng(imagePng));
+  if (image.isEmpty()) throw new Error('The picture could not be read.');
+  clipboard.writeImage(image);
+  // `writeImage` reports nothing: what is there now tells whether it worked.
+  const wanted = image.getSize();
+  const copied = clipboard.readImage().getSize();
+  if (copied.width !== wanted.width || copied.height !== wanted.height) throw new Error('The clipboard is in use.');
+}
+
+function rememberMode(mode: ScreenAskMode): void {
+  void ProcessConfig.set('screenAsk.mode', mode).catch((error: unknown) =>
+    console.warn('[ScreenAsk] Failed to remember the choice:', error)
+  );
 }
 
 /** Keeps the marked part as a file in the user's Downloads folder; the notice shows it in the file manager. */
@@ -222,16 +246,22 @@ export async function handleScreenAskRequest(
       ]).catch((error: unknown) => console.warn('[ScreenAsk] Failed to remember the choice:', error));
       return { askId };
     }
+    case 'screenAskCopy': {
+      const copy = parsePicture(payload);
+      requireOverlay(sender);
+      if (!isCurrentSession(copy.session)) throw new Error('The screen ask session has ended.');
+      copyToClipboard(copy.imagePng);
+      rememberMode(copy.mode);
+      return null;
+    }
     case 'screenAskSave': {
-      const save = parseSave(payload);
+      const save = parsePicture(payload);
       requireOverlay(sender);
       if (!isCurrentSession(save.session)) throw new Error('The screen ask session has ended.');
       // Saved first: when it fails the overlay stays and the page can say so.
       const file = await saveToDownloads(save.imagePng);
       if (isCurrentSession(save.session)) endSession();
-      void ProcessConfig.set('screenAsk.mode', save.mode).catch((error: unknown) =>
-        console.warn('[ScreenAsk] Failed to remember the choice:', error)
-      );
+      rememberMode(save.mode);
       return { path: file };
     }
     case 'screenAskTicket': {

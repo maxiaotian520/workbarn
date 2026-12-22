@@ -43,6 +43,8 @@ type EarlyShots = { layout: string; shots: Promise<Map<string, Shot>>; timer: No
 
 let session: Session | null = null;
 let starting = false;
+/** The session being started was cancelled before its screenshots were there. */
+let startCancelled = false;
 let early: EarlyShots | null = null;
 
 /** The id of the session under way, or ''. */
@@ -127,6 +129,7 @@ export async function startSession(
 ): Promise<string | null> {
   if (session || starting) return null;
   starting = true;
+  startCancelled = false;
   try {
     const displays = screen.getAllDisplays();
     const pointer = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
@@ -134,6 +137,7 @@ export async function startSession(
     const shots = (useEarly ? await takeEarly(displays) : null) ?? (await captureDisplays(displays));
     if (!shots.size) return null;
     const { mode, lastAgent } = await remembered();
+    if (startCancelled) return null;
     const current: Session = {
       id: randomUUID(),
       shots,
@@ -202,6 +206,12 @@ export function sessionReady(displayId: string, sessionId: string): void {
 
 /** Whether this id is the session under way. */
 export const isCurrentSession = (sessionId: string): boolean => Boolean(session && session.id === sessionId);
+
+/** Ends the session under way, or the one still being started. */
+export function cancelSession(): void {
+  if (starting) startCancelled = true;
+  if (session) endSession();
+}
 
 /** Ends the session under way: overlays reset and hide (they stay warm a minute), the screenshots are dropped. */
 export function endSession(): void {

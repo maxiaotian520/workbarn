@@ -72,7 +72,7 @@ describe('screen ask request checks', () => {
   it('reads settings patches and keeps the hold time in range', () => {
     expect(parseSettingsPatch({})).toEqual({});
     expect(parseSettingsPatch({ enabled: false })).toEqual({ enabled: false });
-    expect(parseSettingsPatch({ holdMs: 100 })).toEqual({ holdMs: 500 });
+    expect(parseSettingsPatch({ holdMs: 100 })).toEqual({ holdMs: 300 });
     expect(parseSettingsPatch({ holdMs: 9999, enabled: true })).toEqual({ holdMs: 3000, enabled: true });
     expect(() => parseSettingsPatch({ enabled: 'yes' })).toThrow();
     expect(() => parseSettingsPatch({ holdMs: 'long' })).toThrow();

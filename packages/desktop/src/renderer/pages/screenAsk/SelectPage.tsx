@@ -7,7 +7,7 @@ import { ipcBridge } from '@/common';
 import { SCREEN_ASK_AUTO, type ScreenAskMode, type ScreenAskShot } from '@/common/types/screenAsk';
 import type { Assistant } from '@/common/types/agent/assistantTypes';
 import { replyAgents } from '@renderer/pages/inbox/MailAiChat';
-import AskCard from './AskCard';
+import AskCard, { type CopyState } from './AskCard';
 import ModeToolbar from './ModeToolbar';
 import SelectionLayer from './SelectionLayer';
 import {
@@ -27,6 +27,7 @@ import {
   onScreenAskReset,
   onScreenAskShot,
   screenAskCancel,
+  screenAskCopy,
   screenAskReady,
   screenAskSave,
   screenAskShot,
@@ -49,9 +50,11 @@ const typing = (): boolean => {
   return tag === 'INPUT' || tag === 'TEXTAREA';
 };
 
-/** A menu or picker that is open (the agent list) takes Escape for itself. */
+/** A menu or picker that is open (the agent list) takes Escape for itself; a mere tooltip does not. */
 const popupOpen = (): boolean =>
-  Array.from(document.querySelectorAll('.arco-trigger')).some((element) => element.getClientRects().length > 0);
+  Array.from(document.querySelectorAll('.arco-trigger')).some(
+    (element) => element.getClientRects().length > 0 && !element.querySelector('.arco-tooltip-content')
+  );
 
 /** The agent shown before the user picks one: last time's, when it is still offered; else Auto. */
 export function defaultAgent(lastAgent: string, agents: Assistant[]): string {
@@ -62,8 +65,8 @@ export function defaultAgent(lastAgent: string, agents: Assistant[]): string {
 /**
  * The selection overlay of one display (`#/screen-ask/select?display=<id>`): kept loaded and hidden until the main
  * process has a screenshot for it. It then shows the frozen screen, dimmed; the user marks a rectangle or draws a
- * loop, types a question in the card beside it, picks the agent and sends, or saves the marked part to Downloads. Escape or right-click step back (the card,
- * then the whole screen ask).
+ * loop, and the marked part is copied to the clipboard at once. The card beside it then takes a question for an agent,
+ * or saves the part to Downloads. Escape leaves at any point; right-click steps back (the card, then everything).
  */
 const SelectPage: React.FC = () => {
   const { t } = useTranslation();
@@ -77,6 +80,7 @@ const SelectPage: React.FC = () => {
   const [agentChoice, setAgentChoice] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [copyState, setCopyState] = useState<CopyState>('copying');
   const [cardSize, setCardSize] = useState<Size>(CARD_SIZE);
   const [view, setView] = useState<Size>(windowSize);
   const image = useRef<HTMLImageElement>(null);
@@ -84,6 +88,8 @@ const SelectPage: React.FC = () => {
   const start = useRef<Point | null>(null);
   const current = useRef<Selection | null>(null);
   const drawnSession = useRef('');
+  /** The marked part copied last (each one is copied once). */
+  const copied = useRef<Selection | null>(null);
 
   const { data: assistants } = useSWR('assistants.list', () => ipcBridge.assistants.list.invoke());
   const agents = useMemo(() => replyAgents(assistants ?? []), [assistants]);
@@ -100,6 +106,7 @@ const SelectPage: React.FC = () => {
     start.current = null;
     current.current = null;
     drawnSession.current = '';
+    copied.current = null;
   }, []);
 
   useEffect(() => {
@@ -164,6 +171,26 @@ const SelectPage: React.FC = () => {
   const ratio = shot && view.width > 0 ? shot.width / view.width : 1;
   const dipPerPx = shot && view.width > 0 ? shot.bounds.width / view.width : 1;
 
+  // A finished marking goes to the clipboard by itself; the file in Downloads is only written on request.
+  useEffect(() => {
+    if (!shot || !selection || drawing || !image.current || copied.current === selection) return;
+    copied.current = selection;
+    setCopyState('copying');
+    const finish = (state: CopyState): void => {
+      if (copied.current === selection) setCopyState(state);
+    };
+    const copy = async (source: HTMLImageElement): Promise<void> => {
+      const imagePng = cropSelection(source, selection, ratio, shot.width, shot.height);
+      await screenAskCopy({ session: shot.session, imagePng, mode: selection.mode });
+    };
+    copy(image.current)
+      .then(() => finish('copied'))
+      .catch((error: unknown) => {
+        console.warn('[ScreenAsk] copy failed:', error);
+        finish('failed');
+      });
+  }, [drawing, ratio, selection, shot]);
+
   const beginDraw = (event: React.MouseEvent): void => {
     if (event.button !== 0 || !shot || sending || saving) return;
     event.preventDefault();
@@ -207,7 +234,7 @@ const SelectPage: React.FC = () => {
     };
   }, [drawing]);
 
-  // Keys: Tab / R / F switch the mode, Escape steps back.
+  // Keys: Tab / R / F switch the mode, Escape leaves (what was copied stays on the clipboard).
   useEffect(() => {
     if (!shot) return undefined;
     const onKey = (event: KeyboardEvent): void => {
@@ -215,7 +242,7 @@ const SelectPage: React.FC = () => {
       if (event.key === 'Escape') {
         if (popupOpen()) return;
         event.preventDefault();
-        back();
+        cancel();
         return;
       }
       if (typing() || event.ctrlKey || event.altKey || event.metaKey) return;
@@ -227,7 +254,7 @@ const SelectPage: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [back, shot]);
+  }, [cancel, shot]);
 
   // The mouse's side buttons switch the mode; their usual back / forward never runs here.
   useEffect(() => {
@@ -340,6 +367,8 @@ const SelectPage: React.FC = () => {
               onSend={() => void send()}
               saving={saving}
               onSave={() => void save()}
+              copyState={copyState}
+              onDone={cancel}
             />
           )}
         </>

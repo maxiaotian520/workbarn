@@ -6,14 +6,19 @@
     "rect": "Rechteck (R)",
     "freehand": "Freihand (F)",
     "cancel": "Abbrechen (Esc)",
-    "rectHint": "Ziehen, um einen Bereich zu markieren · Tab wechselt den Modus · Rechtsklick oder Esc geht zurück",
+    "rectHint": "Ziehen, um einen Bereich zu markieren · Tab wechselt den Modus",
     "freehandHint": "Gedrückt halten und einen Bereich umkreisen; loslassen schließt die Schleife · Tab wechselt den Modus",
+    "escHint": "Versehentlich geöffnet? Mit Esc abbrechen",
     "placeholder": "Was möchten Sie zu diesem Bereich fragen?",
     "send": "Senden",
     "agentTooltip": "Agent, der antwortet",
     "dialog": "Zum markierten Bereich fragen",
     "submitFailed": "Senden fehlgeschlagen: {{reason}}",
-    "save": "Speichern",
+    "copying": "Wird kopiert…",
+    "copied": "Kopiert – kann eingefügt werden",
+    "copyFailed": "Kopieren fehlgeschlagen. Bereich erneut markieren",
+    "done": "Fertig (Esc)",
+    "save": "In Downloads",
     "saveTooltip": "Diesen Bereich im Ordner „Downloads“ speichern",
     "saved": "Screenshot unter „Downloads“ gespeichert",
     "saveFailed": "Speichern fehlgeschlagen: {{reason}}"
@@ -31,7 +36,7 @@
   },
   "settings": {
     "enable": "KI zum Bildschirm fragen: nur Alt kurz gedrückt halten, um einen Ausschnitt zu fragen",
-    "enableDescription": "Alt gedrückt halten → Rechteck oder Freihandbereich markieren → fragen → die Antwort schwebt daneben; zum Schließen klicken. Der Bereich lässt sich auch unter „Downloads“ speichern",
+    "enableDescription": "Alt gedrückt halten → Rechteck oder Freihandbereich markieren → er wird kopiert und kann eingefügt werden. Danach können Sie dazu fragen (die Antwort schwebt daneben) oder ihn mit „In Downloads“ als Datei behalten. Esc bricht ab",
     "hold": "Haltedauer",
     "seconds": "{{count}} s"
   }

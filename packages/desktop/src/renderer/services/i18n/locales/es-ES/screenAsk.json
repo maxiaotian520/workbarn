@@ -6,14 +6,19 @@
     "rect": "Rectángulo (R)",
     "freehand": "Libre (F)",
     "cancel": "Cancelar (Esc)",
-    "rectHint": "Arrastra para marcar un área · Tab cambia el modo · Clic derecho o Esc para volver",
+    "rectHint": "Arrastra para marcar un área · Tab cambia el modo",
     "freehandHint": "Mantén pulsado y rodea un área; suelta para cerrar el trazo · Tab cambia el modo",
+    "escHint": "¿Se abrió por error? Pulsa Esc para cancelar",
     "placeholder": "¿Qué quieres preguntar sobre esta área?",
     "send": "Enviar",
     "agentTooltip": "Agente que responde",
     "dialog": "Preguntar sobre el área marcada",
     "submitFailed": "No se pudo enviar: {{reason}}",
-    "save": "Guardar",
+    "copying": "Copiando…",
+    "copied": "Copiado, listo para pegar",
+    "copyFailed": "No se pudo copiar. Marca el área otra vez",
+    "done": "Listo (Esc)",
+    "save": "A Descargas",
     "saveTooltip": "Guardar esta área en la carpeta Descargas",
     "saved": "Captura guardada en Descargas",
     "saveFailed": "No se pudo guardar: {{reason}}"
@@ -31,7 +36,7 @@
   },
   "settings": {
     "enable": "Preguntar a la IA sobre la pantalla: mantén pulsada solo la tecla Alt un momento para capturar y preguntar",
-    "enableDescription": "Mantén Alt → marca un rectángulo o un área libre → pregunta → la respuesta flota al lado; haz clic para cerrarla. También puedes guardar el área en Descargas",
+    "enableDescription": "Mantén Alt → marca un rectángulo o un área libre → se copia y queda listo para pegar. Después puedes preguntar (la respuesta flota al lado) o pulsar «A Descargas» para conservar un archivo. Esc cancela",
     "hold": "Mantener",
     "seconds": "{{count}} s"
   }

@@ -12,7 +12,8 @@ import { restartDelayMs } from './geometry';
 /**
  * The Alt key watcher: a tiny Windows program (`native/screen-ask/alt-hold.rs`, packaged as
  * `resources/workbarn/screen-ask-alt-hold.exe`) that polls the keyboard and prints `arm` when Alt alone has been
- * held a moment and `hold` when it has been held long enough. It also takes commands on its input: `hold-ms <n>`
+ * held a moment, `hold` when it has been held long enough, and `cancel` when Escape is pressed before Alt is let go
+ * after that (Windows takes Alt+Escape for itself, so the overlay never sees that key). It also takes commands on its input: `hold-ms <n>`
  * and `focus <hwnd>` (Windows lets a background process bring a window to the front only through tricks; the
  * watcher does them). This file starts it, reads it, and starts it again when it ends by itself.
  */
@@ -20,12 +21,12 @@ import { restartDelayMs } from './geometry';
 /** File name of the packaged watcher (in `resources/workbarn`). */
 export const ALT_HOLD_EXE = 'screen-ask-alt-hold.exe';
 
-export type AltHoldSignal = 'arm' | 'hold';
+export type AltHoldSignal = 'arm' | 'hold' | 'cancel';
 
 /** One line of the watcher's output as a signal, or null for anything else. */
 export function parseAltHoldLine(line: string): AltHoldSignal | null {
   const value = line.trim();
-  return value === 'arm' || value === 'hold' ? value : null;
+  return value === 'arm' || value === 'hold' || value === 'cancel' ? value : null;
 }
 
 /** Where the packaged watcher is; null when it is not there (a development run). */

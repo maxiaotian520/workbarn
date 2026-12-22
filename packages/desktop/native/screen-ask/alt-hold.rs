@@ -1,8 +1,9 @@
 // Workbarn screen ask (截图问 AI): the Alt key watcher.
 //
 // Polls the keyboard every ~20 ms. When the left or right Alt key is held ALONE (no other key or mouse button is
-// pressed at any moment of the hold) it prints `arm` after 250 ms and `hold` once the threshold is reached
-// (`--hold-ms <n>`, default 1000); one `hold` per press. Each line is flushed at once.
+// pressed at any moment of the hold) it prints `arm` after 150 ms and `hold` once the threshold is reached
+// (`--hold-ms <n>`, default 1000); one `hold` per press. Escape pressed after `hold`, before Alt is let go, prints
+// `cancel` (Windows takes Alt+Escape for itself, so no window gets that key). Each line is flushed at once.
 //
 // Commands on stdin, one per line:
 //   hold-ms <n>     change the threshold
@@ -21,11 +22,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const POLL_MS: u64 = 20;
-const ARM_MS: u64 = 250;
+const ARM_MS: u64 = 150;
 const DEFAULT_HOLD_MS: u64 = 1000;
 const MIN_HOLD_MS: u64 = 100;
 const MAX_HOLD_MS: u64 = 60_000;
 
+const VK_ESCAPE: i32 = 0x1B;
 const VK_MENU: i32 = 0x12;
 const VK_LMENU: i32 = 0xA4;
 const VK_RMENU: i32 = 0xA5;
@@ -35,6 +37,7 @@ const VK_RMENU: i32 = 0xA5;
 enum Signal {
     Arm,
     Hold,
+    Cancel,
 }
 
 /// The decision of when to report, kept free of Windows calls so it can be tested.
@@ -46,15 +49,25 @@ struct HoldTracker {
     spoiled: bool,
     armed: bool,
     held: bool,
+    cancelled: bool,
 }
 
 impl HoldTracker {
     fn new(hold_ms: u64) -> Self {
-        HoldTracker { hold_ms: clamp_hold(hold_ms), since: None, spoiled: false, armed: false, held: false }
+        HoldTracker { hold_ms: clamp_hold(hold_ms), since: None, spoiled: false, armed: false, held: false, cancelled: false }
     }
 
     fn set_hold_ms(&mut self, hold_ms: u64) {
         self.hold_ms = clamp_hold(hold_ms);
+    }
+
+    /// After `hold`, while Alt is still down: Escape takes it back, once per press.
+    fn escape(&mut self) -> Option<Signal> {
+        if !self.held || self.cancelled {
+            return None;
+        }
+        self.cancelled = true;
+        Some(Signal::Cancel)
     }
 
     /// One poll: whether Alt is down, whether any other key or button is down, and the time in milliseconds.
@@ -64,6 +77,7 @@ impl HoldTracker {
             self.spoiled = false;
             self.armed = false;
             self.held = false;
+            self.cancelled = false;
             return None;
         }
         let since = *self.since.get_or_insert(now_ms);
@@ -208,6 +222,7 @@ fn emit(signal: Signal) {
     let line = match signal {
         Signal::Arm => "arm",
         Signal::Hold => "hold",
+        Signal::Cancel => "cancel",
     };
     let mut out = io::stdout().lock();
     if writeln!(out, "{line}").and_then(|_| out.flush()).is_err() {
@@ -252,10 +267,14 @@ fn main() {
         }
         let down = alt_down();
         // Other keys are only read while Alt is down: an idle watcher costs almost nothing.
-        let other = down && other_down(was_down);
+        // Escape is read first and on its own: reading a key clears its "pressed since" bit.
+        let escape = down && (unsafe { GetAsyncKeyState(VK_ESCAPE) } & if was_down { -0x7fff } else { i16::MIN }) != 0;
+        let other = down && (other_down(was_down) || escape);
         was_down = down;
         let now = start.elapsed().as_millis() as u64;
         if let Some(signal) = tracker.update(down, other, now) {
+            emit(signal);
+        } else if escape && let Some(signal) = tracker.escape() {
             emit(signal);
         }
         drain_messages();
@@ -284,7 +303,7 @@ mod tests {
     fn alt_alone_arms_then_holds_once() {
         let mut tracker = HoldTracker::new(1000);
         let signals = run(&mut tracker, 0, 3000, true, false);
-        assert_eq!(signals, vec![(260, Signal::Arm), (1000, Signal::Hold)]);
+        assert_eq!(signals, vec![(160, Signal::Arm), (1000, Signal::Hold)]);
     }
 
     #[test]
@@ -297,7 +316,7 @@ mod tests {
     #[test]
     fn another_key_during_the_hold_spoils_it() {
         let mut tracker = HoldTracker::new(1000);
-        assert_eq!(run(&mut tracker, 0, 300, true, false), vec![(260, Signal::Arm)]);
+        assert_eq!(run(&mut tracker, 0, 300, true, false), vec![(160, Signal::Arm)]);
         // Shift is tapped once, then released while Alt stays down.
         assert_eq!(tracker.update(true, true, 320), None);
         assert!(run(&mut tracker, 340, 3000, true, false).is_empty());
@@ -310,27 +329,43 @@ mod tests {
         assert!(run(&mut tracker, 20, 1500, true, false).is_empty());
         // Alt up clears the spoiled press; a clean press fires again, counted from its own start.
         assert_eq!(tracker.update(false, false, 1520), None);
-        assert_eq!(run(&mut tracker, 2000, 3500, true, false), vec![(2260, Signal::Arm), (3000, Signal::Hold)]);
+        assert_eq!(run(&mut tracker, 2000, 3500, true, false), vec![(2160, Signal::Arm), (3000, Signal::Hold)]);
         // A short press after that fires nothing beyond `arm`.
         assert_eq!(tracker.update(false, false, 3520), None);
-        assert_eq!(run(&mut tracker, 4000, 4400, true, false), vec![(4260, Signal::Arm)]);
+        assert_eq!(run(&mut tracker, 4000, 4400, true, false), vec![(4160, Signal::Arm)]);
+    }
+
+    #[test]
+    fn escape_takes_back_a_hold_once_per_press() {
+        let mut tracker = HoldTracker::new(500);
+        run(&mut tracker, 0, 400, true, false);
+        // Before `hold` there is nothing to take back.
+        assert_eq!(tracker.escape(), None);
+        run(&mut tracker, 420, 600, true, false);
+        assert_eq!(tracker.escape(), Some(Signal::Cancel));
+        assert_eq!(tracker.escape(), None);
+        // Still held: it does not start again until Alt was let go.
+        assert!(run(&mut tracker, 620, 3000, true, false).is_empty());
+        tracker.update(false, false, 3020);
+        assert_eq!(tracker.escape(), None);
+        assert_eq!(run(&mut tracker, 4000, 4600, true, false), vec![(4160, Signal::Arm), (4500, Signal::Hold)]);
     }
 
     #[test]
     fn a_short_tap_reports_nothing() {
         let mut tracker = HoldTracker::new(1000);
-        assert!(run(&mut tracker, 0, 200, true, false).is_empty());
-        assert_eq!(tracker.update(false, false, 220), None);
+        assert!(run(&mut tracker, 0, 140, true, false).is_empty());
+        assert_eq!(tracker.update(false, false, 160), None);
     }
 
     #[test]
     fn the_threshold_can_change() {
         let mut tracker = HoldTracker::new(1000);
         tracker.set_hold_ms(2000);
-        assert_eq!(run(&mut tracker, 0, 3000, true, false), vec![(260, Signal::Arm), (2000, Signal::Hold)]);
+        assert_eq!(run(&mut tracker, 0, 3000, true, false), vec![(160, Signal::Arm), (2000, Signal::Hold)]);
         tracker.update(false, false, 3020);
         tracker.set_hold_ms(500);
-        assert_eq!(run(&mut tracker, 4000, 5000, true, false), vec![(4260, Signal::Arm), (4500, Signal::Hold)]);
+        assert_eq!(run(&mut tracker, 4000, 5000, true, false), vec![(4160, Signal::Arm), (4500, Signal::Hold)]);
         // Out of range values are kept within limits.
         tracker.set_hold_ms(5);
         assert_eq!(tracker.hold_ms, MIN_HOLD_MS);

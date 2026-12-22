@@ -6,14 +6,19 @@
     "rect": "Rectangle (R)",
     "freehand": "Main levée (F)",
     "cancel": "Annuler (Échap)",
-    "rectHint": "Faites glisser pour marquer une zone · Tab change de mode · Clic droit ou Échap pour revenir",
+    "rectHint": "Faites glisser pour marquer une zone · Tab change de mode",
     "freehandHint": "Maintenez et entourez une zone ; relâchez pour fermer le tracé · Tab change de mode",
+    "escHint": "Ouvert par erreur ? Appuyez sur Échap pour annuler",
     "placeholder": "Que voulez-vous demander sur cette zone ?",
     "send": "Envoyer",
     "agentTooltip": "Agent qui répond",
     "dialog": "Poser une question sur la zone marquée",
     "submitFailed": "Envoi impossible : {{reason}}",
-    "save": "Enregistrer",
+    "copying": "Copie…",
+    "copied": "Copié, prêt à coller",
+    "copyFailed": "Copie impossible. Marquez à nouveau la zone",
+    "done": "Terminé (Échap)",
+    "save": "Téléchargements",
     "saveTooltip": "Enregistrer cette zone dans le dossier Téléchargements",
     "saved": "Capture enregistrée dans Téléchargements",
     "saveFailed": "Enregistrement impossible : {{reason}}"
@@ -31,7 +36,7 @@
   },
   "settings": {
     "enable": "Demander à l'IA à propos de l'écran : maintenez seulement Alt un instant pour capturer et demander",
-    "enableDescription": "Maintenez Alt → marquez un rectangle ou une zone à main levée → posez la question → la réponse flotte à côté ; cliquez pour la fermer. Vous pouvez aussi enregistrer la zone dans Téléchargements",
+    "enableDescription": "Maintenez Alt → marquez un rectangle ou une zone à main levée → elle est copiée, prête à coller. Vous pouvez ensuite poser une question (la réponse flotte à côté) ou cliquer sur « Téléchargements » pour garder un fichier. Échap annule",
     "hold": "Maintien",
     "seconds": "{{count}} s"
   }

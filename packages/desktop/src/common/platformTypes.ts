@@ -239,6 +239,7 @@ export type PlatformAction =
   | 'screenAskReady'
   | 'screenAskCancel'
   | 'screenAskSubmit'
+  | 'screenAskCopy'
   | 'screenAskSave'
   | 'screenAskTicket'
   | 'screenAskAnswerWindow'

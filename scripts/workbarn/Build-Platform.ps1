@@ -1,4 +1,4 @@
-param([string]$SourceRoot,[string]$ReleaseRoot,[switch]$RunValidation,[string]$CoreSourceRoot,[string[]]$CoreTestPackages,[switch]$SkipLiveValidation)
+param([string]$SourceRoot,[string]$ReleaseRoot,[switch]$RunValidation,[string]$CoreSourceRoot,[string[]]$CoreTestPackages,[switch]$SkipLiveValidation,[ValidateRange(1,8)][int]$TestWorkers=2)
 $ErrorActionPreference='Stop'
 $platformRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 if(-not $SourceRoot){$SourceRoot=$platformRoot}
@@ -43,7 +43,7 @@ if(-not (Test-Path -LiteralPath (Join-Path $SourceRoot 'node_modules'))){bun ins
 bun run i18n:types;Confirm-Step 'Translation types'
 node scripts/check-i18n.js;Confirm-Step 'Translations'
 bun x tsc --noEmit;Confirm-Step 'Typecheck'
-if($RunValidation){bun run test --maxWorkers 2 --testTimeout 90000 --retry 1;Confirm-Step 'Regression tests'}else{bun x vitest run tests/unit/workbarn;Confirm-Step 'Platform policy tests'}
+if($RunValidation){bun run test --maxWorkers $TestWorkers --testTimeout 90000 --retry 1;Confirm-Step 'Regression tests'}else{bun x vitest run tests/unit/workbarn;Confirm-Step 'Platform policy tests'}
 bun run package;Confirm-Step 'Desktop compile'
 node scripts/build-mcp-servers.js;Confirm-Step 'MCP bundle'
 if($CoreSourceRoot){

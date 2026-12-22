@@ -87,10 +87,12 @@ const SHOT: ScreenAskShot = {
 };
 
 let shot: ScreenAskShot = SHOT;
+let copyAnswer = (): unknown => null;
 let saveAnswer = (): unknown => ({ path: 'C:/Downloads/a.png' });
 const request = vi.fn(async (action: string, _payload?: Record<string, unknown>): Promise<unknown> => {
   if (action === 'screenAskShot') return shot;
   if (action === 'screenAskSubmit') return { askId: 'ask-1' };
+  if (action === 'screenAskCopy') return copyAnswer();
   if (action === 'screenAskSave') return saveAnswer();
   return null;
 });
@@ -134,6 +136,7 @@ const mode = (): string | null => screen.getByTestId('screen-ask-select').getAtt
 
 beforeEach(() => {
   shot = SHOT;
+  copyAnswer = () => null;
   saveAnswer = () => ({ path: 'C:/Downloads/a.png' });
   setWindow(1280, 720);
   hooks.listeners.clear();
@@ -196,15 +199,41 @@ describe('screen ask selection page', () => {
     expect(mode()).toBe('freehand');
   });
 
-  it('Escape closes the card first, then ends the screen ask', async () => {
+  it('says how to leave; Escape leaves at once, with nothing copied when nothing was marked', async () => {
     await mount();
-    drag([200, 200], [400, 300]);
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByTestId('screen-ask-card')).toBeNull();
-    expect(calls('screenAskCancel')).toHaveLength(0);
+    expect(screen.getByTestId('screen-ask-esc-hint').textContent).toBe('screenAsk.select.escHint');
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(calls('screenAskCancel')).toEqual([{ session: 's1' }]);
+    expect(calls('screenAskCopy')).toHaveLength(0);
     expect(screen.queryByTestId('screen-ask-shot')).toBeNull();
+  });
+
+  it('copies each marked part once by itself and saves no file; Escape then leaves', async () => {
+    await mount();
+    drag([200, 100], [400, 250]);
+    await waitFor(() => expect(screen.getByTestId('screen-ask-copy-state').getAttribute('data-state')).toBe('copied'));
+    expect(calls('screenAskCopy')).toEqual([{ session: 's1', imagePng: 'data:image/png;base64,CROP', mode: 'rect' }]);
+    fireEvent.change(screen.getByTestId('screen-ask-question'), { target: { value: 'typing' } });
+    expect(calls('screenAskCopy')).toHaveLength(1);
+    drag([300, 300], [500, 400]);
+    await waitFor(() => expect(calls('screenAskCopy')).toHaveLength(2));
+    expect(calls('screenAskSave')).toHaveLength(0);
+    fireEvent.keyDown(screen.getByTestId('screen-ask-question'), { key: 'Escape' });
+    expect(calls('screenAskCancel')).toEqual([{ session: 's1' }]);
+    expect(screen.queryByTestId('screen-ask-shot')).toBeNull();
+  });
+
+  it('closes with 完成, and says when copying failed', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    copyAnswer = () => {
+      throw new Error('busy');
+    };
+    await mount();
+    drag([200, 100], [400, 250]);
+    await waitFor(() => expect(screen.getByTestId('screen-ask-copy-state').getAttribute('data-state')).toBe('failed'));
+    warn.mockRestore();
+    fireEvent.click(screen.getByTestId('screen-ask-done'));
+    expect(calls('screenAskCancel')).toEqual([{ session: 's1' }]);
   });
 
   it('right-click drops the selection, and with nothing marked ends the screen ask', async () => {
