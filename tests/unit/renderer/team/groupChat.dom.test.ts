@@ -396,7 +396,9 @@ const label = (items: ReturnType<typeof buildGroupTimeline>): string[] =>
         ? `user:${item.to.name}`
         : item.kind === 'routed'
           ? `routed:${item.to.name}:${item.routed}`
-          : `teammate:${item.fromName}->${item.to.name}`
+          : item.kind === 'teammate'
+            ? `teammate:${item.fromName}->${item.to.name}`
+            : `scheduled:${item.to.name}:${item.name}:${item.messages.length}`
   );
 
 describe('the group timeline', () => {
@@ -447,6 +449,93 @@ describe('the group timeline', () => {
     );
     expect(items.map((item) => item.kind)).toEqual(['user', 'reply']);
     expect(items[1].kind === 'reply' && items[1].phase).toBeUndefined();
+  });
+
+  describe('with a scheduled task running in a member conversation', () => {
+    const trigger = (id: string, created_at: number): TMessage =>
+      ({
+        ...text(id, 'right', '[Scheduled Task Execution]\nTask: Daily GPU prices\nSchedule: 10:00\n\nGo', created_at),
+        hidden: true,
+      }) as never;
+    const permission = { id: 'p1', type: 'acp_permission', position: 'left', created_at: 125, content: {} } as never;
+    const feeds = [
+      {
+        member: claude,
+        messages: [
+          text('c1', 'left', 'Before', 90),
+          trigger('c2', 100),
+          text('c3', 'left', 'Reading rules', 110),
+          permission,
+          text('c4', 'left', 'Two new offers', 130),
+          text('c5', 'right', 'Thanks', 140),
+          text('c6', 'left', 'Welcome', 150),
+        ],
+      },
+      {
+        member: codex,
+        messages: [text('x1', 'right', 'Draft the mail', 115), text('x2', 'left', 'Here it is', 120)],
+      },
+    ];
+
+    it('folds the run into one row where it started, so only the member you asked answers', () => {
+      const items = buildGroupTimeline(feeds, [], { foldScheduled: true });
+      expect(label(items)).toEqual([
+        'reply:Claude Code:undefined',
+        'scheduled:Claude Code:Daily GPU prices:2',
+        'user:Codex',
+        'reply:Codex:undefined',
+        // Waits for the user, so it is not hidden in the fold.
+        'reply:Claude Code:undefined',
+        'user:Claude Code',
+        'reply:Claude Code:undefined',
+      ]);
+      expect(items[4].kind === 'reply' && items[4].message.type).toBe('acp_permission');
+    });
+
+    it('leaves the rows alone where folding is not asked for, and a visible message quoting a task', () => {
+      expect(buildGroupTimeline(feeds, []).some((item) => item.kind === 'scheduled')).toBe(false);
+      const quoted = text('q1', 'right', '[Scheduled Task Execution]\nTask: x', 10);
+      const items = buildGroupTimeline([{ member: codex, messages: [quoted] }], [], { foldScheduled: true });
+      expect(label(items)).toEqual(['user:Codex']);
+    });
+
+    it('ends the run at a message from a teammate', () => {
+      const teammate = {
+        ...text('t1', 'left', 'please check', 120),
+        content: { content: 'please check', teammateMessage: true, senderName: 'Codex' },
+      } as never;
+      const items = buildGroupTimeline(
+        [{ member: claude, messages: [trigger('c2', 100), teammate, text('c4', 'left', 'Checked', 130)] }],
+        [],
+        { foldScheduled: true }
+      );
+      expect(label(items)).toEqual([
+        'scheduled:Claude Code:Daily GPU prices:0',
+        'teammate:Codex->Claude Code',
+        'reply:Claude Code:undefined',
+      ]);
+    });
+
+    it('tells the others the result only, and does not count the run as having read the chat', () => {
+      const items = buildGroupTimeline(
+        [
+          {
+            member: claude,
+            messages: [trigger('c2', 100), text('c3', 'left', 'Reading', 110), text('c4', 'left', 'Two offers', 130)],
+          },
+          {
+            member: codex,
+            messages: [text('x1', 'right', 'Draft the mail', 50), text('x2', 'left', 'Here it is', 60)],
+          },
+        ],
+        [],
+        { foldScheduled: true }
+      );
+      const forCodex = catchUpContext(items, codex);
+      expect(forCodex).toContain('Claude Code (scheduled task "Daily GPU prices"): Two offers');
+      expect(forCodex).not.toContain('Reading');
+      expect(catchUpContext(items, claude)).toContain('Here it is');
+    });
   });
 
   it('does not mistake a request starting with your short question for your question', () => {

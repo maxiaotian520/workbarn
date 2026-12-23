@@ -91,7 +91,8 @@ export function catchUpContext(
   for (const item of inScope) {
     const own =
       (item.kind === 'reply' && sameMember(item.from, member)) ||
-      (item.kind !== 'reply' && sameMember(item.to, member));
+      // A scheduled run is not told what the group said, so it does not count as having taken part.
+      (item.kind !== 'reply' && item.kind !== 'scheduled' && sameMember(item.to, member));
     if (own) lastOwn = Math.max(lastOwn, item.at);
   }
   const lines: string[] = [];
@@ -103,6 +104,9 @@ export function catchUpContext(
     } else if (item.kind === 'reply' && !sameMember(item.from, member) && item.message.type === 'text') {
       const text = messageText(item.message);
       if (text) lines.push(`${item.from.name}: ${clipLine(text)}`);
+    } else if (item.kind === 'scheduled' && !sameMember(item.to, member)) {
+      const text = item.messages.map(messageText).findLast(Boolean);
+      if (text) lines.push(`${item.to.name} (scheduled task "${item.name}"): ${clipLine(text)}`);
     }
   }
   if (!lines.length) return '';

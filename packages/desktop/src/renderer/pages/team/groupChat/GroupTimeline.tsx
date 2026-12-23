@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, Spin, Tag, Typography } from '@arco-design/web-react';
-import { Down, Right } from '@icon-park/react';
+import { AlarmClock, Down, Right } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
+import type { TMessage } from '@/common/chat/chatLib';
 import type { TurnSetting } from '@/common/platformTypes';
 import type { TeamAssistant } from '@/common/types/team/teamTypes';
 import { ConversationProvider, useConversationContextSafe } from '@/renderer/hooks/context/ConversationContext';
@@ -12,6 +13,7 @@ import AskBlockCard from '@renderer/pages/conversation/Messages/question/AskBloc
 import { askCardOfMessage } from '@renderer/pages/conversation/Messages/question/askCard';
 import { getChatSurfaceWidthClass } from '@/renderer/pages/conversation/utils/chatSurfaceWidth';
 import TeamAgentIdentity from '../components/TeamAgentIdentity';
+import type { GroupMember } from './groupRound';
 import type { GroupItem, GroupPhase } from './timelineItems';
 
 type Props = {
@@ -42,6 +44,43 @@ const isAtBottom = (box: HTMLElement): boolean =>
 const LOAD_EARLIER_PX = 160;
 /** Scroll events this soon after the reader's wheel, key or touch input are theirs; the rest are the browser's. */
 const READER_SCROLL_MS = 800;
+
+type ScheduledRunProps = { name: string; messages: TMessage[]; conversationId: string; workspace?: string };
+
+/** One run of a scheduled task in the group chat: a single quiet line, what it wrote opens on request. */
+function ScheduledRunRow({ name, messages, conversationId, workspace }: ScheduledRunProps): React.ReactElement {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const rowWidthClass = getChatSurfaceWidthClass();
+  return (
+    <div data-testid='group-scheduled'>
+      <div className={`${rowWidthClass} flex items-center justify-center gap-6px px-8px m-t-14px`}>
+        <AlarmClock theme='outline' size='14' fill='currentColor' className='shrink-0 leading-none text-t-secondary' />
+        <Typography.Text type='secondary' className='text-12px min-w-0 truncate'>
+          {t('cron.trigger.runScheduledTask', { name })}
+        </Typography.Text>
+        {messages.length > 0 && (
+          <Button
+            type='text'
+            size='mini'
+            aria-expanded={open}
+            onClick={() => setOpen((value) => !value)}
+            data-testid='group-scheduled-toggle'
+          >
+            {t(open ? 'update.workbarn.groupCollapse' : 'update.workbarn.groupExpand')}
+          </Button>
+        )}
+      </div>
+      {open && (
+        <ConversationProvider value={{ conversation_id: conversationId, workspace, type: 'acp' }}>
+          {messages.map((message) => (
+            <MessageItem key={message.id} message={message} rowWidthClass={rowWidthClass} />
+          ))}
+        </ConversationProvider>
+      )}
+    </div>
+  );
+}
 
 /** All members' conversations as one chat: who said what, in order, with group round phases labelled. */
 export default function GroupTimeline({
@@ -216,8 +255,9 @@ export default function GroupTimeline({
     if (canLoadEarlier && !loadingEarlier && box.scrollTop <= LOAD_EARLIER_PX) loadEarlier();
   };
 
-  const identity = (slotId: string, name: string): React.ReactNode => {
-    const assistant = assistantOf(slotId);
+  const identity = ({ slotId, conversationId, name }: GroupMember): React.ReactNode => {
+    // An earlier part of the conversation is sent to the leader's slot but was written by its own agent.
+    const assistant = assistants.find((a) => a.conversation_id === conversationId) ?? assistantOf(slotId);
     return (
       <TeamAgentIdentity
         assistant_name={assistant?.assistant_name ?? name}
@@ -226,7 +266,7 @@ export default function GroupTimeline({
         conversation_id={assistant?.conversation_id}
         isLeader={assistant?.role === 'leader'}
         nameClassName='text-12px font-600'
-        nameStyle={{ color: colorOf(slotId) }}
+        nameStyle={{ color: colorOf(assistant?.slot_id ?? slotId) }}
       />
     );
   };
@@ -294,12 +334,23 @@ export default function GroupTimeline({
           </div>
         );
       }
+      case 'scheduled':
+        return (
+          <div key={item.id} data-group-item={item.id}>
+            <ScheduledRunRow
+              name={item.name}
+              messages={item.messages}
+              conversationId={item.to.conversationId}
+              workspace={workspace}
+            />
+          </div>
+        );
       case 'reply':
         return (
           <div key={item.id} data-group-item={item.id} data-testid='group-reply'>
             {item.message.type === 'text' && (
               <div className={`${rowWidthClass} flex items-center gap-8px px-8px m-t-14px`}>
-                {identity(item.from.slotId, item.from.name)}
+                {identity(item.from)}
                 {item.phase && (
                   <Tag size='small' color={PHASE_COLOR[item.phase]} data-testid={'group-phase-' + item.phase}>
                     {t(`update.workbarn.groupPhase_${item.phase}`)}

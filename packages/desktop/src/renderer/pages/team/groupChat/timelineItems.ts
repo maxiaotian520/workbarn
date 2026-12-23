@@ -16,7 +16,19 @@ export type GroupItem =
   /** What a member wrote (reply text, an error tip, a permission or question card). */
   | { kind: 'reply'; id: string; at: number; from: GroupMember; phase?: GroupPhase; message: TMessage }
   /** One member messaging another through the team tools. */
-  | { kind: 'teammate'; id: string; at: number; fromName: string; to: GroupMember; text: string };
+  | { kind: 'teammate'; id: string; at: number; fromName: string; to: GroupMember; text: string }
+  /** A run of a scheduled task in a member's conversation, folded into one row: nobody in the chat asked for it. */
+  | { kind: 'scheduled'; id: string; at: number; to: GroupMember; name: string; messages: TMessage[] };
+
+// The first lines of the hidden message a scheduled task sends. Keep in step with core/crates/workbarn-cron/src/prompt.rs.
+const SCHEDULED_RUN = /^\[Scheduled Task (?:Execution|Context)\]\s*\n\s*Task: *(.*)/;
+
+/** The name of the scheduled task this row starts, when the row is such a message (and not the user quoting one). */
+const scheduledTaskOf = (message: TMessage): string | undefined => {
+  // Not messageText(): that leaves hidden rows out.
+  if (message.type !== 'text' || !message.hidden || typeof message.content.content !== 'string') return undefined;
+  return SCHEDULED_RUN.exec(message.content.content)?.[1].trim();
+};
 
 /** Rows a reader of the group chat needs; tool calls, thinking and status rows stay in the member's own view. */
 // Keep in step with CHAT_ROWS in core/crates/workbarn-db/src/repository/sqlite_conversation.rs.
@@ -55,11 +67,14 @@ function matchRecord(message: TMessage, records: GroupRoundRecord[]): GroupRound
 
 /**
  * Merge every member's conversation into one time-ordered timeline. A member's replies carry the phase of the
- * request they answer (draft / review / final) when that request came from a group round.
+ * request they answer (draft / review / final) when that request came from a group round. With `foldScheduled`
+ * what a scheduled task writes becomes one row at the time it started, so it does not read as an answer in the chat;
+ * cards that wait for the user (permissions, questions) stay rows of their own.
  */
 export function buildGroupTimeline(
   feeds: Array<{ member: GroupMember; messages: TMessage[] }>,
-  records: GroupRoundRecord[]
+  records: GroupRoundRecord[],
+  options: { foldScheduled?: boolean } = {}
 ): GroupItem[] {
   const recordsByConversation = new Map<string, GroupRoundRecord[]>();
   for (const record of records) {
@@ -71,11 +86,19 @@ export function buildGroupTimeline(
   for (const { member, messages } of feeds) {
     const memberRecords = recordsByConversation.get(member.conversationId) ?? [];
     let phase: GroupPhase | undefined;
+    let run: Extract<GroupItem, { kind: 'scheduled' }> | undefined;
     const ordered = messages.toSorted((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0));
     for (const message of ordered) {
       const at = message.created_at ?? 0;
       const id = `${member.slotId}:${message.id}`;
       if (message.type === 'text' && message.position === 'right') {
+        const task = options.foldScheduled ? scheduledTaskOf(message) : undefined;
+        run = task === undefined ? undefined : { kind: 'scheduled', id, at, to: member, name: task, messages: [] };
+        if (run) {
+          phase = undefined;
+          items.push(run);
+          continue;
+        }
         const record = matchRecord(message, memberRecords);
         phase = record ? PHASE_OF[record.kind] : undefined;
         if (record && record.kind !== 'question') {
@@ -87,12 +110,18 @@ export function buildGroupTimeline(
       }
       const content = message.content as { teammateMessage?: boolean; senderName?: string };
       if (message.type === 'text' && content.teammateMessage === true) {
+        // A teammate's message starts a turn of its own: what follows no longer belongs to the scheduled run.
+        run = undefined;
         const text = messageText(message);
         if (text) items.push({ kind: 'teammate', id, at, fromName: content.senderName ?? '', to: member, text });
         continue;
       }
       if (!VISIBLE_REPLY_TYPES.has(message.type) || message.hidden) continue;
       if (message.type === 'text' && !messageText(message)) continue;
+      if (run && (message.type === 'text' || message.type === 'tips')) {
+        run.messages.push(message);
+        continue;
+      }
       items.push({ kind: 'reply', id, at, from: member, phase, message });
     }
   }

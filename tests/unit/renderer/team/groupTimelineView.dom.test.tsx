@@ -80,6 +80,60 @@ describe('the group chat timeline', () => {
     expect(settingOf).toHaveBeenCalledWith('c2', 1);
   });
 
+  it('keeps a scheduled run to one line that opens on request, without an agent name', () => {
+    const items: GroupItem[] = [
+      { kind: 'reply', id: 'a', at: 1, from: codex, message: msg('a', 'The mail', 'left') },
+      {
+        kind: 'scheduled',
+        id: 'b',
+        at: 2,
+        to: claude,
+        name: 'GPU prices',
+        messages: [msg('b1', 'Two offers', 'left')],
+      },
+    ];
+    render(
+      <MemoryRouter>
+        <GroupTimeline items={items} assistants={assistants} workingSlotIds={[]} colorOf={() => ''} />
+      </MemoryRouter>
+    );
+    expect(screen.getAllByTestId('row').map((row) => row.textContent)).toEqual(['The mail']);
+    expect(screen.getAllByTestId('who').map((who) => who.textContent)).toEqual(['Codex']);
+    expect(screen.getByTestId('group-scheduled').textContent).toContain('"name":"GPU prices"');
+    fireEvent.click(screen.getByTestId('group-scheduled-toggle'));
+    expect(screen.getAllByTestId('row').map((row) => row.textContent)).toEqual(['The mail', 'Two offers']);
+    fireEvent.click(screen.getByTestId('group-scheduled-toggle'));
+    expect(screen.getAllByTestId('row')).toHaveLength(1);
+  });
+
+  it('names a reply from an earlier part after the agent that wrote it, not after the leader', () => {
+    const part = { ...claude, conversationId: 'old', name: 'Codex CLI' };
+    const rows = [
+      ...(assistants as unknown as object[]),
+      {
+        slot_id: 'source:old',
+        conversation_id: 'old',
+        role: 'teammate',
+        assistant_name: 'Codex CLI',
+        assistant_backend: 'codex',
+      },
+    ] as never;
+    render(
+      <MemoryRouter>
+        <GroupTimeline
+          items={[
+            { kind: 'reply', id: 'a', at: 1, from: part, message: msg('a', 'Old answer', 'left') },
+            { kind: 'reply', id: 'b', at: 2, from: claude, message: msg('b', 'New answer', 'left') },
+          ]}
+          assistants={rows}
+          workingSlotIds={[]}
+          colorOf={() => ''}
+        />
+      </MemoryRouter>
+    );
+    expect(screen.getAllByTestId('who').map((who) => who.textContent)).toEqual(['Codex CLI', 'Claude Code']);
+  });
+
   it('shows who each message went to or came from, with the round phase', () => {
     const items: GroupItem[] = [
       { kind: 'user', id: 'a', at: 1, to: claude, message: msg('a', 'Fix the race', 'right') },

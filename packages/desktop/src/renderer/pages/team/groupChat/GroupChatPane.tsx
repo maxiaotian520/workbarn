@@ -73,7 +73,7 @@ export type RenderMemberChat = (
   }
 ) => React.ReactNode;
 
-type SourcePart = { id: string; name?: string };
+type SourcePart = { id: string; name?: string; backend?: string };
 
 /** The parts recorded with the team, known at once (the conversation itself is read from the backend below). */
 const recordedParts = (source: TeamSource): SourcePart[] =>
@@ -90,7 +90,8 @@ async function loadSourceParts(source: TeamSource): Promise<SourcePart[]> {
   const rows = await Promise.all(ids.map((id) => (id === root?.id ? root : getConversationOrNull(id))));
   return ids.map((id, index) => {
     const row = rows[index];
-    return { id, name: row ? partOf(row).name : undefined };
+    const part = row ? partOf(row) : undefined;
+    return { id, name: part?.name, backend: part?.backend };
   });
 }
 
@@ -218,11 +219,30 @@ export default function GroupChatPane({
     [formerRows, t]
   );
   const formerMembers = useMemo(() => formerAssistants.map(toGroupMember), [formerAssistants]);
-  const timelineAssistants = useMemo(() => [...assistants, ...formerAssistants], [assistants, formerAssistants]);
   const source = useMemo(() => readTeamSource(team.id), [team.id]);
   const { data: loadedParts } = useSWR(source ? ['groupSourceParts', team.id, source.conversationId] : null, () =>
     loadSourceParts(source!)
   );
+  // Earlier parts can belong to another agent than today's leader: their replies carry that agent's name and icon.
+  const timelineAssistants = useMemo((): TeamAssistant[] => {
+    const own = new Set(assistants.map((assistant) => assistant.conversation_id));
+    const parts = (loadedParts ?? []).flatMap((part): TeamAssistant[] =>
+      part.name && !own.has(part.id)
+        ? [
+            {
+              slot_id: `source:${part.id}`,
+              conversation_id: part.id,
+              role: 'teammate',
+              assistant_backend: part.backend ?? '',
+              assistant_name: part.name,
+              status: 'idle',
+              context_reset: { supported: false, availability: 'unsupported' },
+            },
+          ]
+        : []
+    );
+    return [...assistants, ...formerAssistants, ...parts];
+  }, [assistants, formerAssistants, loadedParts]);
   // A team that continues a conversation ("add members") shows that conversation's history first, in the same
   // timeline, so it reads as one conversation that gained members: every part of it, not only the first one.
   const sourceMembers = useMemo((): GroupMember[] => {
@@ -263,7 +283,8 @@ export default function GroupChatPane({
       withoutEditedTurns(
         buildGroupTimeline(
           feedMembers.map((member) => ({ member, messages: feeds[member.conversationId] ?? [] })),
-          records
+          records,
+          { foldScheduled: true }
         )
       )
     );
