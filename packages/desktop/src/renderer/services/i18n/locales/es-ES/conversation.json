@@ -656,6 +656,8 @@
     "refreshFiles": "Actualizar archivos",
     "refreshChanges": "Actualizar cambios",
     "collapseAll": "Contraer todo",
+    "hidePanel": "Ocultar panel de archivos",
+    "showPanel": "Mostrar panel de archivos",
     "removeFolder": "Remove from project",
     "attachDuplicate": "This folder is already in the project",
     "attachOverlap": "This folder overlaps a folder already in the project",

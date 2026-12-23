@@ -1,7 +1,9 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TMessage } from '@/common/chat/chatLib';
 import { isQuotaReply } from '@/common/platformTypes';
 import { messageText } from '@renderer/hooks/editResend/useEditResend';
 import type { GroupMember, GroupRoundRecord } from './groupRound';
+import type { MemberPager } from './MemberFeed';
 
 export type GroupPhase = 'draft' | 'review' | 'final';
 
@@ -17,6 +19,7 @@ export type GroupItem =
   | { kind: 'teammate'; id: string; at: number; fromName: string; to: GroupMember; text: string };
 
 /** Rows a reader of the group chat needs; tool calls, thinking and status rows stay in the member's own view. */
+// Keep in step with CHAT_ROWS in core/crates/workbarn-db/src/repository/sqlite_conversation.rs.
 const VISIBLE_REPLY_TYPES = new Set<TMessage['type']>(['text', 'tips', 'acp_permission', 'permission', 'ask']);
 /** A routed message is written by the backend shortly after Workbarn records it; the closest record wins. */
 const MATCH_BEFORE_MS = 5_000;
@@ -113,9 +116,101 @@ export function loadedWindowStart(feeds: Array<{ messages: TMessage[]; hasMoreBe
   return start;
 }
 
+/**
+ * The feeds that hold the window back: they have older pages and their oldest loaded message is where it starts.
+ * Loading more of the other feeds would show nothing new.
+ */
+export function feedsAtWindowStart<T extends { messages: TMessage[]; hasMoreBefore: boolean }>(feeds: T[]): T[] {
+  const start = loadedWindowStart(feeds);
+  return feeds.filter(
+    (feed) =>
+      feed.hasMoreBefore &&
+      (feed.messages.length === 0 || feed.messages.every((message) => (message.created_at ?? 0) >= start))
+  );
+}
+
 /** The rows of `items` inside the loaded window (see loadedWindowStart). */
 export const withinLoadedWindow = (items: GroupItem[], start: number): GroupItem[] =>
   start > 0 ? items.filter((item) => item.at >= start) : items;
+
+/** Rows of the past a timeline draws when it opens, and how many more one "load earlier" shows. */
+export const EARLIER_ROWS = 20;
+/** Safety stop for one "load earlier". */
+const MAX_EARLIER_STEPS = 60;
+
+/**
+ * "Load earlier" for a timeline merged from several conversations. A page of one of them often adds little to what
+ * is shown (the window starts where the least loaded one does), so this keeps loading the conversations that hold
+ * the window back until a screenful of new rows is there. Each step uses the feeds as they are after the last one.
+ *
+ * What is loaded can be far more than a screenful (a page of every member), and drawing it all makes opening slow.
+ * So `items` holds only the latest rows of `loaded`; "load earlier" shows rows that are already here first. Rows
+ * written after the timeline was opened are always in it: a new one never pushes out the row being read at the top.
+ */
+export function useLoadEarlier(
+  conversationIds: string[],
+  feeds: Record<string, TMessage[]>,
+  pagers: Record<string, MemberPager>,
+  loaded: GroupItem[]
+): { items: GroupItem[]; loadEarlier: () => Promise<void>; loadingEarlier: boolean; canLoadEarlier: boolean } {
+  const [openedAt] = useState(() => Date.now());
+  const [limit, setLimit] = useState(EARLIER_ROWS);
+  const pastCount = useMemo(() => loaded.filter((item) => item.at <= openedAt).length, [loaded, openedAt]);
+  const hiddenCount = Math.max(0, pastCount - limit);
+  // `loaded` is in time order, so the rows left out are the first ones.
+  const items = useMemo(() => (hiddenCount > 0 ? loaded.slice(hiddenCount) : loaded), [hiddenCount, loaded]);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const job = useRef<{ target: number; steps: number; used: Set<MemberPager>; done: () => void } | null>(null);
+  const limitRef = useRef(limit);
+  limitRef.current = limit;
+  const finish = useCallback((): void => {
+    const current = job.current;
+    job.current = null;
+    setLoadingEarlier(false);
+    current?.done();
+  }, []);
+  const loadEarlier = useCallback((): Promise<void> => {
+    if (job.current) return Promise.resolve();
+    return new Promise((done) => {
+      const target = limitRef.current + EARLIER_ROWS;
+      job.current = { target, steps: 0, used: new Set(), done };
+      setLimit(target);
+      setLoadingEarlier(true);
+    });
+  }, []);
+  useEffect(() => {
+    const current = job.current;
+    if (!loadingEarlier || !current) return;
+    const list = conversationIds.flatMap((id) =>
+      pagers[id] ? [{ pager: pagers[id], messages: feeds[id] ?? [] }] : []
+    );
+    // A pager that was already used is replaced once its page has arrived; until then the last step is still running.
+    if (list.some(({ pager }) => pager.isLoadingBefore || current.used.has(pager))) return;
+    const next = feedsAtWindowStart(list.map((feed) => ({ ...feed, hasMoreBefore: feed.pager.hasMoreBefore })));
+    if (pastCount >= current.target || next.length === 0 || current.steps >= MAX_EARLIER_STEPS) {
+      finish();
+      return;
+    }
+    current.steps += 1;
+    for (const { pager } of next) current.used.add(pager);
+    void Promise.all(next.map(({ pager }) => pager.loadOlder())).then((loaded) => {
+      // A page that failed would be asked for again and again: stop, the button stays for another try.
+      if (job.current === current && loaded.includes(false)) finish();
+    });
+  }, [conversationIds, feeds, finish, loadingEarlier, pagers, pastCount]);
+  useEffect(
+    () => () => {
+      job.current?.done();
+      job.current = null;
+    },
+    []
+  );
+  const canLoadEarlier = useMemo(
+    () => hiddenCount > 0 || conversationIds.some((id) => pagers[id]?.hasMoreBefore),
+    [conversationIds, hiddenCount, pagers]
+  );
+  return { items, loadEarlier, loadingEarlier, canLoadEarlier };
+}
 
 /**
  * Out-of-usage notices of team members ("You've hit your weekly limit · resets …"). A member that ran out is muted

@@ -27,6 +27,7 @@ import { useProjectExplorerColumnWidth } from '@renderer/hooks/ui/useProjectExpl
 import { useResizableSplit } from '@renderer/hooks/ui/useResizableSplit';
 import { useProjectPreviewRegionWidth } from '@renderer/hooks/ui/useProjectPreviewRegionWidth';
 import { useProjectPanelCollapse } from '@renderer/hooks/ui/useProjectPanelCollapse';
+import { COLLAPSED_PROJECT_PANEL_PX } from '@renderer/pages/conversation/utils/layoutCalc';
 import { dispatchWorkspaceToggleEvent } from '@renderer/utils/workspace/workspaceEvents';
 import { MIN_PREVIEW_PANEL_PX } from '@renderer/pages/conversation/utils/layoutCalc';
 import { PreviewPanel } from '@renderer/pages/conversation/Preview';
@@ -193,7 +194,7 @@ const Layout: React.FC<{
     explorerActive
   );
   // P3: host-level collapse (project-scoped on desktop; overlay on mobile). The
-  // explorer stays mounted (width 0) on collapse, so it is not remounted.
+  // explorer stays mounted (hidden) on collapse, so it is not remounted.
   const { collapsed: explorerCollapsed } = useProjectPanelCollapse({
     projectId: currentProject,
     isMobile,
@@ -214,7 +215,7 @@ const Layout: React.FC<{
   const previewMaximized = previewRegionActive && isPreviewMaximized;
   const { widthPx: previewWidthPx, createDragHandle: createPreviewRegionDragHandle } = useProjectPreviewRegionWidth(
     mainRowWidth,
-    explorerCollapsed ? 0 : explorerWidthPx,
+    explorerCollapsed ? COLLAPSED_PROJECT_PANEL_PX : explorerWidthPx,
     previewRegionActive
   );
   const routeLayoutMountedRef = useRef(false);

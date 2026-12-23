@@ -37,7 +37,7 @@ use crate::scheduler::{TeammateManager, normalize_name};
 use crate::service::TeamSessionService;
 use crate::task_board::TaskBoard;
 use crate::team_run::{TeamRunManager, target_role_for};
-use crate::types::{MailboxMessage, MailboxMessageType, Team, TeamAgent, TeammateRole, TeammateStatus};
+use crate::types::{MailboxMessage, MailboxMessageType, Team, TeamAgent, TeammateRole, TeammateStatus, is_user_direct};
 use crate::work_coordinator::{
     CausalBinding, CommitResult, EnqueueCommit, EnqueueDisposition, EnqueueLease, EnqueueRequest,
     MAX_MESSAGE_DELIVERY_FAILURES, ObserveMessagesResult, ReconcileDecision, RuntimeConstraint, SlotWorkCoordinator,
@@ -1249,6 +1249,7 @@ impl TeamSession {
                 "agent {slot_id} is not active in team run {team_run_id}"
             )));
         }
+        let user_direct = self.is_user_direct_batch(&batch).await;
         if let Some(turn_id) = snapshot.active_turn_id {
             let agent = self.scheduler.get_agent(slot_id).await?;
             self.cancellation_port
@@ -1271,7 +1272,7 @@ impl TeamSession {
             );
         }
         self.work_coordinator.cancel_batch(&batch, "child_cancelled");
-        if snapshot.role == TeamRunTargetRole::Teammate {
+        if snapshot.role == TeamRunTargetRole::Teammate && !user_direct {
             self.notify_leader_child_interrupted(slot_id, reason).await?;
         }
         Ok(())
@@ -1290,6 +1291,7 @@ impl TeamSession {
         }
         let outcome = self.work_coordinator.pause_slot(slot_id);
         if let Some(target) = outcome.cancel_target {
+            let user_direct = self.is_user_direct_batch(&target.batch).await;
             if let Some(turn_id) = target.turn_id {
                 let agent = self.scheduler.get_agent(slot_id).await?;
                 self.cancellation_port
@@ -1312,11 +1314,34 @@ impl TeamSession {
                 );
             }
             self.work_coordinator.cancel_batch(&target.batch, "slot_paused");
-            if outcome.slot.role == TeamRunTargetRole::Teammate {
+            if outcome.slot.role == TeamRunTargetRole::Teammate && !user_direct {
                 self.notify_leader_child_interrupted(slot_id, reason).await?;
             }
         }
         Ok(())
+    }
+
+    /// True when every message `batch` claimed came from the user: a direct
+    /// exchange the lead has no part in. Unknown (rows already settled) counts as
+    /// team work, so the lead is never left waiting for a report.
+    async fn is_user_direct_batch(&self, batch: &WorkBatch) -> bool {
+        match self
+            .mailbox
+            .peek_unread_by_ids(&self.team.id, &batch.slot_id, &batch.mailbox_message_ids)
+            .await
+        {
+            Ok(rows) => rows.len() == batch.mailbox_message_ids.len() && is_user_direct(&rows),
+            Err(error) => {
+                warn!(
+                    team_id = %self.team.id,
+                    slot_id = %batch.slot_id,
+                    batch_id = %batch.batch_id,
+                    error = %error,
+                    "team batch origin unknown; treating it as team work"
+                );
+                false
+            }
+        }
     }
 
     async fn notify_leader_child_interrupted(&self, slot_id: &str, reason: Option<String>) -> Result<(), TeamError> {
@@ -3790,6 +3815,127 @@ mod tests {
                 .any(|message| message.id == queued.message_id)
         );
         release_tx.send(()).unwrap();
+        session.stop();
+    }
+
+    /// A session whose worker turn stays running until the returned sender fires.
+    async fn session_with_blocked_worker_turn() -> (
+        Arc<TeamSession>,
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+        let repo: Arc<dyn ITeamRepository> = Arc::new(MockTeamRepo::new());
+        let broadcaster: Arc<dyn EventBroadcaster> = Arc::new(NullBroadcaster);
+        let session = TeamSession::start(
+            make_team(),
+            repo,
+            broadcaster,
+            backend_path(),
+            empty_task_manager(),
+            Arc::new(BlockingRunningTurnPort::new(started_tx, release_rx)),
+            noop_cancellation_port(),
+            noop_projection_store(),
+            "user-test".into(),
+            Weak::<TeamSessionService>::new(),
+        )
+        .await
+        .unwrap();
+        let session = Arc::new(session);
+        register_test_event_loop(&session, "worker-1");
+        (session, started_rx, release_tx)
+    }
+
+    async fn wait_started(started_rx: tokio::sync::oneshot::Receiver<()>) {
+        tokio::time::timeout(std::time::Duration::from_secs(2), started_rx)
+            .await
+            .expect("worker turn should start")
+            .expect("start signal should be sent");
+    }
+
+    #[tokio::test]
+    async fn user_stopping_a_direct_question_does_not_involve_the_lead() {
+        let (session, started_rx, release_tx) = session_with_blocked_worker_turn().await;
+        let ack = session
+            .send_message_to_agent("worker-1", "a question for you alone", None)
+            .await
+            .unwrap();
+        wait_started(started_rx).await;
+
+        session
+            .pause_slot_work(&ack.run.team_run_id, "worker-1", Some("user_stop".into()))
+            .await
+            .unwrap();
+        release_tx.send(()).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+        assert!(
+            unread_ids(&session, "lead-1").await.is_empty(),
+            "stopping a direct question must leave no notice that wakes the lead"
+        );
+        session.stop();
+    }
+
+    #[tokio::test]
+    async fn user_stopping_work_the_lead_assigned_still_tells_the_lead() {
+        let (session, started_rx, release_tx) = session_with_blocked_worker_turn().await;
+        session
+            .send_agent_message_from_agent("lead-1", "worker-1", "assigned work", None)
+            .await
+            .unwrap();
+        wait_started(started_rx).await;
+        let run_id = session.team_run_manager.current_active_run_id().expect("active run");
+
+        session
+            .pause_slot_work(&run_id, "worker-1", Some("user_stop".into()))
+            .await
+            .unwrap();
+
+        assert_eq!(unread_ids(&session, "lead-1").await.len(), 1);
+        release_tx.send(()).unwrap();
+        session.stop();
+    }
+
+    /// The lead's message is folded into a turn the user started: the lead is
+    /// waiting for that answer, so the turn counts as team work.
+    #[tokio::test]
+    async fn direct_turn_that_also_handled_a_lead_message_reports_to_the_lead() {
+        let (session, started_rx, release_tx) = session_with_blocked_worker_turn().await;
+        session
+            .send_message_to_agent("worker-1", "user question", None)
+            .await
+            .unwrap();
+        wait_started(started_rx).await;
+        let from_lead = session
+            .mailbox
+            .write(
+                "t1",
+                "worker-1",
+                "lead-1",
+                MailboxMessageType::Message,
+                "also this",
+                None,
+            )
+            .await
+            .unwrap();
+        let batch_id = session
+            .work_coordinator
+            .active_batch_id("worker-1")
+            .expect("active batch");
+        session
+            .observe_agent_messages("worker-1", &batch_id, &[from_lead.id])
+            .await
+            .unwrap();
+
+        release_tx.send(()).unwrap();
+        for _ in 0..100 {
+            if !unread_ids(&session, "lead-1").await.is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(unread_ids(&session, "lead-1").await.len(), 1);
         session.stop();
     }
 

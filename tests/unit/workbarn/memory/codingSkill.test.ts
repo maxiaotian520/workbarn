@@ -3,6 +3,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   CODING_SKILL,
+  LESSONS_FILE,
   LESSONS_MARKER,
   MAX_LESSONS,
   currentLessons,
@@ -10,7 +11,9 @@ import {
   librarySkillDir,
   mergeLessons,
   parseLessons,
+  renderLessons,
   renderSkill,
+  splitOldSkill,
   writeLessons,
   type LessonDraft,
 } from '@/process/services/workbarn/memory/coding/skill';
@@ -43,8 +46,13 @@ const draft = (title: string, extra: Partial<LessonDraft> = {}): LessonDraft => 
 describe('coding skill file', () => {
   it('renders a valid skill and reads its lessons back', () => {
     const lessons = mergeLessons([], [draft('先找状态来源'), draft('改完跑真实窗口')], '2026-11-07');
-    const text = renderSkill(lessons);
-    expect(text.startsWith(`---\nname: ${CODING_SKILL}\ndescription: `)).toBe(true);
+    const index = renderSkill(lessons);
+    expect(index.startsWith(`---\nname: ${CODING_SKILL}\ndescription: `)).toBe(true);
+    // SKILL.md lists the titles only; the lessons themselves are in the file next to it.
+    expect(index).toContain('- C001 先找状态来源\n- C002 改完跑真实窗口\n');
+    expect(index).toContain(LESSONS_FILE);
+    expect(index).not.toContain('- 场景：');
+    const text = renderLessons(lessons);
     expect(text).toContain(LESSONS_MARKER);
     const parsed = parseLessons(text);
     expect(parsed.map((lesson) => lesson.id)).toEqual(['C001', 'C002']);
@@ -54,7 +62,7 @@ describe('coding skill file', () => {
   });
 
   it('keeps hand-edited lessons and replaces a merged one in place of the old', () => {
-    const edited = renderSkill(mergeLessons([], [draft('A'), draft('B')], '2026-11-01')).replace(
+    const edited = renderLessons(mergeLessons([], [draft('A'), draft('B')], '2026-11-01')).replace(
       '- 场景：修界面 bug',
       '- 场景：用户自己改过的场景'
     );
@@ -76,7 +84,7 @@ describe('coding skill file', () => {
     const knowledge = path.join(root, 'knowledge');
     const database = path.join(root, 'desktop', 'workbarn', 'workbarn-backend.db');
     const canonical = ensureCanonicalSkill(knowledge);
-    expect(parseLessons(fs.readFileSync(path.join(canonical, 'SKILL.md'), 'utf8'))).toEqual([]);
+    expect(parseLessons(fs.readFileSync(path.join(canonical, LESSONS_FILE), 'utf8'))).toEqual([]);
     // Not imported yet: only Workbarn's own copy is written.
     writeLessons(knowledge, database, mergeLessons([], [draft('A')], '2026-11-07'));
     expect(fs.existsSync(librarySkillDir(database))).toBe(false);
@@ -85,13 +93,30 @@ describe('coding skill file', () => {
     fs.mkdirSync(librarySkillDir(database), { recursive: true });
     fs.writeFileSync(
       path.join(librarySkillDir(database), 'SKILL.md'),
-      renderSkill(mergeLessons([], [draft('Library')], '2026-11-07'))
+      // The older layout: every lesson in SKILL.md itself.
+      renderLessons(mergeLessons([], [draft('Library')], '2026-11-07'))
     );
     const lessons = currentLessons(knowledge, database);
     expect(lessons.map((lesson) => lesson.title)).toEqual(['Library']);
     writeLessons(knowledge, database, mergeLessons(lessons, [draft('New')], '2026-11-08'));
-    for (const file of [path.join(canonical, 'SKILL.md'), path.join(librarySkillDir(database), 'SKILL.md')])
-      expect(parseLessons(fs.readFileSync(file, 'utf8')).map((lesson) => lesson.title)).toEqual(['Library', 'New']);
+    for (const directory of [canonical, librarySkillDir(database)])
+      expect(
+        parseLessons(fs.readFileSync(path.join(directory, LESSONS_FILE), 'utf8')).map((lesson) => lesson.title)
+      ).toEqual(['Library', 'New']);
+  });
+
+  it('moves the lessons of an older SKILL.md to lessons.md once, without losing any', () => {
+    const directory = temp();
+    const lessons = mergeLessons([], [draft('A'), draft('B')], '2026-11-07');
+    fs.writeFileSync(path.join(directory, 'SKILL.md'), renderLessons(lessons));
+    splitOldSkill(directory);
+    const file = path.join(directory, LESSONS_FILE);
+    expect(parseLessons(fs.readFileSync(file, 'utf8'))).toEqual(lessons);
+    expect(fs.readFileSync(path.join(directory, 'SKILL.md'), 'utf8')).toBe(renderSkill(lessons));
+    // A hand edit in lessons.md afterwards stays.
+    fs.writeFileSync(file, renderLessons(lessons.slice(1)));
+    splitOldSkill(directory);
+    expect(parseLessons(fs.readFileSync(file, 'utf8')).map((lesson) => lesson.title)).toEqual(['B']);
   });
 });
 
@@ -110,7 +135,7 @@ describe('Code mode rules', () => {
 
 describe('review output', () => {
   it('keeps complete drafts only and ignores unknown merge targets', () => {
-    const existing = parseLessons(renderSkill(mergeLessons([], [draft('A')], '2026-11-07')));
+    const existing = parseLessons(renderLessons(mergeLessons([], [draft('A')], '2026-11-07')));
     const drafts = validateReview(
       {
         lessons: [

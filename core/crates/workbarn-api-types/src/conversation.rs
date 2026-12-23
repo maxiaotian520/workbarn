@@ -1,8 +1,8 @@
+use serde::{Deserialize, Serialize};
 use workbarn_common::{
     AgentType, ConversationSource, ConversationStatus, MessagePosition, MessageStatus, MessageType, PaginatedResult,
     ProviderWithModel, TimestampMs,
 };
-use serde::{Deserialize, Serialize};
 
 use crate::acp::AcpConfigOptionDto;
 use crate::agent_build_extra::SessionMcpServer;
@@ -280,6 +280,8 @@ pub struct ListMessagesQuery {
     pub after: Option<String>,
     pub anchor_message_id: Option<String>,
     pub content_mode: Option<String>,
+    /// `chat`: only the rows a merged chat timeline shows (no tool calls or thinking).
+    pub view: Option<String>,
 }
 
 /// Body for `PATCH /api/conversations/:id/artifacts/:artifact_id`.

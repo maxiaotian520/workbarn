@@ -18,7 +18,7 @@ use crate::ports::{
 use crate::scheduler::TeammateManager;
 use crate::session::{PrepareBatchResult, TeamSession, WakeInput};
 use crate::team_run::target_role_for;
-use crate::types::TeammateStatus;
+use crate::types::{TeammateStatus, USER_SENDER_ID, is_user_direct};
 use crate::work_coordinator::{BatchFailureResult, CommitResult, StartCommitResult, WorkBatch};
 use crate::work_source::WorkSource;
 
@@ -206,6 +206,9 @@ async fn execute_and_finalize(ctx: &AgentLoopContext, batch: WorkBatch, input: W
         .iter()
         .map(|message| message.id.clone())
         .collect::<Vec<_>>();
+    // The user talking to this member directly is not something the lead asked for,
+    // so the lead is not told about it, and above all not woken by it.
+    let user_direct = is_user_direct(&input.unread);
     let started_seen = Arc::new(AtomicBool::new(false));
     let coordinator = ctx.session.work_coordinator().clone();
     let cancellation_port = ctx.session.cancellation_port().clone();
@@ -320,7 +323,7 @@ async fn execute_and_finalize(ctx: &AgentLoopContext, batch: WorkBatch, input: W
                     );
                 }
                 let _ = ctx.scheduler.set_status(&ctx.slot_id, TeammateStatus::Idle).await;
-                finalize_scheduler_turn(ctx).await;
+                finalize_scheduler_turn(ctx, user_direct).await;
                 return ExecuteResult::ContinueDraining;
             }
             warn!(
@@ -331,18 +334,20 @@ async fn execute_and_finalize(ctx: &AgentLoopContext, batch: WorkBatch, input: W
                 "agent turn start failed"
             );
             let failure = ctx.session.work_coordinator().fail_batch(&batch, "turn_start_failed");
-            finalize_failed_delivery(ctx, &batch, &failure).await;
+            finalize_failed_delivery(ctx, &batch, &failure, user_direct).await;
             let _ = ctx.scheduler.set_status(&ctx.slot_id, TeammateStatus::Error).await;
             return ExecuteResult::ContinueDraining;
         }
     };
 
+    let mut consumed_team_message = false;
     let (terminal_status, terminal_team_run_ids) = if ctx.session.work_coordinator().is_batch_cancelled(&batch) {
         let _ = ctx.scheduler.set_status(&ctx.slot_id, TeammateStatus::Idle).await;
         (None, batch.team_run_ids.clone())
     } else if outcome.status.is_success() {
         let completion = ctx.session.work_coordinator().complete_batch_with_ack(&batch);
         if completion.commit_result == CommitResult::Committed {
+            consumed_team_message = observed_team_message(ctx, &batch, &completion.ack_message_ids).await;
             mark_message_ids_read(ctx, &batch, &completion.ack_message_ids).await;
         }
         (
@@ -351,7 +356,7 @@ async fn execute_and_finalize(ctx: &AgentLoopContext, batch: WorkBatch, input: W
         )
     } else {
         let failure = ctx.session.work_coordinator().fail_batch(&batch, "turn_failed");
-        finalize_failed_delivery(ctx, &batch, &failure).await;
+        finalize_failed_delivery(ctx, &batch, &failure, user_direct).await;
         let _ = ctx.scheduler.set_status(&ctx.slot_id, TeammateStatus::Error).await;
         (
             (failure.commit_result == CommitResult::Committed).then_some(TeamRunStatus::Failed),
@@ -378,12 +383,49 @@ async fn execute_and_finalize(ctx: &AgentLoopContext, batch: WorkBatch, input: W
         }
     }
 
-    finalize_scheduler_turn(ctx).await;
+    finalize_scheduler_turn(ctx, user_direct && !consumed_team_message).await;
     ExecuteResult::ContinueDraining
 }
 
-async fn finalize_scheduler_turn(ctx: &AgentLoopContext) {
-    match ctx.scheduler.finalize_turn(&ctx.slot_id).await {
+/// Whether the turn also handled messages from other members that it read itself
+/// (`team_read_messages`) on top of the ones it was started with. Must run before
+/// the rows are marked read. When in doubt the answer is yes, so the lead still
+/// hears about work it handed out.
+async fn observed_team_message(ctx: &AgentLoopContext, batch: &WorkBatch, ack_message_ids: &[String]) -> bool {
+    let observed = ack_message_ids
+        .iter()
+        .filter(|id| !batch.mailbox_message_ids.contains(id))
+        .cloned()
+        .collect::<Vec<_>>();
+    if observed.is_empty() {
+        return false;
+    }
+    match ctx
+        .mailbox
+        .peek_unread_by_ids(&ctx.team_id, &ctx.slot_id, &observed)
+        .await
+    {
+        Ok(rows) => rows.len() != observed.len() || !is_user_direct(&rows),
+        Err(error) => {
+            warn!(
+                team_id = %ctx.team_id,
+                slot_id = %ctx.slot_id,
+                batch_id = %batch.batch_id,
+                error = %error,
+                "origin of observed team messages unknown; treating the turn as team work"
+            );
+            true
+        }
+    }
+}
+
+async fn finalize_scheduler_turn(ctx: &AgentLoopContext, user_direct: bool) {
+    let finalized = if user_direct {
+        ctx.scheduler.mark_idle_after_user_turn(&ctx.slot_id).await
+    } else {
+        ctx.scheduler.finalize_turn(&ctx.slot_id).await
+    };
+    match finalized {
         Ok(Some(wake_target)) if wake_target != ctx.slot_id => {
             if let Err(error) = ctx
                 .session
@@ -409,7 +451,12 @@ async fn finalize_scheduler_turn(ctx: &AgentLoopContext) {
     }
 }
 
-async fn finalize_failed_delivery(ctx: &AgentLoopContext, batch: &WorkBatch, failure: &BatchFailureResult) {
+async fn finalize_failed_delivery(
+    ctx: &AgentLoopContext,
+    batch: &WorkBatch,
+    failure: &BatchFailureResult,
+    user_direct: bool,
+) {
     if failure.exhausted_message_ids.is_empty() {
         return;
     }
@@ -421,6 +468,11 @@ async fn finalize_failed_delivery(ctx: &AgentLoopContext, batch: &WorkBatch, fai
         "team batch delivery retry limit reached; messages abandoned and slot paused"
     );
     mark_message_ids_read(ctx, batch, &failure.exhausted_message_ids).await;
+    // The user sees a failed direct message in the chat they sent it from. The lead
+    // only needs to know when its own work is stuck behind the pause.
+    if user_direct && !has_unread_team_message(ctx).await {
+        return;
+    }
     // The slot is now paused and only a user or lead intervention can resume it,
     // so the lead has to hear about it or it will wait on a teammate forever.
     if let Err(error) = ctx
@@ -435,6 +487,16 @@ async fn finalize_failed_delivery(ctx: &AgentLoopContext, batch: &WorkBatch, fai
             error = %error,
             "team delivery exhaustion notice to lead failed"
         );
+    }
+}
+
+/// Whether work from another member still waits for this slot (yes when unknown).
+async fn has_unread_team_message(ctx: &AgentLoopContext) -> bool {
+    match ctx.mailbox.peek_unread(&ctx.team_id, &ctx.slot_id).await {
+        Ok(rows) => rows
+            .iter()
+            .any(|row| row.from_agent_id != USER_SENDER_ID && row.from_agent_id != ctx.slot_id),
+        Err(_) => true,
     }
 }
 

@@ -7,10 +7,10 @@ import { WORKBARN_CONTEXT_START, WORKBARN_CONTEXT_END, stripWorkbarnContext } fr
 import { MAIL_SCOPE, MemoryStore } from './MemoryStore';
 import { MemoryIntelligence } from './intelligence';
 import { archiveSnapshot, leaseHolder, type WorkerLease } from './archive';
-import { idleQuery, readStrongSearchRules, type ContextEntry } from './context';
+import { idleQuery, readStrongSearchRules, STRONG_SEARCH_FILE, type ContextEntry } from './context';
 import { object, safePath, readJson } from './io';
 import { readCodeRules } from './coding/rules';
-import { CODING_SKILL, ensureCanonicalSkill, librarySkillDir } from './coding/skill';
+import { CODING_SKILL, ensureCanonicalSkill, librarySkillDir, splitOldSkill } from './coding/skill';
 import { backendCaller, codexImportDirectory, runCodexImport, takeHandoff } from '../workspace/codexImport';
 import {
   BROWSER_SERVER_NAME,
@@ -49,6 +49,8 @@ const withBlock = (
 /** A message to a team: to its Leader, to one member, or one that interrupts a member (that one sends `message`). */
 const TEAM_SEND = /^\/api\/teams\/([a-zA-Z0-9_-]+)\/(?:messages|agents\/[^/]+\/(messages|interrupt))$/;
 const STRONG_SEARCH_INTRO = 'Workbarn strong search rules for this conversation (the user switched 「强力搜索」 on):\n';
+/** The full rules (about 2k tokens) ride with the first message and every tenth after it; the rest carry a reminder. */
+const STRONG_SEARCH_FULL_EVERY = 10;
 
 export class KnowledgeService {
   readonly store: MemoryStore;
@@ -62,6 +64,8 @@ export class KnowledgeService {
   memoryCallerLinked?: (key: string, conversationId: string) => void;
   readonly database: string;
   memoryBudgetMs = MEMORY_BUDGET_MS;
+  /** Strong search rules already given per conversation, and how many messages carried them since. */
+  private readonly strongSearchSent = new Map<string, { rules: string; count: number }>();
   constructor(
     readonly root: string,
     readonly desktopData: string,
@@ -199,8 +203,12 @@ export class KnowledgeService {
    * reviewer keeps both copies up to date afterwards). Returns the skill names to enable, or none when importing fails.
    */
   private async codingSkills(): Promise<string[]> {
-    if (fs.existsSync(path.join(librarySkillDir(this.database), 'SKILL.md'))) return [CODING_SKILL];
+    const library = librarySkillDir(this.database);
     try {
+      if (fs.existsSync(path.join(library, 'SKILL.md'))) {
+        splitOldSkill(library);
+        return [CODING_SKILL];
+      }
       await this.backendPost('/api/skills/import', { skill_path: ensureCanonicalSkill(this.store.base) });
       return [CODING_SKILL];
     } catch (error) {
@@ -380,12 +388,13 @@ export class KnowledgeService {
     const mailChat = typeof conversationExtra.workbarn_inbox === 'string' && conversationExtra.workbarn_inbox;
     const workspace = conversationExtra.workspace;
     const autoScope = this.autoScope(conversationExtra);
-    // 「强力搜索」 is switched on the conversation the user sees (its root); its rules ride with every message.
-    const search = (await this.strongSearchOn(conversationExtra))
-      ? STRONG_SEARCH_INTRO + readStrongSearchRules(this.store.base)
-      : '';
+    // 「强力搜索」 is switched on the conversation the user sees (its root).
+    const search =
+      !body.content.trimStart().startsWith('/') && (await this.strongSearchOn(conversationExtra))
+        ? this.strongSearchBlock(match[1])
+        : '';
     if (!autoScope && !mailChat && (typeof workspace !== 'string' || !workspace))
-      return search && !body.content.trimStart().startsWith('/') ? withBlock(body, search) : input;
+      return search ? withBlock(body, search) : input;
     const project = autoScope
       ? this.store.project(autoScope)
       : mailChat
@@ -430,6 +439,16 @@ export class KnowledgeService {
       return input;
     }
     return withBlock(body, STRONG_SEARCH_INTRO + readStrongSearchRules(this.store.base), key);
+  }
+  /** The strong search rules for one message: in full now and then, else one line that says where they are. */
+  private strongSearchBlock(conversation: string): string {
+    const rules = readStrongSearchRules(this.store.base);
+    const sent = this.strongSearchSent.get(conversation);
+    // Rules edited meanwhile are given in full again.
+    const count = sent?.rules === rules ? sent.count : 0;
+    this.strongSearchSent.set(conversation, { rules, count: count + 1 });
+    if (count % STRONG_SEARCH_FULL_EVERY === 0) return STRONG_SEARCH_INTRO + rules;
+    return `「强力搜索」 is still on: the strong search rules given earlier in this conversation apply to every question that needs information from outside. If they are no longer in your context, read ${path.join(this.store.base, STRONG_SEARCH_FILE)} before searching.`;
   }
   /**
    * Whether 「强力搜索」 is on for the conversation a message is sent in. The switch is stored on the root: a part

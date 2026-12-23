@@ -30,6 +30,7 @@ import {
   loadConversationAnchorWindow,
   loadConversationMessagePage,
   loadLatestConversationMessages,
+  type MessageView,
 } from '@/renderer/utils/chat/messagePagination';
 
 const [useMessageList, MessageListProvider, useUpdateMessageList] = createContext([] as TMessage[]);
@@ -1048,7 +1049,7 @@ export const useReplaceWithAnchorWindow = () => {
   );
 };
 
-export const useLoadPreviousMessagePage = (conversationId?: string) => {
+export const useLoadPreviousMessagePage = (conversationId?: string, view?: MessageView) => {
   const pagination = useMessagePaginationState();
   const setPagination = useUpdateMessagePaginationState();
   const prependHistoryPage = usePrependHistoryPage();
@@ -1066,6 +1067,7 @@ export const useLoadPreviousMessagePage = (conversationId?: string) => {
         limit: DEFAULT_MESSAGE_PAGE_LIMIT,
         before: pagination.oldestCursor,
         contentMode: 'compact',
+        view,
       });
       const messages = page.items.map(normalizeDbMessage);
       prependHistoryPage(messages);
@@ -1090,6 +1092,7 @@ export const useLoadPreviousMessagePage = (conversationId?: string) => {
     pagination.oldestCursor,
     prependHistoryPage,
     setPagination,
+    view,
   ]);
 };
 
@@ -1127,7 +1130,7 @@ export const useLoadAnchorMessageWindow = (conversationId?: string) => {
   );
 };
 
-export const useMessageLstCache = (key: string) => {
+export const useMessageLstCache = (key: string, view?: MessageView) => {
   const update = useUpdateMessageList();
   const list = useMessageList();
   const setLoading = useUpdateMessageListLoading();
@@ -1144,6 +1147,7 @@ export const useMessageLstCache = (key: string) => {
     const result = await loadLatestConversationMessages(key, {
       limit: DEFAULT_MESSAGE_PAGE_LIMIT,
       contentMode: 'compact',
+      view,
     });
     const messages = result?.items?.map(normalizeDbMessage);
     if (messages && Array.isArray(messages)) {
@@ -1159,7 +1163,7 @@ export const useMessageLstCache = (key: string) => {
       return messages;
     }
     return [];
-  }, [key, setPagination, update]);
+  }, [key, setPagination, update, view]);
 
   useEffect(() => {
     if (!key) return;

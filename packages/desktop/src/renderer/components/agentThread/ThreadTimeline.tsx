@@ -8,6 +8,7 @@ import MemberFeed, { type MemberPager } from '@renderer/pages/team/groupChat/Mem
 import {
   buildGroupTimeline,
   loadedWindowStart,
+  useLoadEarlier,
   withinLoadedWindow,
 } from '@renderer/pages/team/groupChat/timelineItems';
 import type { Part } from './agentThread';
@@ -81,9 +82,8 @@ export default function ThreadTimeline({ parts }: { parts: Part[] }): React.Reac
       ),
     [parts, t]
   );
-  const list = Object.values(pagers);
   // Show only the time every part has loaded, so older rows arrive at the top when "load earlier" is used.
-  const shown = useMemo(
+  const loaded = useMemo(
     () =>
       withinLoadedWindow(
         items,
@@ -96,13 +96,8 @@ export default function ThreadTimeline({ parts }: { parts: Part[] }): React.Reac
       ),
     [items, members, feeds, pagers]
   );
-  const loadEarlier = useCallback(async (): Promise<void> => {
-    await Promise.all(
-      Object.values(pagers)
-        .filter((pager) => pager.hasMoreBefore && !pager.isLoadingBefore)
-        .map((pager) => pager.loadOlder())
-    );
-  }, [pagers]);
+  const partIds = useMemo(() => members.map((member) => member.conversationId), [members]);
+  const { items: shown, loadEarlier, loadingEarlier, canLoadEarlier } = useLoadEarlier(partIds, feeds, pagers, loaded);
   return (
     <>
       {parts.map((part) => (
@@ -113,8 +108,8 @@ export default function ThreadTimeline({ parts }: { parts: Part[] }): React.Reac
         assistants={assistants}
         workingSlotIds={[]}
         colorOf={() => 'var(--color-text-2)'}
-        canLoadEarlier={list.some((pager) => pager.hasMoreBefore)}
-        loadingEarlier={list.some((pager) => pager.isLoadingBefore)}
+        canLoadEarlier={canLoadEarlier}
+        loadingEarlier={loadingEarlier}
         onLoadEarlier={loadEarlier}
         settingOf={settingOf}
       />

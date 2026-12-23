@@ -1,5 +1,5 @@
-use workbarn_common::{PaginatedResult, TimestampMs};
 use serde::{Deserialize, Serialize};
+use workbarn_common::{PaginatedResult, TimestampMs};
 
 use crate::error::DbError;
 use crate::models::{
@@ -140,6 +140,17 @@ pub trait IConversationRepository: Send + Sync {
         conv_id: &str,
         params: &MessagePageParams,
     ) -> Result<MessagePageResult, DbError>;
+
+    /// Like `list_messages_page`, but only the rows a merged chat timeline shows (text, tips, permission and question
+    /// cards). Tool calls and thinking do not use up the page, so a busy agent's page still holds its messages.
+    async fn list_chat_messages_page(
+        &self,
+        user_id: &str,
+        conv_id: &str,
+        params: &MessagePageParams,
+    ) -> Result<MessagePageResult, DbError> {
+        self.list_messages_page(user_id, conv_id, params).await
+    }
 
     /// Returns a single message scoped to a conversation.
     async fn get_message(

@@ -52,6 +52,7 @@ import {
   buildGroupTimeline,
   latestQuotaNotice,
   loadedWindowStart,
+  useLoadEarlier,
   withinLoadedWindow,
   withoutQuotaNotices,
   type GroupItem,
@@ -305,12 +306,9 @@ export default function GroupChatPane({
     for (const part of sourceIds) moveSendBoxDraft(part, activeConversationId, activeDraftType);
   }, [activeConversationId, activeDraftType, sourceIds]);
 
-  const memberPagers = feedMembers.map((member) => pagers[member.conversationId]).filter(Boolean);
-  const canLoadEarlier = memberPagers.some((pager) => pager.hasMoreBefore);
-  const loadingEarlier = memberPagers.some((pager) => pager.isLoadingBefore);
   // The timeline shows only the time every member has loaded (catch-up context above still reads all loaded rows),
   // so older rows arrive at the top when "load earlier" is used instead of in the middle.
-  const shownItems = useMemo(
+  const loadedItems = useMemo(
     () =>
       withinLoadedWindow(
         items,
@@ -323,14 +321,13 @@ export default function GroupChatPane({
       ),
     [items, feedMembers, feeds, pagers]
   );
-  // Older history comes one page per member at a time, so the merged timeline stays in order as it grows upwards.
-  const loadEarlier = useCallback(async (): Promise<void> => {
-    await Promise.all(
-      Object.values(pagers)
-        .filter((pager) => pager.hasMoreBefore && !pager.isLoadingBefore)
-        .map((pager) => pager.loadOlder())
-    );
-  }, [pagers]);
+  const feedIds = useMemo(() => feedMembers.map((member) => member.conversationId), [feedMembers]);
+  const {
+    items: shownItems,
+    loadEarlier,
+    loadingEarlier,
+    canLoadEarlier,
+  } = useLoadEarlier(feedIds, feeds, pagers, loadedItems);
 
   const roundErrorText = useCallback(
     (error: unknown): string =>

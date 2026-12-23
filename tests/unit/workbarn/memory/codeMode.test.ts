@@ -188,7 +188,7 @@ describe('「强力搜索」 on the send path', () => {
     );
   }
 
-  it('sends the rules with every message of a conversation that has it on, including its later parts', async () => {
+  it('sends the rules in a conversation that has it on, including its later parts', async () => {
     const { knowledge, workspace } = setup();
     stub(workspace);
     const sent = await Promise.all(['strong', 'part', 'worker'].map((id) => prepareSend(knowledge, id, '帮我查一下')));
@@ -205,6 +205,19 @@ describe('「强力搜索」 on the send path', () => {
     expect(await prepareSend(knowledge, 'orphan', '普通对话')).not.toContain('strong search rules');
     expect(await prepareSend(knowledge, 'loose', '/compact')).toBe('/compact');
     expect(await prepareSend(knowledge, 'strong', '/compact')).toBe('/compact');
+  });
+
+  it('gives the full rules once and then a reminder, with the full text again every tenth message', async () => {
+    const { knowledge, workspace } = setup();
+    stub(workspace);
+    const sent: string[] = [];
+    for (let index = 0; index < 11; index++) sent.push(await prepareSend(knowledge, 'strong', '还有呢'));
+    const full = sent.map((content) => content.includes('用当地语言去当地的地方'));
+    expect(full).toEqual([true, ...Array.from({ length: 9 }, () => false), true]);
+    expect(sent[1]).toContain('「强力搜索」 is still on');
+    expect(sent[1]).toContain('strong-search.md');
+    // Each conversation counts for itself.
+    expect(await prepareSend(knowledge, 'part', '还有呢')).toContain('用当地语言去当地的地方');
   });
 
   it('sends the rules with group chat messages when the team has it on (stored with its Leader)', async () => {

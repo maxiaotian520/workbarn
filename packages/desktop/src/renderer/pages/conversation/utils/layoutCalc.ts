@@ -5,6 +5,8 @@ export const WORKSPACE_HEADER_HEIGHT = 32;
 export const MIN_CHAT_PANEL_PX = 360;
 export const MIN_PREVIEW_PANEL_PX = 340;
 export const MIN_WORKSPACE_PANEL_PX = 220;
+/** Width of the strip that stays visible when the project panel is collapsed; it holds the expand button. */
+export const COLLAPSED_PROJECT_PANEL_PX = 36;
 export const MAX_WORKSPACE_PANEL_PX = 500;
 export const DEFAULT_WORKSPACE_PANEL_PX = 260;
 /**

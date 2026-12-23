@@ -18,12 +18,15 @@
  */
 
 import { Button, Input, Message, Modal, Spin, Tooltip } from '@arco-design/web-react';
-import { FoldUpOne, FolderPlus, Refresh } from '@icon-park/react';
+import { ExpandLeft, FoldUpOne, FolderPlus, Refresh } from '@icon-park/react';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 
-import { dispatchWorkspaceHasFilesEvent } from '@/renderer/utils/workspace/workspaceEvents';
+import {
+  dispatchWorkspaceHasFilesEvent,
+  dispatchWorkspaceToggleEvent,
+} from '@/renderer/utils/workspace/workspaceEvents';
 
 import { ipcBridge } from '@/common';
 import { isBackendHttpError } from '@/common/adapter/httpBridge';
@@ -523,10 +526,9 @@ export const ExplorerContainer: React.FC<ExplorerContainerProps> = ({ projectId 
   return (
     <div className='h-full flex flex-col min-h-0'>
       {/* Host component-switcher tab bar: 文件 = explorer, 变更 = source control.
-          Tabs are left-aligned and scroll horizontally when they overflow; the
-          attach + open-externally cluster is pinned right (flex-shrink-0) with
-          container padding, so it never scrolls with the tabs nor clips at narrow
-          widths.
+          The collapse button comes first, then the left-aligned tabs; the attach +
+          open-externally cluster is pinned right. When one row is too narrow for
+          all of them, the cluster wraps to a second row, so no tab is cut off.
 
           左内边距 12px 是本面板的对齐基准线，三处必须一致（见下方 SearchPanel 与
           arco-override.css 的 .workspace-tree 规则）：外框一律从 12px 起，框内内容
@@ -539,12 +541,22 @@ export const ExplorerContainer: React.FC<ExplorerContainerProps> = ({ projectId 
           text / search icon / tree arrow) starts at 20px. 12px is not arbitrary —
           the sider's resize handle covers the leftmost 12px and sits above this
           content, so anything placed to its left cannot be clicked. */}
-      <div className='flex items-center gap-4px ps-12px pe-8px py-4px flex-shrink-0 border-b border-[var(--bg-3)]'>
-        <div className='flex items-center gap-2px overflow-x-auto flex-1 min-w-0'>
+      <div className='flex flex-wrap items-center gap-4px ps-12px pe-8px py-4px flex-shrink-0 border-b border-[var(--bg-3)]'>
+        <Tooltip content={t('conversation.explorer.hidePanel')} mini position='bl'>
+          <Button
+            type='text'
+            size='small'
+            className='flex items-center justify-center flex-shrink-0'
+            icon={<ExpandLeft theme='outline' size='16' />}
+            aria-label={t('conversation.explorer.hidePanel')}
+            onClick={() => dispatchWorkspaceToggleEvent()}
+          />
+        </Tooltip>
+        <div className='flex items-center gap-2px overflow-x-auto flex-auto min-w-0'>
           {tabButton('files', t('conversation.explorer.tabs.files'))}
           {tabButton('changes', t('conversation.explorer.tabs.changes'))}
         </div>
-        <div className='flex items-center gap-2px flex-shrink-0'>
+        <div className='flex items-center gap-2px flex-shrink-0 ms-auto'>
           {/* Right cluster order (VS Code parity): project-scope actions first (add
               folder, open workspace), then view actions grouped at the far right
               (refresh, collapse-all). Refresh shows on both tabs (tab-scoped

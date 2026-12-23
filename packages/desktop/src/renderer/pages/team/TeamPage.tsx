@@ -804,6 +804,7 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
         runtimeStatus={warmupRuntimeStatus}
         colorOf={colorOf}
         onRetry={onRetryWarmup}
+        historyVisible={viewMode === 'group'}
       />
       {viewMode === 'group' ? (
         // Group chat: one screen, every member's messages in one timeline; the top tab picks who you talk to.

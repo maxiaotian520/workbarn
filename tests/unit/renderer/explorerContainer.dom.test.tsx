@@ -31,6 +31,7 @@ vi.mock('@/common', () => ({
 
 import { ExplorerContainer } from '@/renderer/pages/conversation/explorer/ExplorerContainer';
 import { resetExplorerStoreForTest } from '@/renderer/pages/conversation/explorer/explorerStore';
+import { WORKSPACE_TOGGLE_EVENT } from '@/renderer/utils/workspace/workspaceEvents';
 
 const entry = (over: Partial<ProjectEntryDto>): ProjectEntryDto => ({
   pe_id: 'peA',
@@ -134,6 +135,21 @@ describe('ExplorerContainer data integration', () => {
     const row = title.closest('[data-runtime-status]');
     expect(row?.getAttribute('data-runtime-status')).toBe('available');
     expect(row?.className).not.toContain('text-t-secondary');
+  });
+
+  it('has a collapse button before the tabs that requests a panel toggle', async () => {
+    projectGet.mockResolvedValue(detail([entry({ pe_id: 'peA', display_name: 'Root Alpha' })]));
+    const onToggle = vi.fn();
+    window.addEventListener(WORKSPACE_TOGGLE_EVENT, onToggle);
+    renderContainer('p1');
+    await screen.findByText('Root Alpha');
+
+    const hide = screen.getByLabelText('conversation.explorer.hidePanel');
+    const filesTab = screen.getByText('conversation.explorer.tabs.files');
+    expect(hide.compareDocumentPosition(filesTab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(hide);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    window.removeEventListener(WORKSPACE_TOGGLE_EVENT, onToggle);
   });
 
   it('switches to the Changes tab without unmounting the explorer (kept mounted)', async () => {

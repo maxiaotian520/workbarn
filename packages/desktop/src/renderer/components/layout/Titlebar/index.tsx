@@ -136,8 +136,8 @@ const Titlebar: React.FC<TitlebarProps> = ({ workspaceAvailable }) => {
   const showWorkspaceButton = workspaceAvailable;
 
   const workspaceTooltip = workspaceCollapsed
-    ? t('common.expandMore', { defaultValue: 'Expand workspace' })
-    : t('common.collapse', { defaultValue: 'Collapse workspace' });
+    ? t('conversation.explorer.showPanel')
+    : t('conversation.explorer.hidePanel');
   const backToChatTooltip = t('common.back', { defaultValue: 'Back to Chat' });
   const feedbackTooltip = t('conversation.welcome.quickActionFeedback', { defaultValue: 'Report Issue' });
   const isSettingsRoute = isSettingsPath(location.pathname);
@@ -428,6 +428,7 @@ const Titlebar: React.FC<TitlebarProps> = ({ workspaceAvailable }) => {
             className={classNames('app-titlebar__button', layout?.isMobile && 'app-titlebar__button--mobile')}
             onClick={handleWorkspaceToggle}
             aria-label={workspaceTooltip}
+            title={workspaceTooltip}
           >
             {workspaceCollapsed ? (
               <ExpandRight theme='outline' size={iconSize} fill='currentColor' />

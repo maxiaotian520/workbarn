@@ -11,12 +11,16 @@ import type { TMessage } from '@/common/chat/chatLib';
 
 export type MessageContentMode = 'compact' | 'full';
 
+/** `chat`: pages hold only the rows a merged chat timeline shows, so tool calls do not use them up. */
+export type MessageView = 'chat';
+
 export type LoadConversationMessagePageOptions = {
   limit?: number;
   before?: string;
   after?: string;
   anchorMessageId?: string;
   contentMode?: MessageContentMode;
+  view?: MessageView;
 };
 
 export const DEFAULT_MESSAGE_PAGE_LIMIT = 50;
@@ -60,12 +64,13 @@ export async function loadConversationMessagePage(
     ...(options.after ? { after: options.after } : {}),
     ...(options.anchorMessageId ? { anchor_message_id: options.anchorMessageId } : {}),
     content_mode: options.contentMode ?? 'compact',
+    ...(options.view ? { view: options.view } : {}),
   });
 }
 
 export function loadLatestConversationMessages(
   conversationId: string,
-  options: Pick<LoadConversationMessagePageOptions, 'limit' | 'contentMode'> = {}
+  options: Pick<LoadConversationMessagePageOptions, 'limit' | 'contentMode' | 'view'> = {}
 ): Promise<MessageCursorPage<TMessage>> {
   return loadConversationMessagePage(conversationId, options);
 }

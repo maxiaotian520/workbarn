@@ -1644,6 +1644,70 @@ async fn turn_completion_reconciles_without_another_notify() {
     session.stop();
 }
 
+/// A question the user puts to one member is answered by that member only: the
+/// lead must not be woken afterwards and start work nobody asked for.
+#[tokio::test]
+async fn direct_question_to_a_member_does_not_wake_the_lead() {
+    let (session, _task_manager, repo, _sent, turn_requests) = setup_session_with_turn_recorder().await;
+
+    session
+        .send_message_to_agent("worker-1", "how does it work?", None)
+        .await
+        .unwrap();
+    wait_until_turn_count(&turn_requests, 1).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let slots = turn_requests
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|request| request.slot_id.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(slots, vec!["worker-1"], "only the member asked may take a turn");
+    assert!(
+        !repo
+            .state
+            .lock()
+            .unwrap()
+            .messages
+            .iter()
+            .any(|message| message.to_agent_id == "lead-1"),
+        "the lead's mailbox must stay empty"
+    );
+    session.stop();
+}
+
+/// Work another member handed over still reports back and wakes the lead.
+#[tokio::test]
+async fn work_assigned_by_the_lead_still_wakes_the_lead_when_done() {
+    let (session, _task_manager, _repo, _sent, turn_requests) = setup_session_with_turn_recorder_without_loops().await;
+    session
+        .mailbox()
+        .write(
+            "e2e-team",
+            "worker-1",
+            "lead-1",
+            workbarn_team::MailboxMessageType::Message,
+            "please check this",
+            None,
+        )
+        .await
+        .unwrap();
+
+    register_test_event_loops(&session);
+    session.event_loops().notify("worker-1");
+
+    wait_until_turn_count(&turn_requests, 2).await;
+    let slots = turn_requests
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|request| request.slot_id.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(slots, vec!["worker-1", "lead-1"]);
+    session.stop();
+}
+
 /// Scenario 9: TeamSession::send_message writes to lead mailbox and
 /// triggers lead's RecordingAgent.send_message.
 #[tokio::test]

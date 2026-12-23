@@ -6,6 +6,7 @@
  */
 
 import React from 'react';
+import { Spin } from '@arco-design/web-react';
 import { Refresh } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
 import type { TeamAssistant } from '@/common/types/team/teamTypes';
@@ -19,6 +20,8 @@ type Props = {
   runtimeStatus: Map<string, TeamWarmupMemberState>;
   colorOf: (slot_id: string | undefined) => string;
   onRetry?: () => void;
+  /** Group chat: its history is readable before the members are up, so starting shows as a small note above it. */
+  historyVisible?: boolean;
 };
 
 /**
@@ -52,11 +55,26 @@ export function simplifyWarmupError(raw: string | undefined): string | undefined
   return s || raw.trim();
 }
 
-const TeamWarmupOverlay: React.FC<Props> = ({ phase, assistants, runtimeStatus, colorOf, onRetry }) => {
+const TeamWarmupOverlay: React.FC<Props> = ({ phase, assistants, runtimeStatus, colorOf, onRetry, historyVisible }) => {
   const { t } = useTranslation();
   if (phase === 'ready') return null;
 
   const isFailure = phase === 'error';
+
+  if (!isFailure && historyVisible) {
+    return (
+      <div
+        data-testid='team-warmup-note'
+        className='absolute start-0 end-0 z-20 flex justify-center pointer-events-none'
+        style={{ top: COLUMN_HEADER_HEIGHT + 8 }}
+      >
+        <div className='flex items-center gap-8px px-12px py-4px rounded-999px bg-fill-2 text-12px text-t-secondary'>
+          <Spin size={12} />
+          {t('team.warmup.title', { defaultValue: 'Waking up the team…' })}
+        </div>
+      </div>
+    );
+  }
 
   // 收集**所有**失败成员（后端并发重建可能同时报多个 failed，各带自己的 error）。
   // 按 assistants 顺序（Leader 在前）稳定排序，便于逐行展示。

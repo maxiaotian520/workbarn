@@ -604,6 +604,49 @@ async fn finalize_turn_all_teammates_done_signals_leader_wake() {
     assert_eq!(wake_signal.as_deref(), Some("lead-1"));
 }
 
+// -- mark_idle_after_user_turn ---------------------------------------------
+
+fn manager_with_mailbox() -> (TeammateManager, Arc<Mailbox>) {
+    let repo = Arc::new(MockTeamRepo::new());
+    let mailbox = Arc::new(Mailbox::new(repo.clone()));
+    let task_board = Arc::new(TaskBoard::new(repo));
+    let broadcaster: Arc<dyn EventBroadcaster> = Arc::new(RecordingBroadcaster::new());
+    let mgr = TeammateManager::new(
+        "t1".into(),
+        "user-1".into(),
+        &make_team_agents(),
+        mailbox.clone(),
+        task_board,
+        broadcaster,
+    );
+    (mgr, mailbox)
+}
+
+#[tokio::test]
+async fn user_turn_ends_idle_without_telling_or_waking_the_leader() {
+    let (mgr, mailbox) = manager_with_mailbox();
+    mgr.set_status("worker-1", TeammateStatus::Working).await.unwrap();
+
+    let wake = mgr.mark_idle_after_user_turn("worker-1").await.unwrap();
+
+    assert_eq!(wake, None);
+    assert_eq!(mgr.get_status("worker-1").await.unwrap(), TeammateStatus::Idle);
+    assert!(mailbox.peek_unread("t1", "lead-1").await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn user_turn_ending_last_still_releases_a_wake_the_leader_was_owed() {
+    let (mgr, _mailbox) = manager_with_mailbox();
+    mgr.set_status("worker-1", TeammateStatus::Working).await.unwrap();
+    mgr.set_status("worker-2", TeammateStatus::Working).await.unwrap();
+
+    // worker-2 finishes work the leader gave it while worker-1 talks to the user.
+    assert_eq!(mgr.finalize_turn("worker-2").await.unwrap(), None);
+    let wake = mgr.mark_idle_after_user_turn("worker-1").await.unwrap();
+
+    assert_eq!(wake.as_deref(), Some("lead-1"));
+}
+
 // -- build_wake_payload with unread messages and tasks --------------------
 
 #[tokio::test]

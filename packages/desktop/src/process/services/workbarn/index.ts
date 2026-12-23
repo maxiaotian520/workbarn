@@ -9,6 +9,7 @@ import { LibraryCatalogService } from './library/LibraryCatalog';
 import { CheckpointService, releaseChoice } from './improvement/checkpoints';
 import { backendRequest, bunPath, MaintenanceService } from './improvement/maintenance/MaintenanceService';
 import { codexMainModel, CODEX_POLICY_TEXT } from './updates/routing/codexPolicy';
+import { SkillReviewService } from './improvement/maintenance/SkillReviewService';
 import { RoutingAuditService } from './improvement/routingAudit/RoutingAuditService';
 import { sessionRoots } from './improvement/routingAudit/sessions';
 import { replayAuto } from './improvement/routingAudit/replay';
@@ -88,7 +89,7 @@ import { LocalSpeechService } from '../speech/LocalSpeechService';
 import { nativeSessions, readWorkspaceFile, workspaceView } from './workspace';
 import { cliEnvironment, runCommand, inside } from './processTools';
 import { upgradeConversations, type UpgradeReport } from './workspace/conversationUpgrade';
-import { HANDOFF_CATEGORY, openImprovement, takeHandoffs } from './improvement/handoffs';
+import { HANDOFF_CATEGORY, openImprovement, queueHandoff, takeHandoffs } from './improvement/handoffs';
 import { sweepExplainImages } from './improvement/maintenance/explainImages';
 
 const NEWLINE = '\n';
@@ -121,6 +122,8 @@ export class WorkbarnService {
   readonly maintenance: MaintenanceService;
   /** Daily model-allocation audit, rolled up in the weekly maintenance (temporary, about six months). */
   readonly routingAudit: RoutingAuditService;
+  /** Monthly review of all skills, on a day with quota to spare. */
+  readonly skillReview: SkillReviewService;
   readonly integration: IntegrationService;
   readonly cli: CliUpdateService;
   readonly usage: UsageService;
@@ -252,6 +255,15 @@ export class WorkbarnService {
       replay: (text, current) => replayAuto(this.store.root, text, current),
       now: () => new Date(),
     });
+    this.skillReview = new SkillReviewService({
+      root,
+      directory: this.improvement.directory,
+      usageFile: path.join(this.store.root, 'usage-cache.json'),
+      codexModel: () => loadAutoProfiles(path.join(this.store.root, 'routing')).brands.codex.tiers.strong[0],
+      settings: () => this.store.read().settings,
+      queue: (handoff) => void queueHandoff(this.store.root, handoff),
+      now: () => new Date(),
+    });
     this.maintenance = new MaintenanceService({
       root,
       directory: this.improvement.directory,
@@ -276,8 +288,11 @@ export class WorkbarnService {
       settings: () => this.store.read().settings,
       now: () => new Date(),
       home: os.homedir(),
+      // Set when Workbarn points the CLIs at its own folders (cliHomes.ts).
+      cliHome: (engine) => process.env[ACCOUNT_ENV[engine]] || path.join(os.homedir(), '.' + engine),
       bun: bunPath(),
       routing: this.routingAudit,
+      skillReview: this.skillReview,
     });
     this.knowledge.platformCheckpoint = () => ({
       currentRelease: this.store.read().currentRelease,
@@ -1036,6 +1051,8 @@ export class WorkbarnService {
       if (process.env.WORKBARN_E2E_TEST !== '1') this.maintenance.tick();
       // The daily model-allocation audit (yesterday's conversations, after 04:00) shares it as well.
       if (process.env.WORKBARN_E2E_TEST !== '1') this.routingAudit.tick();
+      // The monthly skill review: queued as a conversation when a month has passed and quota is plentiful.
+      if (process.env.WORKBARN_E2E_TEST !== '1') this.skillReview.tick();
       // Reply reminders, topics and the first mail scan share this minute timer too.
       if (process.env.WORKBARN_E2E_TEST !== '1') void this.insights.tick().catch(() => {});
     };

@@ -655,6 +655,8 @@
     "refreshFiles": "刷新文件",
     "refreshChanges": "刷新变更",
     "collapseAll": "全部折叠",
+    "hidePanel": "收起文件栏",
+    "showPanel": "展开文件栏",
     "removeFolder": "从项目移除",
     "attachDuplicate": "该文件夹已在项目中",
     "attachOverlap": "该文件夹与项目中已有文件夹重叠",

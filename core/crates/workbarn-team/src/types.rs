@@ -219,6 +219,15 @@ pub struct MailboxMessage {
     pub created_at: TimestampMs,
 }
 
+/// `from_agent_id` of messages the user wrote, as opposed to a member or the system.
+pub(crate) const USER_SENDER_ID: &str = "user";
+
+/// True when all of `messages` (at least one) were written by the user. A turn
+/// that consumed only these is a direct exchange with the user, not team work.
+pub(crate) fn is_user_direct(messages: &[MailboxMessage]) -> bool {
+    !messages.is_empty() && messages.iter().all(|message| message.from_agent_id == USER_SENDER_ID)
+}
+
 // ---------------------------------------------------------------------------
 // TaskStatus
 // ---------------------------------------------------------------------------

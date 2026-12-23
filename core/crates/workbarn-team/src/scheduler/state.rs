@@ -76,6 +76,34 @@ impl TeammateManager {
         self.maybe_wake_leader_when_all_idle().await
     }
 
+    /// Marks a teammate idle after a turn that only answered the user directly.
+    ///
+    /// The lead did not ask for that turn, so it gets no idle notification and is
+    /// not woken: a woken lead knows nothing of the exchange and picks up old work
+    /// on its own. The one exception is a lead still owed a wake: another
+    /// teammate reported in while this one was busy with the user, and this was
+    /// the last slot it was waiting for.
+    pub(crate) async fn mark_idle_after_user_turn(&self, slot_id: &str) -> Result<Option<String>, TeamError> {
+        self.set_status(slot_id, TeammateStatus::Idle).await?;
+
+        let Some(lead_slot_id) = self.find_lead_slot_id().await else {
+            return Ok(None);
+        };
+        if lead_slot_id == slot_id {
+            return Ok(None);
+        }
+        let lead_is_owed_a_wake = self
+            .mailbox
+            .peek_unread(&self.team_id, &lead_slot_id)
+            .await?
+            .iter()
+            .any(|message| message.msg_type == MailboxMessageType::IdleNotification);
+        if !lead_is_owed_a_wake {
+            return Ok(None);
+        }
+        self.maybe_wake_leader_when_all_idle().await
+    }
+
     pub async fn take_needs_role_prompt(&self, slot_id: &str) -> bool {
         let mut slots = self.slots.lock().await;
         if let Some(slot) = slots.get_mut(slot_id) {

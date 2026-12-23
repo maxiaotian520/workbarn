@@ -13,6 +13,7 @@ import type { TMessage } from '@/common/chat/chatLib';
 import type { GroupMember } from '@renderer/pages/team/groupChat/groupRound';
 import {
   buildGroupTimeline,
+  feedsAtWindowStart,
   loadedWindowStart,
   withinLoadedWindow,
 } from '@renderer/pages/team/groupChat/timelineItems';
@@ -105,5 +106,18 @@ describe('merged timeline shows only the loaded window', () => {
     expect(loadedWindowStart([{ messages: [], hasMoreBefore: true }])).toBe(0);
     const items = buildGroupTimeline([{ member: member('root'), messages: root }], []);
     expect(withinLoadedWindow(items, 0)).toBe(items);
+  });
+});
+
+describe('feeds that hold the window back', () => {
+  it('names only the feed whose oldest loaded row is where the window starts', () => {
+    const older = { id: 'older', messages: [text('o1', 50)], hasMoreBefore: true };
+    const newest = { id: 'newest', messages: part, hasMoreBefore: true };
+    const complete = { id: 'complete', messages: root, hasMoreBefore: false };
+    expect(feedsAtWindowStart([older, newest, complete]).map((feed) => feed.id)).toEqual(['newest']);
+  });
+
+  it('is empty when every feed is loaded in full', () => {
+    expect(feedsAtWindowStart([{ messages: root, hasMoreBefore: false }])).toEqual([]);
   });
 });

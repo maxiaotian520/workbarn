@@ -13,6 +13,12 @@ use crate::repository::conversation::{
     StaleRuntimeMessageRow,
 };
 
+/// Message rows a conversation lists (SQL condition on `messages m`).
+const LISTED_ROWS: &str = "m.type NOT IN ('cron_trigger', 'skill_suggest')";
+/// Rows a merged chat timeline shows: no tool calls, thinking or status rows (see `list_chat_messages_page`).
+/// Keep in step with `VISIBLE_REPLY_TYPES` in the desktop's `groupChat/timelineItems.ts`.
+const CHAT_ROWS: &str = "m.type IN ('text', 'tips', 'acp_permission', 'permission', 'ask')";
+
 /// Bump `conversations.updated_at` so the conversation-list sort
 /// (ORDER BY conversations.updated_at DESC) floats a conversation with fresh
 /// activity to the top. Persisting a message never used to touch this column,
@@ -208,17 +214,18 @@ impl SqliteConversationRepository {
         user_id: &str,
         conv_id: &str,
         cursor: &MessagePageCursor,
+        rows: &str,
     ) -> Result<bool, DbError> {
-        let exists: i64 = sqlx::query_scalar(
+        let exists: i64 = sqlx::query_scalar(&format!(
             "SELECT EXISTS( \
                 SELECT 1 FROM messages m \
                 INNER JOIN conversations c ON c.id = m.conversation_id \
                 WHERE c.user_id = ? \
                   AND m.conversation_id = ? \
                   AND (m.created_at < ? OR (m.created_at = ? AND m.id < ?)) \
-                  AND m.type NOT IN ('cron_trigger', 'skill_suggest') \
-             )",
-        )
+                  AND {rows} \
+             )"
+        ))
         .bind(user_id)
         .bind(conv_id)
         .bind(cursor.created_at)
@@ -235,17 +242,18 @@ impl SqliteConversationRepository {
         user_id: &str,
         conv_id: &str,
         cursor: &MessagePageCursor,
+        rows: &str,
     ) -> Result<bool, DbError> {
-        let exists: i64 = sqlx::query_scalar(
+        let exists: i64 = sqlx::query_scalar(&format!(
             "SELECT EXISTS( \
                 SELECT 1 FROM messages m \
                 INNER JOIN conversations c ON c.id = m.conversation_id \
                 WHERE c.user_id = ? \
                   AND m.conversation_id = ? \
                   AND (m.created_at > ? OR (m.created_at = ? AND m.id > ?)) \
-                  AND m.type NOT IN ('cron_trigger', 'skill_suggest') \
-             )",
-        )
+                  AND {rows} \
+             )"
+        ))
         .bind(user_id)
         .bind(conv_id)
         .bind(cursor.created_at)
@@ -262,6 +270,7 @@ impl SqliteConversationRepository {
         user_id: &str,
         conv_id: &str,
         items: Vec<MessageRow>,
+        rows: &str,
     ) -> Result<MessagePageResult, DbError> {
         let Some(first) = items.first() else {
             return Ok(MessagePageResult {
@@ -276,10 +285,10 @@ impl SqliteConversationRepository {
             .map(MessagePageCursor::from)
             .unwrap_or(first_cursor.clone());
         let has_more_before = self
-            .visible_message_exists_before(user_id, conv_id, &first_cursor)
+            .visible_message_exists_before(user_id, conv_id, &first_cursor, rows)
             .await?;
         let has_more_after = self
-            .visible_message_exists_after(user_id, conv_id, &last_cursor)
+            .visible_message_exists_after(user_id, conv_id, &last_cursor, rows)
             .await?;
 
         Ok(MessagePageResult {
@@ -287,6 +296,163 @@ impl SqliteConversationRepository {
             has_more_before,
             has_more_after,
         })
+    }
+
+    async fn messages_page(
+        &self,
+        user_id: &str,
+        conv_id: &str,
+        params: &MessagePageParams,
+        kinds: &str,
+    ) -> Result<MessagePageResult, DbError> {
+        self.ensure_conversation_for_user(user_id, conv_id).await?;
+        let limit = params.limit.max(1) as i64;
+        let fetch_limit = limit + 1;
+
+        let mut rows = match &params.direction {
+            MessagePageDirection::InitialLatest => {
+                let mut rows = sqlx::query_as::<_, MessageRow>(&format!(
+                    "SELECT m.* FROM messages m \
+                      INNER JOIN conversations c ON c.id = m.conversation_id \
+                      WHERE c.user_id = ? \
+                        AND m.conversation_id = ? \
+                        AND {kinds} \
+                      ORDER BY m.created_at DESC, m.id DESC \
+                      LIMIT ?"
+                ))
+                .bind(user_id)
+                .bind(conv_id)
+                .bind(fetch_limit)
+                .fetch_all(&self.pool)
+                .await?;
+                rows.truncate(limit as usize);
+                rows.reverse();
+                rows
+            }
+            MessagePageDirection::Before { cursor } => {
+                let mut rows = sqlx::query_as::<_, MessageRow>(&format!(
+                    "SELECT m.* FROM messages m \
+                      INNER JOIN conversations c ON c.id = m.conversation_id \
+                      WHERE c.user_id = ? \
+                        AND m.conversation_id = ? \
+                        AND (m.created_at < ? OR (m.created_at = ? AND m.id < ?)) \
+                        AND {kinds} \
+                      ORDER BY m.created_at DESC, m.id DESC \
+                      LIMIT ?"
+                ))
+                .bind(user_id)
+                .bind(conv_id)
+                .bind(cursor.created_at)
+                .bind(cursor.created_at)
+                .bind(&cursor.id)
+                .bind(fetch_limit)
+                .fetch_all(&self.pool)
+                .await?;
+                rows.truncate(limit as usize);
+                rows.reverse();
+                rows
+            }
+            MessagePageDirection::After { cursor } => {
+                let mut rows = sqlx::query_as::<_, MessageRow>(&format!(
+                    "SELECT m.* FROM messages m \
+                      INNER JOIN conversations c ON c.id = m.conversation_id \
+                      WHERE c.user_id = ? \
+                        AND m.conversation_id = ? \
+                        AND (m.created_at > ? OR (m.created_at = ? AND m.id > ?)) \
+                        AND {kinds} \
+                      ORDER BY m.created_at ASC, m.id ASC \
+                      LIMIT ?"
+                ))
+                .bind(user_id)
+                .bind(conv_id)
+                .bind(cursor.created_at)
+                .bind(cursor.created_at)
+                .bind(&cursor.id)
+                .bind(fetch_limit)
+                .fetch_all(&self.pool)
+                .await?;
+                rows.truncate(limit as usize);
+                rows
+            }
+            MessagePageDirection::Anchor { message_id } => {
+                let anchor = sqlx::query_as::<_, MessageRow>(&format!(
+                    "SELECT m.* FROM messages m \
+                     INNER JOIN conversations c ON c.id = m.conversation_id \
+                     WHERE c.user_id = ? \
+                       AND m.conversation_id = ? \
+                       AND m.id = ? \
+                       AND {kinds}"
+                ))
+                .bind(user_id)
+                .bind(conv_id)
+                .bind(message_id)
+                .fetch_optional(&self.pool)
+                .await?
+                .ok_or_else(|| DbError::NotFound(format!("Message '{message_id}' not found")))?;
+
+                let side_limit = limit;
+                let mut before = sqlx::query_as::<_, MessageRow>(&format!(
+                    "SELECT m.* FROM messages m \
+                      INNER JOIN conversations c ON c.id = m.conversation_id \
+                      WHERE c.user_id = ? \
+                        AND m.conversation_id = ? \
+                        AND (m.created_at < ? OR (m.created_at = ? AND m.id < ?)) \
+                        AND {kinds} \
+                      ORDER BY m.created_at DESC, m.id DESC \
+                      LIMIT ?"
+                ))
+                .bind(user_id)
+                .bind(conv_id)
+                .bind(anchor.created_at)
+                .bind(anchor.created_at)
+                .bind(&anchor.id)
+                .bind(side_limit)
+                .fetch_all(&self.pool)
+                .await?;
+                before.reverse();
+
+                let after = sqlx::query_as::<_, MessageRow>(&format!(
+                    "SELECT m.* FROM messages m \
+                      INNER JOIN conversations c ON c.id = m.conversation_id \
+                      WHERE c.user_id = ? \
+                        AND m.conversation_id = ? \
+                        AND (m.created_at > ? OR (m.created_at = ? AND m.id > ?)) \
+                        AND {kinds} \
+                      ORDER BY m.created_at ASC, m.id ASC \
+                      LIMIT ?"
+                ))
+                .bind(user_id)
+                .bind(conv_id)
+                .bind(anchor.created_at)
+                .bind(anchor.created_at)
+                .bind(&anchor.id)
+                .bind(side_limit)
+                .fetch_all(&self.pool)
+                .await?;
+
+                let before_target = ((limit - 1) / 2).max(0) as usize;
+                let after_target = (limit as usize).saturating_sub(1 + before_target);
+                let mut before_take = before.len().min(before_target);
+                let mut after_take = after.len().min(after_target);
+                let mut remaining = (limit as usize).saturating_sub(1 + before_take + after_take);
+                if remaining > 0 {
+                    let extra_after = (after.len() - after_take).min(remaining);
+                    after_take += extra_after;
+                    remaining -= extra_after;
+                }
+                if remaining > 0 {
+                    before_take += (before.len() - before_take).min(remaining);
+                }
+
+                let before_start = before.len().saturating_sub(before_take);
+                let mut rows = before[before_start..].to_vec();
+                rows.push(anchor);
+                rows.extend(after.into_iter().take(after_take));
+                rows
+            }
+        };
+        rows.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+        self.page_with_flags(user_id, conv_id, rows, kinds).await
     }
 }
 
@@ -798,154 +964,16 @@ impl IConversationRepository for SqliteConversationRepository {
         conv_id: &str,
         params: &MessagePageParams,
     ) -> Result<MessagePageResult, DbError> {
-        self.ensure_conversation_for_user(user_id, conv_id).await?;
-        let limit = params.limit.max(1) as i64;
-        let fetch_limit = limit + 1;
+        self.messages_page(user_id, conv_id, params, LISTED_ROWS).await
+    }
 
-        let mut rows = match &params.direction {
-            MessagePageDirection::InitialLatest => {
-                let mut rows = sqlx::query_as::<_, MessageRow>(
-                    "SELECT m.* FROM messages m \
-                      INNER JOIN conversations c ON c.id = m.conversation_id \
-                      WHERE c.user_id = ? \
-                        AND m.conversation_id = ? \
-                        AND m.type NOT IN ('cron_trigger', 'skill_suggest') \
-                      ORDER BY m.created_at DESC, m.id DESC \
-                      LIMIT ?",
-                )
-                .bind(user_id)
-                .bind(conv_id)
-                .bind(fetch_limit)
-                .fetch_all(&self.pool)
-                .await?;
-                rows.truncate(limit as usize);
-                rows.reverse();
-                rows
-            }
-            MessagePageDirection::Before { cursor } => {
-                let mut rows = sqlx::query_as::<_, MessageRow>(
-                    "SELECT m.* FROM messages m \
-                      INNER JOIN conversations c ON c.id = m.conversation_id \
-                      WHERE c.user_id = ? \
-                        AND m.conversation_id = ? \
-                        AND (m.created_at < ? OR (m.created_at = ? AND m.id < ?)) \
-                        AND m.type NOT IN ('cron_trigger', 'skill_suggest') \
-                      ORDER BY m.created_at DESC, m.id DESC \
-                      LIMIT ?",
-                )
-                .bind(user_id)
-                .bind(conv_id)
-                .bind(cursor.created_at)
-                .bind(cursor.created_at)
-                .bind(&cursor.id)
-                .bind(fetch_limit)
-                .fetch_all(&self.pool)
-                .await?;
-                rows.truncate(limit as usize);
-                rows.reverse();
-                rows
-            }
-            MessagePageDirection::After { cursor } => {
-                let mut rows = sqlx::query_as::<_, MessageRow>(
-                    "SELECT m.* FROM messages m \
-                      INNER JOIN conversations c ON c.id = m.conversation_id \
-                      WHERE c.user_id = ? \
-                        AND m.conversation_id = ? \
-                        AND (m.created_at > ? OR (m.created_at = ? AND m.id > ?)) \
-                        AND m.type NOT IN ('cron_trigger', 'skill_suggest') \
-                      ORDER BY m.created_at ASC, m.id ASC \
-                      LIMIT ?",
-                )
-                .bind(user_id)
-                .bind(conv_id)
-                .bind(cursor.created_at)
-                .bind(cursor.created_at)
-                .bind(&cursor.id)
-                .bind(fetch_limit)
-                .fetch_all(&self.pool)
-                .await?;
-                rows.truncate(limit as usize);
-                rows
-            }
-            MessagePageDirection::Anchor { message_id } => {
-                let anchor = sqlx::query_as::<_, MessageRow>(
-                    "SELECT m.* FROM messages m \
-                     INNER JOIN conversations c ON c.id = m.conversation_id \
-                     WHERE c.user_id = ? \
-                       AND m.conversation_id = ? \
-                       AND m.id = ? \
-                       AND m.type NOT IN ('cron_trigger', 'skill_suggest')",
-                )
-                .bind(user_id)
-                .bind(conv_id)
-                .bind(message_id)
-                .fetch_optional(&self.pool)
-                .await?
-                .ok_or_else(|| DbError::NotFound(format!("Message '{message_id}' not found")))?;
-
-                let side_limit = limit;
-                let mut before = sqlx::query_as::<_, MessageRow>(
-                    "SELECT m.* FROM messages m \
-                      INNER JOIN conversations c ON c.id = m.conversation_id \
-                      WHERE c.user_id = ? \
-                        AND m.conversation_id = ? \
-                        AND (m.created_at < ? OR (m.created_at = ? AND m.id < ?)) \
-                        AND m.type NOT IN ('cron_trigger', 'skill_suggest') \
-                      ORDER BY m.created_at DESC, m.id DESC \
-                      LIMIT ?",
-                )
-                .bind(user_id)
-                .bind(conv_id)
-                .bind(anchor.created_at)
-                .bind(anchor.created_at)
-                .bind(&anchor.id)
-                .bind(side_limit)
-                .fetch_all(&self.pool)
-                .await?;
-                before.reverse();
-
-                let after = sqlx::query_as::<_, MessageRow>(
-                    "SELECT m.* FROM messages m \
-                      INNER JOIN conversations c ON c.id = m.conversation_id \
-                      WHERE c.user_id = ? \
-                        AND m.conversation_id = ? \
-                        AND (m.created_at > ? OR (m.created_at = ? AND m.id > ?)) \
-                        AND m.type NOT IN ('cron_trigger', 'skill_suggest') \
-                      ORDER BY m.created_at ASC, m.id ASC \
-                      LIMIT ?",
-                )
-                .bind(user_id)
-                .bind(conv_id)
-                .bind(anchor.created_at)
-                .bind(anchor.created_at)
-                .bind(&anchor.id)
-                .bind(side_limit)
-                .fetch_all(&self.pool)
-                .await?;
-
-                let before_target = ((limit - 1) / 2).max(0) as usize;
-                let after_target = (limit as usize).saturating_sub(1 + before_target);
-                let mut before_take = before.len().min(before_target);
-                let mut after_take = after.len().min(after_target);
-                let mut remaining = (limit as usize).saturating_sub(1 + before_take + after_take);
-                if remaining > 0 {
-                    let extra_after = (after.len() - after_take).min(remaining);
-                    after_take += extra_after;
-                    remaining -= extra_after;
-                }
-                if remaining > 0 {
-                    before_take += (before.len() - before_take).min(remaining);
-                }
-
-                let before_start = before.len().saturating_sub(before_take);
-                let mut rows = before[before_start..].to_vec();
-                rows.push(anchor);
-                rows.extend(after.into_iter().take(after_take));
-                rows
-            }
-        };
-        rows.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
-        self.page_with_flags(user_id, conv_id, rows).await
+    async fn list_chat_messages_page(
+        &self,
+        user_id: &str,
+        conv_id: &str,
+        params: &MessagePageParams,
+    ) -> Result<MessagePageResult, DbError> {
+        self.messages_page(user_id, conv_id, params, CHAT_ROWS).await
     }
 
     async fn get_message(&self, user_id: &str, conv_id: &str, message_id: &str) -> Result<Option<MessageRow>, DbError> {
@@ -2461,6 +2489,44 @@ mod tests {
         );
         assert!(!older.has_more_before);
         assert!(older.has_more_after);
+    }
+
+    #[tokio::test]
+    async fn chat_pages_count_only_rows_a_timeline_shows() {
+        let (repo, _db) = setup().await;
+        let conv = sample_conversation(SYSTEM_USER_ID);
+        repo.create(&conv).await.unwrap();
+        // One text row, then ten tool calls, three times over; the oldest rows are tool calls.
+        for i in 0..33 {
+            let mut msg = sample_message(&conv.id);
+            msg.id = workbarn_common::generate_prefixed_id("msg");
+            msg.created_at = i64::from(i + 1) * 1000;
+            msg.r#type = if i % 11 == 10 { "text" } else { "tool_call" }.to_owned();
+            repo.insert_message(&conv.user_id, &msg).await.unwrap();
+        }
+        let page = |direction| MessagePageParams { limit: 2, direction };
+
+        let latest = repo
+            .list_chat_messages_page(&conv.user_id, &conv.id, &page(MessagePageDirection::InitialLatest))
+            .await
+            .unwrap();
+        assert_eq!(
+            latest.items.iter().map(|m| m.created_at).collect::<Vec<_>>(),
+            vec![22000, 33000]
+        );
+        assert!(latest.has_more_before);
+
+        let cursor = MessagePageCursor::from(&latest.items[0]);
+        let older = repo
+            .list_chat_messages_page(&conv.user_id, &conv.id, &page(MessagePageDirection::Before { cursor }))
+            .await
+            .unwrap();
+        assert_eq!(
+            older.items.iter().map(|m| m.created_at).collect::<Vec<_>>(),
+            vec![11000]
+        );
+        // Only tool calls are left: nothing more to show.
+        assert!(!older.has_more_before);
     }
 
     #[tokio::test]

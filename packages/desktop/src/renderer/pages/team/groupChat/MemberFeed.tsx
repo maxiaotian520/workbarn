@@ -26,11 +26,12 @@ type Props = {
  * "load older" control to the group timeline. It never warms the runtime: the team page owns that.
  */
 function MemberFeed({ conversationId, onMessages, onPager }: Props): null {
-  useMessageLstCache(conversationId);
+  // Only rows the timeline shows are loaded: a busy member's tool calls would otherwise fill its pages.
+  useMessageLstCache(conversationId, 'chat');
   useAcpMessage(conversationId, { skipWarmup: true });
   const messages = useMessageList();
   const pagination = useMessagePaginationState();
-  const loadOlder = useLoadPreviousMessagePage(conversationId);
+  const loadOlder = useLoadPreviousMessagePage(conversationId, 'chat');
   useEffect(() => {
     onMessages(conversationId, messages);
   }, [conversationId, messages, onMessages]);

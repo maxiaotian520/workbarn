@@ -14,6 +14,10 @@ use crate::message_cursor::{decode_message_cursor, encode_message_cursor};
 use crate::runtime_completion::RuntimeCompletionPublisher;
 use crate::runtime_persistence::{RuntimePersistenceCoordinator, RuntimeWriteKind};
 use crate::runtime_state::ConversationRuntimeStateService;
+use chrono::Datelike;
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
+use tracing::{debug, error, info, warn};
 use workbarn_api_types::{
     ASSISTANT_MCP_BINDING_CHANGED_EVENT, ApprovalCheckResponse, AssistantConversationOverridesRequest,
     AssistantMcpBindingChanged, CancelConversationResponse, CloneConversationRequest, ConfirmRequest,
@@ -47,11 +51,9 @@ use workbarn_extension::AssistantRuleDispatcher;
 use workbarn_mcp::{AcpMcpCapabilities, parse_acp_mcp_capabilities};
 use workbarn_project::{ProjectService, ResolvedChatMessage, canonical};
 use workbarn_realtime::EventBroadcaster;
-use workbarn_runtime::{RuntimeCommandProbe, probe_node_runtime_supported, probe_runtime_command, resolve_command_path};
-use chrono::Datelike;
-use std::collections::{HashMap, HashSet};
-use std::time::Duration;
-use tracing::{debug, error, info, warn};
+use workbarn_runtime::{
+    RuntimeCommandProbe, probe_node_runtime_supported, probe_runtime_command, resolve_command_path,
+};
 
 use crate::convert::{
     TOOL_CONTENT_COMPACT_THRESHOLD_BYTES, row_to_artifact_response, row_to_message_response,
@@ -3098,10 +3100,16 @@ impl ConversationService {
         };
         let compact_content = matches!(query.content_mode.as_deref(), Some("compact"));
 
-        let page = self
-            .conversation_repo
-            .list_messages_page(user_id, conversation_id, &MessagePageParams { limit, direction })
-            .await?;
+        let params = MessagePageParams { limit, direction };
+        let page = if query.view.as_deref() == Some("chat") {
+            self.conversation_repo
+                .list_chat_messages_page(user_id, conversation_id, &params)
+                .await?
+        } else {
+            self.conversation_repo
+                .list_messages_page(user_id, conversation_id, &params)
+                .await?
+        };
 
         let mut compacted_count = 0usize;
         let mut total_original_content_bytes = 0usize;
@@ -5482,7 +5490,10 @@ fn upsert_conversation_mcp_status(
     statuses.push(status);
 }
 
-fn classify_repo_mcp_status(row: &workbarn_db::models::McpServerRow, support: McpSupportPolicy) -> ConversationMcpStatus {
+fn classify_repo_mcp_status(
+    row: &workbarn_db::models::McpServerRow,
+    support: McpSupportPolicy,
+) -> ConversationMcpStatus {
     if !support.supports_row_transport(&row.transport_type) {
         return ConversationMcpStatus {
             id: row.id.clone(),

@@ -1353,6 +1353,8 @@ export type GetConversationMessagesParams = {
   after?: string;
   anchor_message_id?: string;
   content_mode?: 'compact' | 'full';
+  /** `chat`: only the rows a merged chat timeline shows (no tool calls or thinking). */
+  view?: 'chat';
 };
 
 export const database = {
@@ -1366,6 +1368,7 @@ export const database = {
     if (p.after) params.set('after', p.after);
     if (p.anchor_message_id) params.set('anchor_message_id', p.anchor_message_id);
     if (p.content_mode) params.set('content_mode', p.content_mode);
+    if (p.view) params.set('view', p.view);
     const qs = params.toString();
     return `/api/conversations/${p.conversation_id}/messages${qs ? `?${qs}` : ''}`;
   }),

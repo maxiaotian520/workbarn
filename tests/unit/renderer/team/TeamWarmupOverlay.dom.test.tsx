@@ -121,3 +121,34 @@ describe('TeamWarmupOverlay failure states', () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+describe('TeamWarmupOverlay in the group chat', () => {
+  const members = [assistant('l', 'leader', 'Codex')];
+
+  it('shows a small note instead of covering the history while members start', () => {
+    render(
+      <TeamWarmupOverlay
+        phase='warming'
+        assistants={members}
+        runtimeStatus={runtime([])}
+        colorOf={colorOf}
+        historyVisible
+      />
+    );
+    expect(screen.getByTestId('team-warmup-note')).toHaveClass('pointer-events-none');
+    expect(screen.queryByTestId('team-warmup-overlay')).not.toBeInTheDocument();
+  });
+
+  it('still shows the failure card when the lead could not start', () => {
+    render(
+      <TeamWarmupOverlay
+        phase='error'
+        assistants={members}
+        runtimeStatus={runtime([['l', 'failed', 'ACP error']])}
+        colorOf={colorOf}
+        historyVisible
+      />
+    );
+    expect(screen.getByText('Lead Codex failed to start')).toBeInTheDocument();
+  });
+});

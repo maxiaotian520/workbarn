@@ -157,6 +157,29 @@ describe('weekly maintenance run', () => {
     expect(report.steps.map((step) => step.status)).toEqual(['done', 'done', 'done']);
   });
 
+  it('reads rules and skills from the folders the agents really use', async () => {
+    const own = path.join(base, 'cli-home');
+    fs.mkdirSync(path.join(own, 'claude', 'skills', 'deep-search'), { recursive: true });
+    fs.writeFileSync(path.join(own, 'claude', 'skills', 'deep-search', 'SKILL.md'), 'x');
+    fs.writeFileSync(path.join(own, 'claude', 'CLAUDE.md'), 'Rules in use now.');
+    const prompts: string[] = [];
+    const service = new MaintenanceService(
+      deps({
+        cliHome: (engine) => path.join(own, engine),
+        review: async (prompt) => {
+          prompts.push(prompt);
+          return { findings: [] };
+        },
+      })
+    );
+    service.start('manual');
+    await service.idle();
+    const rules = prompts.find((prompt) => prompt.includes('standing rules'))!;
+    expect(rules).toContain('Rules in use now.');
+    expect(rules).toContain('deep-search');
+    expect(rules).not.toContain('Answer in Chinese.');
+  });
+
   it('gives the rules review only the permanent rules of Explanation.md', async () => {
     const input = deps();
     await runOnce(input);

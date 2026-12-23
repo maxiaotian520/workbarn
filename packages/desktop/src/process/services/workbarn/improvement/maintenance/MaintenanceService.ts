@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type {
   AddedModel,
+  CliEngine,
   CliUpdateState,
   MaintenanceFinding,
   MaintenanceReport,
@@ -69,9 +70,16 @@ export type MaintenanceDeps = {
   settings: () => UpdateSettings;
   now: () => Date;
   home: string;
+  /**
+   * The config folder an agent really uses (Workbarn's own, `data/cli-home/<engine>`). The user's `~/.claude` and
+   * `~/.codex` can be empty, e.g. after moving to another computer. Default: the user's folder.
+   */
+  cliHome?: (engine: CliEngine) => string;
   bun: string;
   /** Model-allocation audit: turns the week's daily reports into `routing` findings (step runs only when given). */
   routing?: { weekly: (scratch: string) => Promise<{ findings: MaintenanceFinding[]; notes: string[] }> };
+  /** Monthly skill review: its last run is noted next to the weekly rules review. */
+  skillReview?: { weekly: () => { findings: MaintenanceFinding[]; notes: string[] } };
 };
 
 const STEPS: MaintenanceStepId[] = ['models', 'rules', 'bugs'];
@@ -275,8 +283,8 @@ export class MaintenanceService {
           home,
           source,
           [
-            path.join(home, '.claude', 'CLAUDE.md'),
-            path.join(home, '.codex', 'AGENTS.md'),
+            path.join(this.cliHome('claude'), 'CLAUDE.md'),
+            path.join(this.cliHome('codex'), 'AGENTS.md'),
             this.deps.notes,
             path.join(this.deps.root, 'Explanation.md'),
           ],
@@ -353,6 +361,9 @@ export class MaintenanceService {
       lines: collectLogErrors(path.join(this.deps.desktopData, 'logs'), now, days, 200, since),
     };
   }
+  private cliHome(engine: CliEngine): string {
+    return this.deps.cliHome?.(engine) ?? path.join(this.deps.home, '.' + engine);
+  }
   private runEnv(): NodeJS.ProcessEnv {
     const env: NodeJS.ProcessEnv = { ...process.env, CI: 'true', NO_COLOR: '1', FORCE_COLOR: '0' };
     delete env.ELECTRON_RUN_AS_NODE;
@@ -360,7 +371,6 @@ export class MaintenanceService {
   }
   /** The standing rules and the installed skills, as the rules review and its re-check read them. */
   private async ruleSources(): Promise<RulesSources> {
-    const home = this.deps.home;
     const skills: string[] = [];
     try {
       const listed = await this.deps.backend('GET', '/api/skills');
@@ -372,13 +382,13 @@ export class MaintenanceService {
       skills.push('(WorkbarnCore skill list unavailable: ' + message(error) + ')');
     }
     for (const [label, folder] of [
-      ['Claude Code', path.join(home, '.claude', 'skills')],
-      ['Codex', path.join(home, '.codex', 'skills')],
+      ['Claude Code', path.join(this.cliHome('claude'), 'skills')],
+      ['Codex', path.join(this.cliHome('codex'), 'skills')],
     ] as const)
       skills.push(`${label} skill folders (${folder}): ` + (skillFolders(folder).join(', ') || '(none)'));
     return {
-      claude: readBounded(path.join(home, '.claude', 'CLAUDE.md')),
-      codex: readBounded(path.join(home, '.codex', 'AGENTS.md')),
+      claude: readBounded(path.join(this.cliHome('claude'), 'CLAUDE.md')),
+      codex: readBounded(path.join(this.cliHome('codex'), 'AGENTS.md')),
       permanent:
         permanentRules(readBounded(path.join(this.deps.root, 'Explanation.md'), 2_000_000)) ||
         '(no permanent rules section)',
@@ -490,6 +500,12 @@ export class MaintenanceService {
   }
   /** Step 2: one read-only review of the standing rules and the installed skills. */
   private async rules(report: MaintenanceReport, step: MaintenanceStep): Promise<void> {
+    // Before the review: it stays in the report when the review itself fails.
+    const monthly = this.deps.skillReview?.weekly();
+    if (monthly) {
+      report.findings.push(...monthly.findings);
+      step.notes = monthly.notes;
+    }
     const raw = await this.deps.review(
       rulesPrompt(await this.ruleSources()),
       findingsSchema(['rules', 'skills']),
@@ -498,7 +514,7 @@ export class MaintenanceService {
     );
     const findings = sanitizeFindings(raw, ['rules', 'skills']);
     report.findings.push(...findings);
-    step.notes = [`findings: ${findings.length}`];
+    step.notes = [`findings: ${findings.length}`, ...(monthly?.notes ?? [])];
   }
   /** Model-allocation audit: the week's daily reports (and the monthly re-test) become `routing` findings. */
   private async routing(report: MaintenanceReport, step: MaintenanceStep): Promise<void> {
