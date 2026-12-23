@@ -4,7 +4,7 @@
  * Modified by The Workbarn Authors.
  * SPDX-License-Identifier: Apache-2.0
  *
- * Unit tests for process/utils/gpuRecovery — covers the threshold-based GPU
+ * Unit tests for process/utils/gpu/gpuRecovery — covers the threshold-based GPU
  * crash self-healing behavior used to mitigate ELECTRON-9A / ELECTRON-9D.
  */
 
@@ -46,7 +46,7 @@ describe('gpuRecovery', () => {
   });
 
   it('does nothing on first launch with no config', async () => {
-    const { applyGpuRecoveryFlags } = await import('@/process/utils/gpuRecovery');
+    const { applyGpuRecoveryFlags } = await import('@/process/utils/gpu/gpuRecovery');
     applyGpuRecoveryFlags();
     expect(disableHardwareAcceleration).not.toHaveBeenCalled();
   });
@@ -56,14 +56,14 @@ describe('gpuRecovery', () => {
       configFile(),
       JSON.stringify({ disableHardwareAcceleration: true, crashCount: 3, lastCrashAt: Date.now() })
     );
-    const { applyGpuRecoveryFlags } = await import('@/process/utils/gpuRecovery');
+    const { applyGpuRecoveryFlags } = await import('@/process/utils/gpu/gpuRecovery');
     applyGpuRecoveryFlags();
     expect(disableHardwareAcceleration).toHaveBeenCalledOnce();
   });
 
   it('user override force-off always disables hardware acceleration', async () => {
     fs.writeFileSync(configFile(), JSON.stringify({ userOverride: 'force-off' }));
-    const { applyGpuRecoveryFlags } = await import('@/process/utils/gpuRecovery');
+    const { applyGpuRecoveryFlags } = await import('@/process/utils/gpu/gpuRecovery');
     applyGpuRecoveryFlags();
     expect(disableHardwareAcceleration).toHaveBeenCalledOnce();
   });
@@ -78,7 +78,7 @@ describe('gpuRecovery', () => {
         lastCrashAt: Date.now(),
       })
     );
-    const { applyGpuRecoveryFlags } = await import('@/process/utils/gpuRecovery');
+    const { applyGpuRecoveryFlags } = await import('@/process/utils/gpu/gpuRecovery');
     applyGpuRecoveryFlags();
     expect(disableHardwareAcceleration).not.toHaveBeenCalled();
   });
@@ -92,7 +92,7 @@ describe('gpuRecovery', () => {
         lastCrashAt: Date.now() - 25 * 60 * 60 * 1000,
       })
     );
-    const { applyGpuRecoveryFlags } = await import('@/process/utils/gpuRecovery');
+    const { applyGpuRecoveryFlags } = await import('@/process/utils/gpu/gpuRecovery');
     applyGpuRecoveryFlags();
     expect(disableHardwareAcceleration).not.toHaveBeenCalled();
     const cfg = JSON.parse(fs.readFileSync(configFile(), 'utf-8'));
@@ -101,7 +101,7 @@ describe('gpuRecovery', () => {
   });
 
   it('persists disableHardwareAcceleration after crashes reach the threshold', async () => {
-    const { installGpuCrashHandler } = await import('@/process/utils/gpuRecovery');
+    const { installGpuCrashHandler } = await import('@/process/utils/gpu/gpuRecovery');
     installGpuCrashHandler();
     expect(crashListener).not.toBeNull();
 
@@ -121,7 +121,7 @@ describe('gpuRecovery', () => {
   });
 
   it('ignores non-GPU child-process-gone events', async () => {
-    const { installGpuCrashHandler } = await import('@/process/utils/gpuRecovery');
+    const { installGpuCrashHandler } = await import('@/process/utils/gpu/gpuRecovery');
     installGpuCrashHandler();
     crashListener!({}, { type: 'Utility', reason: 'crashed', exitCode: 1 });
     expect(fs.existsSync(configFile())).toBe(false);
@@ -129,7 +129,7 @@ describe('gpuRecovery', () => {
 
   it('respects user override force-on when handling crashes', async () => {
     fs.writeFileSync(configFile(), JSON.stringify({ userOverride: 'force-on' }));
-    const { installGpuCrashHandler } = await import('@/process/utils/gpuRecovery');
+    const { installGpuCrashHandler } = await import('@/process/utils/gpu/gpuRecovery');
     installGpuCrashHandler();
     const details = { type: 'GPU', reason: 'crashed', exitCode: 1 };
     crashListener!({}, details);

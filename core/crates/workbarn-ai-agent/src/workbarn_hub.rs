@@ -26,6 +26,8 @@ const ROUTE_TIMEOUT: Duration = Duration::from_secs(3);
 #[derive(Debug, Serialize)]
 struct RouteRequest<'a> {
     backend: &'a str,
+    /// Lets the hub add what this one conversation needs (a team member's project memory).
+    conversation: &'a str,
     servers: Vec<RouteServer<'a>>,
 }
 
@@ -76,7 +78,7 @@ pub fn apply_routes(servers: &mut Vec<McpServerSpec>, response: RouteResponse) {
 }
 
 /// Routes a claude/codex session's stdio MCP servers through the Workbarn hub when one is running.
-pub async fn route_through_hub(servers: &mut Vec<McpServerSpec>, backend: &str) {
+pub async fn route_through_hub(servers: &mut Vec<McpServerSpec>, backend: &str, conversation: &str) {
     if !matches!(backend, "claude" | "codex") {
         return;
     }
@@ -89,6 +91,7 @@ pub async fn route_through_hub(servers: &mut Vec<McpServerSpec>, backend: &str) 
     }
     let request = RouteRequest {
         backend,
+        conversation,
         servers: servers
             .iter()
             .filter_map(|server| match &server.transport {
@@ -172,7 +175,7 @@ mod tests {
         // SAFETY of the test: the variable is only read by this module.
         unsafe { std::env::remove_var(HUB_ENV) };
         let mut servers = vec![stdio("a")];
-        route_through_hub(&mut servers, "claude").await;
+        route_through_hub(&mut servers, "claude", "conv-1").await;
         assert!(matches!(servers[0].transport, McpTransport::Stdio { .. }));
     }
 

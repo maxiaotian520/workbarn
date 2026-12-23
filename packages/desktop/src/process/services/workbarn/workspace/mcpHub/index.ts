@@ -126,6 +126,38 @@ function readConnections(database: string, wanted: string[] | 'all'): StdioSpec[
   }
 }
 
+type MemberServer = (extra: Record<string, unknown>, backend: 'claude' | 'codex') => StdioSpec | undefined;
+let memberServer: MemberServer | undefined;
+
+/** Says which memory server a team member gets (set once the memory service exists; see `memberServers`). */
+export function setMemberServer(server: MemberServer | undefined): void {
+  memberServer = server;
+}
+
+/** The servers a team member's session gets on top of its own; none for ordinary conversations, which store theirs. */
+export function memberServers(
+  database: string,
+  conversation: string,
+  backend: 'claude' | 'codex',
+  server: MemberServer | undefined = memberServer
+): StdioSpec[] {
+  if (!server || !fs.existsSync(database)) return [];
+  try {
+    const db = new DatabaseSync(database, { readOnly: true });
+    try {
+      const row = db.prepare('SELECT extra FROM conversations WHERE id=?').get(conversation);
+      const extra = JSON.parse(String(row?.extra ?? '{}')) as Record<string, unknown>;
+      const spec = extra.teamId ? server(extra, backend) : undefined;
+      return spec ? [spec] : [];
+    } finally {
+      db.close();
+    }
+  } catch (error) {
+    console.warn('[McpHub] team member memory not attached:', (error as Error)?.message);
+    return [];
+  }
+}
+
 /** Connections a conversation used within this long are started with the hub. */
 export const WARM_RECENT_MS = 14 * 24 * 60 * 60_000;
 /** Connections warmed at once at start-up. */
@@ -207,6 +239,7 @@ export async function startMcpHub(platformRoot: string): Promise<string | null> 
   const candidate = new McpHub({
     claudeServers,
     alwaysServers: () => readConnections(database, config().always),
+    conversationServers: (conversation, backend) => memberServers(database, conversation, backend),
     excluded: () => config().exclude,
     used: usage.used,
   });

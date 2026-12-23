@@ -312,6 +312,8 @@ describe('speech.cpp', () => {
   it('picks the graphics card by name and drops a recited vocabulary', () => {
     expect(FAST_SERVER_SCRIPT).toContain('for kind in ("gpu", "igpu"):');
     expect(FAST_SERVER_SCRIPT).toContain('"--device", name');
+    // The integrated GPU only when the model does not fit into what the discrete card has left.
+    expect(FAST_SERVER_SCRIPT).toContain('d.get("memory_free", need) >= need');
     expect(FAST_SERVER_SCRIPT).toContain('if echoes(text, words):');
   });
 });

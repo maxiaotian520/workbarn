@@ -6,6 +6,7 @@ import type { AppChatContext, AppChatHandover, AppChatSettings, AppLaunch, Insta
 import type { MemoryStore } from '../memory/MemoryStore';
 import { atomicWrite, canonical, hash, identity, locked, readJson, safePath } from '../memory/io';
 import { appChat, appLaunch, localAppUrl } from './policy';
+import { gpuEnvironment } from '@process/utils/gpu/gpuPreference';
 import { claudeRoots, importDevelopmentMemory } from './legacyMemory';
 
 /** Largest context file read into a conversation, and the most context text one conversation gets. */
@@ -249,6 +250,7 @@ export class AppsService {
     const directory = safePath(this.directory, 'logs', id);
     fs.mkdirSync(directory, { recursive: true });
     const log = safePath(directory, 'service.log');
+    const env = await gpuEnvironment();
     const output = fs.openSync(log, 'a');
     let child: ChildProcess;
     try {
@@ -256,6 +258,7 @@ export class AppsService {
       // app) exits; output goes to Workbarn's log for the app.
       child = spawn(command, app.launch.args, {
         cwd,
+        env,
         shell: false,
         windowsHide: true,
         detached: true,

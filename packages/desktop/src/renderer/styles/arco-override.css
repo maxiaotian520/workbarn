@@ -38,6 +38,13 @@
   vertical-align: middle;
 }
 
+/* Busy marks stay on screen as long as an agent works. A smooth endless animation redraws the window at the screen's
+   full rate (165 times a second here); in steps it is redrawn about ten times. The same goes for the other busy marks
+   that use steps(). */
+.arco-icon.arco-icon-loading {
+  animation-timing-function: steps(12);
+}
+
 /* Centralized font tokens. --font-mono is inherited (custom properties cross
    the shadow DOM boundary), so Markdown rendered in shadow roots can reference it.
    集中的字体 token。--font-mono 会被继承（自定义属性可穿透 Shadow DOM 边界），

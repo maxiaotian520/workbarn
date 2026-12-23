@@ -139,7 +139,7 @@
   height: 7px;
   border-radius: 50%;
   background: rgb(var(--primary-6));
-  animation: activity-pulse 1.4s ease-in-out infinite;
+  animation: activity-pulse 1.4s steps(7) infinite;
 }
 
 .row .dot {

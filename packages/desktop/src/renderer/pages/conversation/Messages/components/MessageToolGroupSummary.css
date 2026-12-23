@@ -9,7 +9,7 @@
 }
 
 .badge-breathing .arco-badge-status-dot {
-  animation: breathing 1.5s ease-in-out infinite;
+  animation: breathing 1.5s steps(8) infinite;
 }
 
 .tool-group-summary {

@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import { AppViews } from '@process/services/workbarn/workspace/AppViews';
 import { browserDiscoveryFile, browserEngineMode, browserService } from '@process/services/workbarn/workspace/browser';
 import { browserSessionServer } from '@process/services/workbarn/workspace/browser/sessionServer';
+import { setMemberServer } from '@process/services/workbarn/workspace/mcpHub';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -23,7 +24,7 @@ import { getBuiltinMcpScriptPath, ProcessConfig } from '@process/utils/initStora
 import { getZoomFactor, setZoomFactor } from '@process/utils/zoom';
 import { getCdpStatus, updateCdpConfig } from '@process/utils/configureChromium';
 import { getCdpBridgeHandle } from '@process/utils/cdpBridgeRegistry';
-import { getGpuStatus, setGpuUserOverride } from '@process/utils/gpuRecovery';
+import { getGpuStatus, setGpuUserOverride } from '@process/utils/gpu/gpuRecovery';
 import { initApplicationBridgeCore } from './applicationBridgeCore';
 import type { IStartOnBootStatus } from '@/common/adapter/ipcBridge';
 import { restartApplication } from './restartApplication';
@@ -151,6 +152,7 @@ export function initApplicationBridge(): void {
       attach: native && getCdpStatus().startupEnabled,
     };
   };
+  setMemberServer((extra, engine) => service.knowledge.memberMemoryServer(extra, engine));
   service.knowledge.browserCallerLinked = (key, conversationId) => browserService()?.linkCaller(key, conversationId);
   const appViews = new AppViews(service.apps, {
     transcribe: (payload) => service.speech.transcribe(payload),

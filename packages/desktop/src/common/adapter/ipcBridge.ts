@@ -619,7 +619,7 @@ export interface IStartOnBootStatus {
   platform: string;
 }
 
-/** Hardware acceleration / GPU recovery status — see process/utils/gpuRecovery */
+/** Hardware acceleration / GPU recovery status — see process/utils/gpu/gpuRecovery */
 export type IGpuOverride = 'force-on' | 'force-off';
 
 export interface IGpuStatus {

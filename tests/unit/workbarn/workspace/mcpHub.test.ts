@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -10,6 +11,7 @@ import {
   connectionSpecs,
   connectionsToWarm,
   expandEnv,
+  memberServers,
   parseHubConfig,
   McpHub,
   specKey,
@@ -115,6 +117,54 @@ describe('MCP hub', () => {
     // A conversation that selected the connection itself keeps its own; other agents get nothing extra.
     expect(hub.route('codex', [look]).extra).toEqual([]);
     expect(hub.route('gemini', []).extra).toEqual([]);
+  });
+
+  it('adds what one conversation needs, unless it brought its own', async () => {
+    const { spec } = fakeServer();
+    const memory = { ...spec, name: 'workbarn_project_memory' };
+    const hub = new McpHub({
+      claudeServers: () => [],
+      conversationServers: (id) => (id === 'member' ? [memory] : []),
+      excluded: () => new Set(),
+      log: () => {},
+    });
+    hubs.push(hub);
+    await hub.start();
+    // Through the endpoint the backend calls, with the field it sends.
+    const answer = await fetch(`${hub.baseUrl}/route`, {
+      method: 'POST',
+      body: JSON.stringify({ backend: 'codex', conversation: 'member', servers: [] }),
+    });
+    const { extra } = (await answer.json()) as { extra: Array<{ name: string; url: string }> };
+    expect(extra.map((row) => row.name)).toEqual(['workbarn_project_memory']);
+    expect((await (await connect(extra[0].url)).listTools()).tools).toHaveLength(1);
+    expect(hub.route('codex', [memory], 'member').extra).toEqual([]);
+    expect(hub.route('codex', [], 'other').extra).toEqual([]);
+    expect(hub.route('codex', []).extra).toEqual([]);
+  });
+
+  it('gives the memory server to team members only', () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-member-'));
+    folders.push(folder);
+    const file = path.join(folder, 'backend.db');
+    const db = new DatabaseSync(file);
+    db.exec('CREATE TABLE conversations (id TEXT, extra TEXT)');
+    const add = db.prepare('INSERT INTO conversations VALUES (?,?)');
+    add.run('member', JSON.stringify({ teamId: 't', workspace: 'W:/p' }));
+    add.run('ordinary', JSON.stringify({ workspace: 'W:/p' }));
+    add.run('broken', '{');
+    db.close();
+    const server = (extra: Record<string, unknown>): StdioSpec => ({
+      name: 'memory',
+      command: String(extra.workspace),
+      args: [],
+      env: {},
+    });
+    expect(memberServers(file, 'member', 'codex', server)).toEqual([
+      { name: 'memory', command: 'W:/p', args: [], env: {} },
+    ]);
+    for (const id of ['ordinary', 'broken', 'missing']) expect(memberServers(file, id, 'codex', server)).toEqual([]);
+    expect(memberServers(file, 'member', 'codex')).toEqual([]);
   });
 
   it('keeps an excluded always-on connection out', async () => {

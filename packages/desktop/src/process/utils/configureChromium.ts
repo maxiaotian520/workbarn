@@ -12,7 +12,8 @@ import * as path from 'path';
 import os from 'os';
 import { getDevAppName } from '@/common/platform';
 import { DEFAULT_CODEX_MODEL } from '@/common/platformTypes';
-import { applyGpuRecoveryFlags } from './gpuRecovery';
+import { applyGpuPreference } from './gpu/gpuPreference';
+import { applyGpuRecoveryFlags } from './gpu/gpuRecovery';
 
 // ============ E2E test isolation ============
 // When running under E2E with an explicit sandbox dir, redirect userData there
@@ -90,6 +91,8 @@ if (!app.isPackaged && !e2eUserDataDir) {
 
 // app.disableHardwareAcceleration() must run before app is ready.
 applyGpuRecoveryFlags();
+// Discrete graphics card first, for this window and every program Workbarn starts.
+applyGpuPreference();
 
 // Configure Chromium command-line flags for WebUI and CLI modes
 // 为 WebUI 和 CLI 模式配置 Chromium 命令行参数

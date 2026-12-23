@@ -215,13 +215,13 @@ body[arco-theme='dark'] .sendbox-panel .send-button-custom--disabled svg * {
 .sendbox-stop-button.bg-animate,
 .sendbox-stop-button.arco-btn.bg-animate,
 .sendbox-stop-button.arco-btn-secondary.bg-animate {
-  animation: sendbox-stop-breathe 1.4s ease-in-out infinite alternate;
+  animation: sendbox-stop-breathe 1.4s steps(14) infinite alternate;
 }
 
 [data-theme='dark'] .sendbox-stop-button.bg-animate,
 [data-theme='dark'] .sendbox-stop-button.arco-btn.bg-animate,
 [data-theme='dark'] .sendbox-stop-button.arco-btn-secondary.bg-animate {
-  animation: sendbox-stop-breathe-dark 1.4s ease-in-out infinite alternate;
+  animation: sendbox-stop-breathe-dark 1.4s steps(14) infinite alternate;
 }
 
 .sendbox-stop-button.bg-animate .arco-icon,

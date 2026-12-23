@@ -50,11 +50,11 @@ html[data-window='screen-ask'] #root {
 }
 
 .loading {
-  animation: loading 1s linear infinite;
+  animation: loading 1s steps(12) infinite;
 }
 
 .bg-animate {
-  animation: bg-animate 1s alternate infinite;
+  animation: bg-animate 1s steps(10) alternate infinite;
 }
 
 /* Mobile base: prevent text size adjustment */

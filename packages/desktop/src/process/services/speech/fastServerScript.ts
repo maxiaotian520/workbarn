@@ -27,21 +27,23 @@ FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 CHUNK = 16000 * 10
 
 
-def pick_device():
-    """A discrete card by name: the engine's own default takes the first one, on most laptops the integrated GPU."""
+def pick_device(model):
+    """A discrete card by name (the engine's own default is the first one, on most laptops the integrated GPU); the
+    integrated GPU when the model does not fit into the memory the discrete card has left."""
+    need = os.path.getsize(os.path.join(MODELS, FILES[model])) * 1.3
     out = subprocess.run([EXE, "devices", "--json"], capture_output=True, creationflags=FLAGS, timeout=60).stdout
     devices = json.loads(out)["devices"]
     for kind in ("gpu", "igpu"):
-        found = [d for d in devices if d["kind"] == kind]
+        found = [d for d in devices if d["kind"] == kind and d.get("memory_free", need) >= need]
         if found:
-            return max(found, key=lambda d: d.get("memory_total", 0))["name"], "cuda"
+            return max(found, key=lambda d: d.get("memory_free", 0))["name"], "cuda"
     return "cpu", "cpu"
 
 
 class Engine:
     def __init__(self, model):
         self.model = model
-        name, self.device = pick_device()
+        name, self.device = pick_device(model)
         self.process = subprocess.Popen(
             [EXE, "worker", os.path.join(MODELS, FILES[model]), "--device", name],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=FLAGS,

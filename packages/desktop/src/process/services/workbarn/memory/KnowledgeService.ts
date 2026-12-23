@@ -47,7 +47,7 @@ const withBlock = (
 });
 
 /** A message to a team: to its Leader, to one member, or one that interrupts a member (that one sends `message`). */
-const TEAM_SEND = /^\/api\/teams\/([a-zA-Z0-9_-]+)\/(?:messages|agents\/[^/]+\/(messages|interrupt))$/;
+const TEAM_SEND = /^\/api\/teams\/([a-zA-Z0-9_-]+)\/(?:messages|agents\/([^/]+)\/(messages|interrupt))$/;
 const STRONG_SEARCH_INTRO = 'Workbarn strong search rules for this conversation (the user switched 「强力搜索」 on):\n';
 /** The full rules (about 2k tokens) ride with the first message and every tenth after it; the rest carry a reminder. */
 const STRONG_SEARCH_FULL_EVERY = 10;
@@ -256,6 +256,20 @@ export class KnowledgeService {
       },
     };
   }
+  /**
+   * The memory server a team member gets when its session starts. WorkbarnCore rebuilds a member's connections from
+   * its assistant on every start, so what other conversations store is added here instead. Without a caller: members
+   * of one project share one server, and the Auto dispatcher tools stay out of teams.
+   */
+  memberMemoryServer(
+    extra: Record<string, unknown>,
+    engine: 'claude' | 'codex'
+  ): { name: string; command: string; args: string[]; env: Record<string, string> } | undefined {
+    const scope = this.conversationScope(extra);
+    if (!scope) return undefined;
+    const { name, transport } = this.memoryServer(scope, engine);
+    return { name, command: String(transport.command), args: (transport.args as unknown[]).map(String), env: {} };
+  }
   /** The memory scope of an existing conversation: mail chats share mail memory, others their folder's project. */
   conversationScope(extra: Record<string, unknown>): string | undefined {
     const auto = this.autoScope(extra);
@@ -380,7 +394,8 @@ export class KnowledgeService {
       return prepared;
     }
     const team = endpoint.match(TEAM_SEND);
-    if (team) return this.prepareTeamSend(team[1], team[2] === 'interrupt' ? 'message' : 'content', body, input);
+    if (team)
+      return this.prepareTeamSend(team[1], team[2], team[3] === 'interrupt' ? 'message' : 'content', body, input);
     const match = endpoint.match(/^\/api\/conversations\/([a-zA-Z0-9_-]+)\/messages$/);
     if (!match || typeof body.content !== 'string') return input;
     const conversation = await this.backend('/api/conversations/' + encodeURIComponent(match[1]));
@@ -418,27 +433,56 @@ export class KnowledgeService {
     if (!block) return input;
     return withBlock(body, block);
   }
-  /** A group chat's 「强力搜索」 is stored on its Leader's conversation; its rules ride with a message to any member. */
+  /**
+   * A message to a team member carries what an ordinary conversation's does: the project's memory with the Workbarn
+   * map (without it a member does not know what "the Messages module" is) and the Code rules. The group chat's
+   * 「强力搜索」 is stored on its Leader's conversation; its rules ride with a message to any member.
+   */
   private async prepareTeamSend(
     teamId: string,
+    slot: string | undefined,
     key: 'content' | 'message',
     body: Record<string, unknown>,
     input: unknown
   ): Promise<unknown> {
     const text = body[key];
     if (typeof text !== 'string' || text.trimStart().startsWith('/')) return input;
+    const blocks: string[] = [];
     try {
       const team = await this.backend('/api/teams/' + encodeURIComponent(teamId));
       const members = (Array.isArray(team.assistants) ? team.assistants : []).map(object);
       const leader = members.find((row) => row.role === 'leader' || row.role === 'lead') ?? members[0];
-      if (typeof leader?.conversation_id !== 'string') return input;
-      const conversation = await this.backend('/api/conversations/' + encodeURIComponent(leader.conversation_id));
-      if (!(await this.strongSearchOn(object(conversation.extra)))) return input;
-    } catch {
-      // The team cannot be read: the message goes out without the rules rather than failing the send.
-      return input;
+      const member = slot ? members.find((row) => row.slot_id === decodeURIComponent(slot)) : leader;
+      const extraOf = async (row: Record<string, unknown> | undefined): Promise<Record<string, unknown>> =>
+        typeof row?.conversation_id === 'string'
+          ? object((await this.backend('/api/conversations/' + encodeURIComponent(row.conversation_id))).extra)
+          : {};
+      const leaderExtra = await extraOf(leader);
+      if (await this.strongSearchOn(leaderExtra))
+        blocks.push(STRONG_SEARCH_INTRO + readStrongSearchRules(this.store.base));
+      const extra = member === leader ? leaderExtra : await extraOf(member);
+      if (typeof member?.conversation_id === 'string' && typeof extra.workspace === 'string' && extra.workspace) {
+        const project = await this.store.register(extra.workspace);
+        if (project.code)
+          blocks.unshift(
+            'Workbarn Code mode rules for this conversation (standing user rules):\n' + readCodeRules(this.store.base)
+          );
+        const engine = String(extra.backend || '');
+        const generalRules = Boolean(engine) && !/claude|codex/i.test(engine);
+        blocks.push(
+          await this.memoryBlock(project.id, stripWorkbarnContext(text), member.conversation_id, generalRules)
+        );
+      }
+    } catch (error) {
+      // Something cannot be read: the message goes out with what there is rather than failing the send.
+      this.store.audit({
+        action: 'team-context-error',
+        team: teamId,
+        error: (error as Error)?.message || String(error),
+      });
     }
-    return withBlock(body, STRONG_SEARCH_INTRO + readStrongSearchRules(this.store.base), key);
+    const block = blocks.filter(Boolean).join('\n\n');
+    return block ? withBlock(body, block, key) : input;
   }
   /** The strong search rules for one message: in full now and then, else one line that says where they are. */
   private strongSearchBlock(conversation: string): string {

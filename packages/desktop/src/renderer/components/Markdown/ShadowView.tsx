@@ -276,7 +276,7 @@ export const createInitStyle = (
   }
 
   .loading {
-    animation: loading 1s linear infinite;
+    animation: loading 1s steps(12) infinite;
   }
 
 

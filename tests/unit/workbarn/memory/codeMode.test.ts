@@ -160,6 +160,75 @@ describe('Code rules are a per-project switch', () => {
   });
 });
 
+describe('project memory in group chats', () => {
+  function team(knowledge: KnowledgeService, extras: Record<string, Record<string, unknown>>): void {
+    vi.spyOn(knowledge.store, 'composeContext').mockImplementation(
+      (scope, query, conversation) =>
+        ({
+          text: `MEMORY ${scope} | ${query} | ${conversation}`,
+          used: [] as unknown[],
+          results: [] as unknown[],
+        }) as never
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const id = url.split('/').pop() ?? '';
+        if (url.includes('/api/teams/'))
+          return new Response(
+            JSON.stringify({
+              data: {
+                assistants: [
+                  { role: 'leader', slot_id: 'lead', conversation_id: 'lead-chat' },
+                  { role: 'teammate', slot_id: 'mate', conversation_id: 'mate-chat' },
+                ],
+              },
+            })
+          );
+        return extras[id]
+          ? new Response(JSON.stringify({ data: { extra: extras[id] } }))
+          : new Response('{}', { status: 404 });
+      })
+    );
+  }
+
+  it('gives the addressed member the memory of its project, searched for what the user wrote', async () => {
+    const { knowledge, workspace } = setup();
+    team(knowledge, {
+      'lead-chat': { workspace, backend: 'claude' },
+      'mate-chat': { workspace, backend: 'codex' },
+    });
+    const scope = (await knowledge.store.register(workspace)).id;
+    const ask = '用message模块起草邮件';
+    const hidden = `${ask}\n\n<!--workbarn-project-memory:v1-->\nAnswer the user yourself.\n<!--/workbarn-project-memory:v1-->`;
+    const send = async (endpoint: string, body: Record<string, unknown>): Promise<Record<string, string>> =>
+      (await knowledge.prepare('POST', endpoint, body)) as Record<string, string>;
+    const mate = await send('/api/teams/t/agents/mate/messages', { content: hidden });
+    expect(mate.content).toContain(`MEMORY ${scope} | ${ask} | mate-chat`);
+    expect(mate.content.startsWith(hidden)).toBe(true);
+    expect((await send('/api/teams/t/messages', { content: ask })).content).toContain('| lead-chat');
+    expect((await send('/api/teams/t/agents/mate/interrupt', { message: ask })).message).toContain('| mate-chat');
+    expect((await send('/api/teams/t/agents/mate/messages', { content: '/compact' })).content).toBe('/compact');
+  });
+
+  it('still sends when the member cannot be read', async () => {
+    const { knowledge, workspace } = setup();
+    team(knowledge, { 'lead-chat': { workspace, backend: 'claude' } });
+    const body = { content: '用message模块起草邮件' };
+    expect(await knowledge.prepare('POST', '/api/teams/t/agents/mate/messages', body)).toEqual(body);
+  });
+
+  it('offers a member the memory server of its project, without the dispatcher identity', async () => {
+    const { knowledge, workspace } = setup();
+    const scope = (await knowledge.store.register(workspace)).id;
+    const server = knowledge.memberMemoryServer({ workspace, teamId: 't' }, 'codex');
+    expect(server?.name).toBe('workbarn_project_memory');
+    expect(server?.args[server.args.indexOf('--scope') + 1]).toBe(scope);
+    expect(server?.args).not.toContain('--caller');
+    expect(knowledge.memberMemoryServer({ workspace: path.join(workspace, 'unknown') }, 'codex')).toBeUndefined();
+  });
+});
+
 describe('「强力搜索」 on the send path', () => {
   const conversations: Record<string, Record<string, unknown>> = {};
   const prepareSend = (knowledge: KnowledgeService, conversation: string, content: string): Promise<string> =>
@@ -230,7 +299,7 @@ describe('「强力搜索」 on the send path', () => {
         const [, on] = url.match(/\/api\/teams\/team-(on|off)$/) ?? [];
         if (!on) return known(url);
         const assistants = [
-          { role: 'teammate', conversation_id: 'plain' },
+          { role: 'teammate', slot_id: 's1', conversation_id: 'plain' },
           { role: 'leader', conversation_id: on === 'on' ? 'strong' : 'plain' },
         ];
         return new Response(JSON.stringify({ data: { assistants } }), { status: 200 });
@@ -242,8 +311,9 @@ describe('「强力搜索」 on the send path', () => {
     expect(await send('/api/teams/team-on/messages', { content: '查一下' })).toEqual({ content: rules });
     expect(await send('/api/teams/team-on/agents/s1/messages', { content: '查一下' })).toEqual({ content: rules });
     expect(await send('/api/teams/team-on/agents/s1/interrupt', { message: '查一下' })).toEqual({ message: rules });
-    // Off, slash commands, an unreadable team and other team requests go out unchanged.
-    expect(await send('/api/teams/team-off/messages', { content: '查一下' })).toEqual({ content: '查一下' });
+    // Off: no rules. Slash commands, an unreadable team and other team requests go out unchanged.
+    const off = (await send('/api/teams/team-off/messages', { content: '查一下' })) as { content: string };
+    expect(off.content).not.toContain('strong search rules');
     expect(await send('/api/teams/team-on/messages', { content: '/compact' })).toEqual({ content: '/compact' });
     expect(await send('/api/teams/gone/messages', { content: '查一下' })).toEqual({ content: '查一下' });
     expect(await send('/api/teams/team-on/session', {})).toEqual({});

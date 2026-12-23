@@ -143,6 +143,8 @@ export class McpHub {
       claudeServers: () => StdioSpec[];
       /** Connections every Claude Code and Codex conversation gets, whatever it selected (`mcp-hub.json` `always`). */
       alwaysServers?: () => StdioSpec[];
+      /** Servers this one conversation gets on top of its own (a team member's project memory). */
+      conversationServers?: (conversation: string, backend: 'claude' | 'codex') => StdioSpec[];
       /** Server names the user keeps out of the hub. */
       excluded: () => Set<string>;
       /** Told each time a CLI opens a session on a server (to warm the servers in use at the next start). */
@@ -187,11 +189,11 @@ export class McpHub {
   }
 
   /**
-   * Which of a session's stdio servers go through the hub, plus the servers the session gets on top: the always-on
-   * connections (Claude Code and Codex) and, for Claude Code, the user config's own. A session's own server of the
+   * Which of a session's stdio servers go through the hub, plus the servers the session gets on top: its
+   * conversation's own extras and the always-on connections (Claude Code and Codex) and, for Claude Code, the user config's own. A session's own server of the
    * same name wins.
    */
-  route(backend: string, servers: StdioSpec[]): RouteAnswer {
+  route(backend: string, servers: StdioSpec[], conversation = ''): RouteAnswer {
     const excluded = this.options.excluded();
     const shareable = (name: string): boolean => !neverShared(name) && !excluded.has(name);
     const routes: Record<string, string> = {};
@@ -205,7 +207,10 @@ export class McpHub {
         extra.push({ name: spec.name, url: this.urlFor(this.register(spec)) });
       }
     };
-    if (backend === 'claude' || backend === 'codex') add(this.options.alwaysServers?.() ?? []);
+    if (backend === 'claude' || backend === 'codex') {
+      if (conversation) add(this.options.conversationServers?.(conversation, backend) ?? []);
+      add(this.options.alwaysServers?.() ?? []);
+    }
     if (backend === 'claude') add(this.options.claudeServers());
     return { routes, extra };
   }
@@ -347,9 +352,15 @@ export class McpHub {
     const parts = new URL(request.url ?? '/', 'http://127.0.0.1').pathname.split('/').filter(Boolean);
     if (parts[0] !== this.secret) return sendJson(response, 404, { error: 'Not found' });
     if (parts[1] === 'route' && parts.length === 2 && request.method === 'POST') {
-      const body = (await readBody(request)) as { backend?: unknown; servers?: unknown } | undefined;
+      const body = (await readBody(request)) as
+        | { backend?: unknown; servers?: unknown; conversation?: unknown }
+        | undefined;
       const servers = Array.isArray(body?.servers) ? body.servers.filter(isSpec) : [];
-      return sendJson(response, 200, this.route(String(body?.backend ?? ''), servers));
+      return sendJson(
+        response,
+        200,
+        this.route(String(body?.backend ?? ''), servers, String(body?.conversation ?? ''))
+      );
     }
     if (parts[1] === 's' && parts[2] && parts.length === 3) return this.handleMcp(parts[2], request, response);
     return sendJson(response, 404, { error: 'Not found' });

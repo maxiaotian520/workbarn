@@ -1923,7 +1923,7 @@ pub async fn build_session_instance(
     let mut mcp_servers: Vec<McpServerSpec> = neutral.iter().map(session_server_to_spec).collect();
     // Workbarn: stdio servers run once in Workbarn's MCP hub and are reached over HTTP, instead of
     // every session spawning its own copies (the team coordination server below stays per session).
-    crate::workbarn_hub::route_through_hub(&mut mcp_servers, backend_label).await;
+    crate::workbarn_hub::route_through_hub(&mut mcp_servers, backend_label, &conversation_id).await;
     if let Some(cfg) = config.team_mcp_stdio_config.as_ref() {
         // Team-MCP is PREPENDED before the user's servers (clean-slate + legacy
         // acp_assembler ordering).
