@@ -2791,3 +2791,24 @@ async fn live_codex_background_work_probe() {
     );
     assert!(printed > 0, "[codex-bg] no frames at all — probe produced nothing");
 }
+
+/// A first message with the project memory in front of it is about 40,000 characters, more than Windows allows on a
+/// command line: agy could not be started at all while the prompt was an argument.
+#[tokio::test]
+#[ignore = "spawns the real agy CLI; needs credentials"]
+async fn live_antigravity_reads_a_prompt_longer_than_a_command_line() {
+    let app = start_live_app().await;
+    let conv_id = conversation_for(&app, "antigravity", "long").await;
+    let filler = "这一行只是占位，没有意义。Nothing to see here.\n".repeat(1_300);
+    for (word, turn) in [("PELICAN-7", "first"), ("WALRUS-3", "resumed")] {
+        let prompt = format!("{filler}\nThe code word is {word}. Use no tools. Reply with only the code word.");
+        assert!(prompt.encode_utf16().count() > 40_000);
+        let frames = drive_and_collect(&app, &conv_id, &prompt, 180).await;
+        let reply: String = frames
+            .iter()
+            .filter(|frame| matches!(frame["data"]["type"].as_str(), Some("content") | Some("text")))
+            .filter_map(|frame| frame["data"]["data"]["content"].as_str().or_else(|| frame["data"]["data"].as_str()))
+            .collect();
+        assert!(reply.contains(word), "{turn} turn: {reply:?} in {frames:?}");
+    }
+}

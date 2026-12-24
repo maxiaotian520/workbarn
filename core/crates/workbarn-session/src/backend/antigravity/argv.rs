@@ -75,20 +75,28 @@ fn non_blank(value: &Option<String>) -> Option<&str> {
     value.as_deref().map(str::trim).filter(|s| !s.is_empty())
 }
 
-pub(crate) fn build_argv(input: &ArgvInput) -> Vec<String> {
-    let mut a: Vec<String> = Vec::with_capacity(12);
-    a.push("-p".into());
+/// The text of the turn, written to agy's stdin.
+///
+/// Never an argument: Windows caps a whole command line at 32,767 characters, and
+/// a first message with the project memory in front of it is longer than that, so
+/// agy could not even be started (os error 206). Without `-p` agy reads the prompt
+/// from a piped stdin up to its end (verified on 1.6.4 with 60,000 characters,
+/// also together with `--conversation`).
+pub(crate) fn turn_prompt(input: &ArgvInput) -> String {
     // First invocation only. A resumed run carries agy's own history, so
     // re-injecting would repeat the whole rules block on every single turn.
-    a.push(
-        match (
-            non_blank(&input.injected_prefix),
-            non_blank(&input.resume_conversation_id),
-        ) {
-            (Some(prefix), None) => format!("{prefix}\n\n{}", input.prompt),
-            _ => input.prompt.clone(),
-        },
-    );
+    match (
+        non_blank(&input.injected_prefix),
+        non_blank(&input.resume_conversation_id),
+    ) {
+        (Some(prefix), None) => format!("{prefix}\n\n{}", input.prompt),
+        _ => input.prompt.clone(),
+    }
+}
+
+/// The arguments of the turn; the prompt itself goes over stdin (see [`turn_prompt`]).
+pub(crate) fn build_argv(input: &ArgvInput) -> Vec<String> {
+    let mut a: Vec<String> = Vec::with_capacity(12);
     a.push("--output-format".into());
     a.push("stream-json".into());
     // agy cannot prompt for permission in headless mode; with the gate shut it
@@ -153,7 +161,7 @@ mod tests {
         }
     }
 
-    /// agy spawns a fresh `-p` per turn and resumes with `--conversation`, so the
+    /// agy starts a fresh process per turn and resumes with `--conversation`, so the
     /// injected rules belong on the FIRST invocation only — afterwards agy carries
     /// its own history and re-injecting would repeat the block every turn.
     #[test]
@@ -163,7 +171,7 @@ mod tests {
             Some("[Assistant Rules]\n## Available Skills\n- **cron**: d\n[/Assistant Rules]".into());
         input.resume_conversation_id = None;
 
-        let prompt = flag_value(&build_argv(&input), "-p").unwrap().to_owned();
+        let prompt = turn_prompt(&input);
         assert!(prompt.starts_with("[Assistant Rules]"), "{prompt}");
         assert!(prompt.contains("## Available Skills"));
         assert!(prompt.ends_with("hello"), "the user's own text stays last: {prompt}");
@@ -175,14 +183,14 @@ mod tests {
         input.injected_prefix = Some("[Assistant Rules]\nrules\n[/Assistant Rules]".into());
         input.resume_conversation_id = Some("conv-1".into());
 
-        assert_eq!(flag_value(&build_argv(&input), "-p").unwrap(), "hello");
+        assert_eq!(turn_prompt(&input), "hello");
     }
 
     #[test]
     fn a_blank_prefix_is_treated_as_absent() {
         let mut input = base();
         input.injected_prefix = Some("   \n".into());
-        assert_eq!(flag_value(&build_argv(&input), "-p").unwrap(), "hello");
+        assert_eq!(turn_prompt(&input), "hello");
     }
 
     /// Skill allow-listing rides on `extra_args`, which this backend previously
@@ -207,10 +215,20 @@ mod tests {
     }
 
     #[test]
-    fn fresh_turn_uses_print_and_stream_json() {
+    fn a_long_prompt_never_reaches_the_command_line() {
+        let mut input = base();
+        input.prompt = "x".repeat(60_000);
+        input.injected_prefix = Some("y".repeat(60_000));
+        let a = build_argv(&input);
+        assert!(a.iter().map(String::len).sum::<usize>() < 1_000, "argv={a:?}");
+        assert_eq!(turn_prompt(&input).len(), 120_002);
+    }
+
+    #[test]
+    fn fresh_turn_reads_stdin_and_answers_in_stream_json() {
         let a = build_argv(&base());
-        assert!(a.contains(&"-p".to_string()));
-        assert!(a.contains(&"hello".to_string()));
+        // An explicit `-p` would make agy ignore stdin.
+        assert!(!a.iter().any(|arg| arg == "-p" || arg == "--print" || arg == "hello"));
         assert_eq!(flag_value(&a, "--output-format"), Some("stream-json"));
         assert!(!a.contains(&"--conversation".to_string()));
         assert!(

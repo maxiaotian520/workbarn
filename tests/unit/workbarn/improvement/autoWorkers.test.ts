@@ -15,7 +15,7 @@ import {
   type AutoSettings,
   type AutoTask,
 } from '@process/services/workbarn/auto/types';
-import { workerMessage, type WorkerTurn } from '@process/services/workbarn/auto/workerSession';
+import { readWorker, workerMessage, type WorkerTurn } from '@process/services/workbarn/auto/workerSession';
 import { otherBrand, parseVerdict, reviewPrompt } from '@process/services/workbarn/auto/review';
 import type { MergeOptions } from '@process/services/workbarn/auto/worktrees';
 import { FleetAiApi, registerAiRoutes } from '@process/services/workbarn/fleet/aiApi';
@@ -438,6 +438,57 @@ describe('settings and quotas', () => {
     const slow = brandQuota({ read: () => new Promise<CliUsageState>(() => {}) }, 'codex');
     await vi.advanceTimersByTimeAsync(3000);
     expect(await slow).toBeNull();
+  });
+});
+
+describe('AutoWorkers: a worker whose turn ends in an error', () => {
+  const failed = (error: string, quota = false): WorkerTurn => ({ processing: false, reply: '', quota, error });
+
+  it('fails the task with the error, also when the end of the turn was missed', async () => {
+    const h = harness();
+    const seen = await h.dispatch('seen');
+    h.deps.read = async () => failed('spawn agy: The filename or extension is too long.');
+    await h.workers.turnEnded(seen.conversationId!);
+    expect(seen).toMatchObject({ state: 'failed', error: expect.stringContaining('too long') });
+    // The CLI failed before the queue knew the conversation: no turn end ever matches it, the check after 60 s does.
+    const missed = await h.dispatch('missed');
+    await h.workers.pump();
+    expect(missed.state).toBe('running');
+    h.state.now += 61_000;
+    await h.workers.pump();
+    expect(missed.state).toBe('failed');
+  });
+
+  it('moves to the fallback brand when the error is the usage limit', async () => {
+    const h = harness();
+    const task = await h.dispatch('a', { fallbackBrand: 'codex' });
+    h.deps.read = async () => failed('You hit your weekly limit', true);
+    await h.workers.turnEnded(task.conversationId!);
+    expect(task).toMatchObject({ brand: 'codex', switchedFrom: 'claude' });
+  });
+
+  it('reads the error from the conversation only when there is no answer', async () => {
+    const tip = { type: 'tips', position: 'left', content: { type: 'error', content: 'The upstream Agent failed' } };
+    const answer = { type: 'text', position: 'left', content: { content: 'done' } };
+    const read = (items: unknown[]) =>
+      readWorker(
+        {
+          backend: async (_method, relative) =>
+            relative.includes('/messages') ? { data: { items } } : { data: { runtime: { is_processing: false } } },
+          prepare: async () => ({}),
+          created: () => {},
+          locale: 'en-US',
+        },
+        'c1'
+      );
+    const asked = { type: 'text', position: 'right', content: { content: 'do it' } };
+    expect(await read([asked, tip])).toEqual({
+      processing: false,
+      reply: '',
+      quota: false,
+      error: 'The upstream Agent failed',
+    });
+    expect(await read([asked, answer])).toEqual({ processing: false, reply: 'done', quota: false });
   });
 });
 

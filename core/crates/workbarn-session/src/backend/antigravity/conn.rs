@@ -2,8 +2,8 @@
 //! backend for the `agy` CLI.
 //!
 //! Shape: ONE PROCESS PER TURN. Unlike the claude lane (a persistent process
-//! fed through a retained stdin FIFO), agy has no `--input-format`, so a turn
-//! is a complete `agy -p …` invocation that exits when the turn ends.
+//! fed through a retained stdin FIFO), a turn here is a complete print-mode agy
+//! run that reads its prompt from stdin and exits when the turn ends.
 //! Continuity across turns comes from `--conversation <id>`, which agy resumes
 //! from its own on-disk store; the id arrives in the `init` frame and is kept
 //! as this session's resume anchor.
@@ -25,7 +25,7 @@ use workbarn_process::Spawner;
 use futures_util::stream::BoxStream;
 use tokio::sync::{Mutex, broadcast, oneshot};
 
-use super::argv::{ArgvInput, build_argv};
+use super::argv::{ArgvInput, build_argv, turn_prompt};
 use super::models::probe_models;
 use super::skills::skill_commands_from_dirs;
 use super::translate::Translator;
@@ -261,7 +261,7 @@ pub fn antigravity_capabilities() -> Capabilities {
         },
         prompt_blocks: BlockSet {
             text: true,
-            // `agy -p` takes a text prompt only — it has no image input flag.
+            // Print mode takes a text prompt only — it has no image input flag.
             image: false,
             audio: false,
             resource: false,
@@ -464,7 +464,7 @@ struct PendingPermission {
 }
 
 impl AntigravitySessionBackend {
-    /// Flatten a prompt into the single text argument `agy -p` accepts.
+    /// Flatten a prompt into the single text print mode accepts.
     /// Non-text blocks are dropped: `prompt_blocks` advertises text only, so
     /// the conversation layer never sends them.
     fn prompt_text(content: &[ContentBlock]) -> String {
@@ -803,7 +803,7 @@ impl AntigravitySessionBackend {
         // turn never calls back and only the next spawn can pick one up.
         self.turn_started_hooked.store(!self.is_full_auto(), Ordering::SeqCst);
         self.in_flight.store(true, Ordering::SeqCst);
-        self.spawn_reader(Arc::clone(&proc), turn_gen, mcp_plugin);
+        self.spawn_reader(Arc::clone(&proc), turn_gen, turn_prompt(&input), mcp_plugin);
         Ok(turn_gen)
     }
 
@@ -813,6 +813,7 @@ impl AntigravitySessionBackend {
         &self,
         proc: Arc<workbarn_process::ManagedProcess>,
         turn_gen: u64,
+        prompt: String,
         mcp_plugin: Option<tempfile::TempDir>,
     ) {
         let backend = self.weak_self.get().cloned();
@@ -825,7 +826,7 @@ impl AntigravitySessionBackend {
         let current = Arc::clone(&self.current);
 
         tokio::spawn(async move {
-            use tokio::io::{AsyncBufReadExt, BufReader};
+            use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
             let mut translator = Translator::default();
             let mut saw_terminal = false;
@@ -839,7 +840,19 @@ impl AntigravitySessionBackend {
                 });
             };
 
-            if let Some((_stdin, stdout)) = proc.take_stdio().await {
+            if let Some((mut stdin, stdout)) = proc.take_stdio().await {
+                // Beside the reader, so a prompt larger than the pipe cannot stall
+                // both sides. agy starts the turn when stdin closes.
+                let writer_session = session_id.clone();
+                tokio::spawn(async move {
+                    let written = async {
+                        stdin.write_all(prompt.as_bytes()).await?;
+                        stdin.shutdown().await
+                    };
+                    if let Err(error) = written.await {
+                        tracing::warn!(session_id = %writer_session, %error, "antigravity: agy closed stdin before it read the whole prompt");
+                    }
+                });
                 let mut lines = BufReader::new(stdout).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
                     let Some(ev) = parse_line(&line) else { continue };
@@ -1294,8 +1307,10 @@ mod tests {
 
         let spec = spawner.last_command().await.expect("recorded");
         assert_eq!(spec.command, std::path::PathBuf::from("agy"));
-        assert!(spec.args.contains(&"-p".to_string()));
-        assert!(spec.args.contains(&"hello".to_string()));
+        assert!(
+            !spec.args.iter().any(|arg| arg == "-p" || arg == "hello"),
+            "the prompt goes over stdin, never on the command line"
+        );
         assert!(spec.args.contains(&"--dangerously-skip-permissions".to_string()));
         assert_eq!(spec.cwd.as_deref(), Some("/w"));
         assert_eq!(
@@ -2032,7 +2047,7 @@ mod tests {
         assert!(c.supported_commands.set_mode && c.supported_commands.set_model);
         assert!(!c.supported_commands.rewind);
         assert!(c.prompt_blocks.text);
-        assert!(!c.prompt_blocks.image, "`agy -p` has no image input");
+        assert!(!c.prompt_blocks.image, "print mode has no image input");
         assert_eq!(c.prompt_accepted, PromptAcceptedSource::Synthesized);
     }
 

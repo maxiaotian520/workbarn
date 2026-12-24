@@ -118,8 +118,10 @@ export type WorkerTurn = {
   /** The conversation is still writing. */
   processing: boolean;
   reply: string;
-  /** The reply only says the brand ran out of usage. */
+  /** The reply (or the error the turn ended with) only says the brand ran out of usage. */
   quota: boolean;
+  /** The turn ended with this error and no answer (its CLI did not start, the login expired …). */
+  error?: string;
 };
 
 /** The worker's last answer; `null` when the conversation is gone, `undefined` when the backend did not answer. */
@@ -142,8 +144,10 @@ export async function readWorker(deps: SessionDeps, conversationId: string): Pro
     return undefined;
   }
   // The backend returns the newest page in order (oldest first), as the task follow-up reads it.
-  const reply = stripTaskMarker(readTurn(messages).reply);
-  return { processing, reply, quota: isQuotaReply(reply) };
+  const turn = readTurn(messages);
+  const reply = stripTaskMarker(turn.reply);
+  if (reply || !turn.notice) return { processing, reply, quota: isQuotaReply(reply) };
+  return { processing, reply, quota: isQuotaReply(turn.notice), error: turn.notice };
 }
 
 export const cancelWorker = (deps: SessionDeps, conversationId: string): Promise<unknown> =>

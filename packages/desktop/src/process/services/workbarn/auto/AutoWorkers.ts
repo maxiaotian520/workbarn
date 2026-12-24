@@ -372,7 +372,10 @@ export class AutoWorkers {
       this.changed(task.rootId);
       return;
     }
-    if (turn.quota) return this.finish(task, { state: 'failed', error: turn.reply.slice(0, 500), result: turn.reply });
+    const error = turn.error?.slice(0, 500);
+    if (turn.quota)
+      return this.finish(task, { state: 'failed', error: error ?? turn.reply.slice(0, 500), result: turn.reply });
+    if (error) return this.finish(task, { state: 'failed', error });
     this.finish(task, { state: 'done', result: turn.reply });
     this.mergeForUser(task);
   }
@@ -434,7 +437,7 @@ export class AutoWorkers {
     for (const task of this.list().filter((item) => item.state === 'running'))
       if (task.conversationId && now - (task.startedAt ?? now) > POLL_AFTER_MS) {
         const turn = await this.deps.read(task.conversationId);
-        if (turn === null || (turn && !turn.processing && turn.reply)) this.complete(task, turn);
+        if (turn === null || (turn && !turn.processing && (turn.reply || turn.error))) this.complete(task, turn);
       }
     const quotas = new Map<AutoBrand, number | null>();
     const quota = async (brand: AutoBrand): Promise<number | null> => {
