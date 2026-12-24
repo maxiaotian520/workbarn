@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { PHONE_MESSAGE_MAX, type PhoneDevice, type PhoneErrorCode } from '@/common/types/phoneRemote';
 import { DEVICE_IDLE_MS, type PhoneAccess } from './access';
-import { PhoneError, type PhoneConversations } from './conversations';
+import { PhoneError, readAnswers, type PhoneConversations } from './conversations';
 
 const COOKIE = 'workbarn_phone';
 const BODY_MAX = 128 * 1024;
@@ -165,9 +165,8 @@ export class PhoneServer {
         await conversations.approve(id, body.approval, body.value);
         return {};
       case 'answer':
-        if (typeof body.approval !== 'string' || !(body.answers === null || isAnswers(body.answers)))
-          throw new PhoneError('invalid');
-        await conversations.answer(id, body.approval, body.answers);
+        if (typeof body.approval !== 'string') throw new PhoneError('invalid');
+        await conversations.answer(id, body.approval, readAnswers(body.answers));
         return {};
       default:
         throw new PhoneError('notFound');
@@ -236,10 +235,6 @@ const readCookie = (header = ''): string =>
     .map((part) => part.trim())
     .find((part) => part.startsWith(COOKIE + '='))
     ?.slice(COOKIE.length + 1) ?? '';
-
-const isAnswers = (value: unknown): value is string[][] =>
-  Array.isArray(value) &&
-  value.every((labels) => Array.isArray(labels) && labels.every((label) => typeof label === 'string'));
 
 async function readBody(request: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];

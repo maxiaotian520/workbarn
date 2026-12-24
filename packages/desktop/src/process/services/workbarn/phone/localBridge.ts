@@ -1,0 +1,180 @@
+/**
+ * @license
+ * Copyright 2026 The Workbarn Authors
+ * SPDX-License-Identifier: MIT
+ */
+
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import fs from 'node:fs';
+import http, { type IncomingMessage, type ServerResponse } from 'node:http';
+import path from 'node:path';
+import { PHONE_MESSAGE_MAX } from '@/common/types/phoneRemote';
+import { PhoneError, readAnswers, type PhoneConversations } from './conversations';
+
+const WATCH_MS = 20_000;
+const BODY_MAX = 128 * 1024;
+const STATUS: Partial<Record<PhoneError['code'], number>> = {
+  unauthorized: 401,
+  forbidden: 403,
+  notFound: 404,
+  busy: 409,
+  gone: 410,
+  invalid: 400,
+};
+
+export type LocalBridgeOptions = {
+  conversations: PhoneConversations;
+  /** `{ "enabled": true }`, written by the user's setup; the bridge is off without it. */
+  switchFile: string;
+  /** Address and secret of the running bridge, for the program that connects to it. */
+  sessionFile: string;
+};
+
+/**
+ * Lets another program on this computer (the Paseo connector in `connectors/paseo`) do what a paired phone can do, and
+ * start a conversation. Loopback only, on a free port, with a new secret at every start.
+ */
+export class LocalBridge {
+  private server: http.Server | null = null;
+  private origin = '';
+  private secret: Buffer = Buffer.alloc(0);
+  private timer: NodeJS.Timeout | null = null;
+  private queue: Promise<void> = Promise.resolve();
+
+  constructor(private readonly options: LocalBridgeOptions) {}
+
+  async start(): Promise<void> {
+    if (!this.timer) {
+      this.timer = setInterval(() => void this.sync(this.wanted()), WATCH_MS);
+      this.timer.unref?.();
+    }
+    await this.sync(this.wanted());
+  }
+
+  async stop(): Promise<void> {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    await this.sync(false);
+  }
+
+  private wanted(): boolean {
+    try {
+      return (JSON.parse(fs.readFileSync(this.options.switchFile, 'utf8')) as { enabled?: unknown }).enabled === true;
+    } catch {
+      return false;
+    }
+  }
+
+  private sync(on: boolean): Promise<void> {
+    this.queue = this.queue
+      .then(() => (on === Boolean(this.server) ? undefined : on ? this.open() : this.close()))
+      .catch((error: unknown) => console.warn('[LocalBridge] Could not switch:', error));
+    return this.queue;
+  }
+
+  private async open(): Promise<void> {
+    const secret = randomBytes(32).toString('base64url');
+    const server = http.createServer((request, response) => {
+      void this.handle(request, response).then(
+        (value) => reply(response, 200, value),
+        (error: unknown) => {
+          if (!(error instanceof PhoneError)) console.error('[LocalBridge] request failed:', error);
+          const code = error instanceof PhoneError ? error.code : 'unavailable';
+          reply(response, STATUS[code] ?? 502, { error: code });
+        }
+      );
+    });
+    server.headersTimeout = 10_000;
+    server.requestTimeout = 30_000;
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => {
+        server.off('error', reject);
+        resolve();
+      });
+    });
+    const address = server.address();
+    this.origin = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+    this.secret = digest(secret);
+    const { sessionFile } = this.options;
+    fs.mkdirSync(path.dirname(sessionFile), { recursive: true });
+    fs.writeFileSync(sessionFile + '.tmp', JSON.stringify({ url: this.origin, secret }), { mode: 0o600 });
+    fs.renameSync(sessionFile + '.tmp', sessionFile);
+    this.server = server;
+  }
+
+  private async close(): Promise<void> {
+    const server = this.server;
+    this.server = null;
+    fs.rmSync(this.options.sessionFile, { force: true });
+    if (!server) return;
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    });
+  }
+
+  private async handle(request: IncomingMessage, response: ServerResponse): Promise<unknown> {
+    // A web page can reach loopback too; browsers name themselves with Origin, and a renamed host is not this address.
+    if (request.headers.origin || `http://${request.headers.host ?? ''}` !== this.origin)
+      throw new PhoneError('forbidden');
+    const given = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1] ?? '';
+    if (!timingSafeEqual(digest(given), this.secret)) throw new PhoneError('unauthorized');
+    response.setHeader('cache-control', 'no-store');
+    const { conversations } = this.options;
+    const url = new URL(request.url ?? '/', this.origin);
+    const match = /^\/conversations(?:\/([\w-]{1,64})(?:\/(messages|stop|approve|answer))?)?$/.exec(url.pathname);
+    if (!match) throw new PhoneError('notFound');
+    const [, id, action] = match;
+    if (request.method === 'GET' && !action)
+      return id ? conversations.read(id, url.searchParams.get('before') ?? '') : conversations.listWithFolders();
+    if (request.method !== 'POST' || (id && !action)) throw new PhoneError('notFound');
+    const body = await readBody(request);
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    if ((!id || action === 'messages') && (!text || text.length > PHONE_MESSAGE_MAX)) throw new PhoneError('invalid');
+    if (!id) {
+      if (typeof body.workspace !== 'string' || (body.agent !== 'claude' && body.agent !== 'codex'))
+        throw new PhoneError('invalid');
+      return { id: await conversations.create(body.workspace, body.agent, text) };
+    }
+    const approval = typeof body.approval === 'string' ? body.approval : '';
+    if (action === 'messages') await conversations.send(id, text);
+    else if (action === 'stop') await conversations.stop(id);
+    else if (!approval) throw new PhoneError('invalid');
+    else if (action === 'approve') {
+      if (typeof body.value !== 'string') throw new PhoneError('invalid');
+      await conversations.approve(id, approval, body.value);
+    } else {
+      await conversations.answer(id, approval, readAnswers(body.answers));
+    }
+    return {};
+  }
+}
+
+const digest = (secret: string): Buffer => createHash('sha256').update(secret).digest();
+
+function reply(response: ServerResponse, status: number, value: unknown): void {
+  if (response.headersSent) return void response.destroy();
+  response.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    ...(status >= 400 ? { connection: 'close' } : {}),
+  });
+  response.end(JSON.stringify(value));
+}
+
+async function readBody(request: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += (chunk as Buffer).length;
+    if (size > BODY_MAX) throw new PhoneError('invalid');
+    chunks.push(chunk as Buffer);
+  }
+  try {
+    const value: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
+  } catch {
+    // Answered below.
+  }
+  throw new PhoneError('invalid');
+}

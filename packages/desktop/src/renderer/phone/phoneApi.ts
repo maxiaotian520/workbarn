@@ -82,7 +82,7 @@ export function usePolling(task: () => Promise<void>, delay: () => number): () =
       if (ended) return;
       const wait = again ? 0 : latest.current.delay();
       again = false;
-      timer = window.setTimeout(() => void run(), wait);
+      timer = window.setTimeout((): void => void run(), wait);
     };
     const onVisible = (): void => {
       if (!document.hidden) void run();

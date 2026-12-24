@@ -1,0 +1,129 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PhoneConversations } from '@process/services/workbarn/phone/conversations';
+import { LocalBridge } from '@process/services/workbarn/phone/localBridge';
+import { startBackend } from './phoneBackend';
+
+let folder: string;
+let backend: Awaited<ReturnType<typeof startBackend>>;
+let bridge: LocalBridge;
+const onCreated = vi.fn();
+const switchFile = () => path.join(folder, 'bridge.json');
+const sessionFile = () => path.join(folder, 'session.json');
+const session = () => JSON.parse(readFileSync(sessionFile(), 'utf8')) as { url: string; secret: string };
+const call = (route: string, body?: unknown, headers: Record<string, string> = {}) =>
+  fetch(session().url + route, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { authorization: `Bearer ${session().secret}`, ...headers },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+beforeEach(async () => {
+  folder = mkdtempSync(path.join(tmpdir(), 'local-bridge-'));
+  const row = { id: 'c1', name: 'Chat', status: 'finished', modified_at: 5, extra: { workspace: folder } };
+  const agent = (id: string, acp: string) => ({ id, source: 'generated', agent: { acp_backend: acp }, agent_id: acp });
+  backend = await startBackend({
+    '/api/conversations': { items: [row], id: 'made' },
+    '/api/conversations/c1': row,
+    '/api/conversations/made': { id: 'made', status: 'pending' },
+    '/api/assistants': [agent('a-codex', 'codex'), agent('a-claude', 'claude')],
+    '/api/agents/management': [{ id: 'claude', yolo_id: 'bypassPermissions' }],
+  });
+  onCreated.mockClear();
+  bridge = new LocalBridge({
+    switchFile: switchFile(),
+    sessionFile: sessionFile(),
+    conversations: new PhoneConversations({
+      backendPort: () => backend.port,
+      projectName: () => 'Project',
+      prepare: async (_endpoint, body) => ({ ...(body as object), prepared: true }),
+      task: () => null,
+      stopFollowing: () => {},
+      t: (key) => key,
+      onCreated,
+    }),
+  });
+  writeFileSync(switchFile(), '{"enabled":true}');
+});
+afterEach(async () => {
+  await bridge.stop();
+  await backend.close();
+  rmSync(folder, { recursive: true, force: true });
+});
+
+describe('LocalBridge', () => {
+  it('is off without its switch, and leaves no address behind when it stops', async () => {
+    rmSync(switchFile());
+    await bridge.start();
+    expect(existsSync(sessionFile())).toBe(false);
+    writeFileSync(switchFile(), '{"enabled":true}');
+    await bridge.start();
+    const { url } = session();
+    expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    await bridge.stop();
+    expect(existsSync(sessionFile())).toBe(false);
+    await expect(fetch(url)).rejects.toThrow();
+  });
+
+  it('refuses a wrong secret, web pages and other host names', async () => {
+    await bridge.start();
+    expect((await call('/conversations', undefined, { authorization: 'Bearer guess' })).status).toBe(401);
+    expect((await call('/conversations', undefined, { authorization: '' })).status).toBe(401);
+    expect((await call('/conversations', undefined, { origin: 'https://example.com' })).status).toBe(403);
+    const { url, secret } = session();
+    const status = await new Promise((resolve) =>
+      http.get(
+        url + '/conversations',
+        { headers: { host: 'example.com', authorization: `Bearer ${secret}` } },
+        (reply) => resolve(reply.resume().statusCode)
+      )
+    );
+    expect(status).toBe(403);
+    expect((await call('/api/settings')).status).toBe(404);
+    expect((await call('/conversations/c1', {})).status).toBe(404);
+    expect(backend.reads).toEqual([]);
+    expect(backend.writes).toEqual([]);
+  });
+
+  it('lists conversations with their folder and passes a message on with the project memory', async () => {
+    await bridge.start();
+    expect(await (await call('/conversations')).json()).toMatchObject([{ id: 'c1', title: 'Chat', workspace: folder }]);
+    expect((await call('/conversations/c1/messages', { text: ' hi ' })).status).toBe(200);
+    expect(backend.writes.at(-1)).toEqual({
+      path: '/api/conversations/c1/messages',
+      body: { content: 'hi', prepared: true },
+    });
+    expect((await call('/conversations/c1/messages', { text: ' ' })).status).toBe(400);
+    expect((await call('/conversations/c1/approve', { value: 'x' })).status).toBe(400);
+  });
+
+  it('starts a conversation that asks before acting, only in a folder that exists', async () => {
+    await bridge.start();
+    const reply = await call('/conversations', { workspace: folder, agent: 'claude', text: 'First line\nmore' });
+    expect(await reply.json()).toEqual({ id: 'made' });
+    const [created, , sent] = backend.writes;
+    expect(created).toEqual({
+      path: '/api/conversations',
+      body: {
+        name: 'First line',
+        assistant: { id: 'a-claude' },
+        extra: { workspace: path.normalize(folder), workbarn_engine: 'claude' },
+        prepared: true,
+      },
+    });
+    expect(sent).toMatchObject({ path: '/api/conversations/made/messages', body: { content: 'First line\nmore' } });
+    expect(onCreated).toHaveBeenCalledTimes(1);
+    const writes = backend.writes.length;
+    for (const body of [
+      { workspace: path.join(folder, 'none'), agent: 'claude', text: 'x' },
+      { workspace: 'relative', agent: 'claude', text: 'x' },
+      { workspace: folder, agent: 'other', text: 'x' },
+      { workspace: folder, agent: 'claude', text: '' },
+    ])
+      expect((await call('/conversations', body)).status).toBe(400);
+    expect(backend.writes).toHaveLength(writes);
+  });
+});

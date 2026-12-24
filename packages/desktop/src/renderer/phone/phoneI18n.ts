@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+/// <reference types="vite/client" />
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { DEFAULT_LANGUAGE, normalizeLanguageCode } from '@/common/config/i18n';

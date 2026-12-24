@@ -182,6 +182,15 @@ export function initApplicationBridge(): void {
       'phone-devices.json'
     ),
     staticDir: path.join(app.getAppPath(), 'out', 'renderer'),
+    ...(process.env.WORKBARN_TEST_STATE_ROOT
+      ? {}
+      : {
+          bridge: {
+            switchFile: path.join(root, 'data', 'platform', 'paseo-bridge.json'),
+            sessionFile: path.join(root, 'data', 'platform', 'paseo-bridge-session.json'),
+          },
+        }),
+    onCreated: (body, response) => service.knowledge.linkBrowserCaller(body, response),
     backendPort: () => (globalThis as typeof globalThis & { __backendPort?: number }).__backendPort ?? 0,
     projectName: (workspace) => service.knowledge.store.find(workspace)?.name ?? '',
     prepare: (endpoint, body) => service.knowledge.prepare('POST', endpoint, body),
@@ -202,7 +211,7 @@ export function initApplicationBridge(): void {
         whileFocused: true,
       }),
   });
-  app.once('will-quit', () => void phoneRemote.stop());
+  app.once('will-quit', () => void phoneRemote.shutdown());
   // 截图问 AI (screen ask): the marked images are kept beside the desk assistant's state.
   initScreenAsk({
     imageFolder: path.join(process.env.WORKBARN_TEST_STATE_ROOT || path.join(root, 'data', 'platform'), 'screen-ask'),

@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { parseAskBlock, stripTaskMarker, stripWorkbarnContext, type AskBlockQuestion } from '@/common/platformTypes';
 import type {
   PhoneApproval,
@@ -13,12 +15,22 @@ import type {
   PhoneErrorCode,
   PhoneMessage,
 } from '@/common/types/phoneRemote';
+import { chooseAgent } from '@process/services/workbarn/improvement/handoffs';
 import { isFollowed, type TaskEntry } from '@process/startup/taskLoop';
 
 export class PhoneError extends Error {
   constructor(readonly code: PhoneErrorCode) {
     super(code);
   }
+}
+
+/** The answers of a request body: the chosen labels per question, or null to dismiss the questions. */
+export function readAnswers(value: unknown): string[][] | null {
+  const isLabel = (label: unknown): label is string => typeof label === 'string' && label.length <= 2000;
+  const isRow = (row: unknown): row is string[] => Array.isArray(row) && row.every(isLabel);
+  if (value === null) return null;
+  if (Array.isArray(value) && value.every(isRow)) return value;
+  throw new PhoneError('invalid');
 }
 
 export type PhoneConversationDeps = {
@@ -30,6 +42,8 @@ export type PhoneConversationDeps = {
   /** The user pressed stop: no automatic follow-up until the user writes again. */
   stopFollowing: (conversationId: string) => void;
   t: (key: string, options?: Record<string, unknown>) => string;
+  /** A conversation was created here instead of by the interface. */
+  onCreated?: (body: unknown, response: unknown) => void;
 };
 
 type Json = Record<string, unknown>;
@@ -108,6 +122,11 @@ export class PhoneConversations {
   constructor(private readonly deps: PhoneConversationDeps) {}
 
   async list(): Promise<PhoneConversation[]> {
+    return (await this.listWithFolders()).map(({ workspace: _workspace, ...view }) => view);
+  }
+
+  /** The list with each conversation's folder, for a program on this computer; the phone page is not told paths. */
+  async listWithFolders(): Promise<Array<PhoneConversation & { workspace: string }>> {
     const data = object(await this.backend('GET', `/api/conversations?limit=${LIST_FETCH}`));
     const rows = (Array.isArray(data.items) ? (data.items as Row[]) : []).filter(isShown);
     const known = new Map(rows.map((row) => [row.id, row]));
@@ -118,7 +137,7 @@ export class PhoneConversations {
     }
     const roots = [...newest].toSorted((a, b) => b[1] - a[1]).slice(0, LIST_MAX);
     const views = await Promise.all(
-      roots.map(async ([id, updatedAt]): Promise<PhoneConversation | null> => {
+      roots.map(async ([id, updatedAt]): Promise<(PhoneConversation & { workspace: string }) | null> => {
         // An old conversation that a new agent continues: its root may lie beyond the rows that were read.
         const root = known.get(id) ?? (await this.conversation(id).catch((): null => null));
         if (!root || !isShown(root)) return null;
@@ -126,7 +145,7 @@ export class PhoneConversations {
         const row = known.get(last) ?? root;
         // The list has no live state; only a row that is not finished is worth asking about.
         const live = row.status === 'finished' ? row : await this.conversation(last).catch(() => row);
-        return this.summary(root, live, updatedAt);
+        return { ...this.summary(root, live, updatedAt), workspace: text(object(root.extra).workspace) };
       })
     );
     return views.filter((view) => view !== null);
@@ -191,6 +210,31 @@ export class PhoneConversations {
       console.warn('[PhoneRemote] Sent without memory:', error);
     }
     await this.backend('POST', endpoint, body);
+  }
+
+  /** Starts a conversation in a folder with the agent's own permission mode (it asks), and sends the first message. */
+  async create(workspace: string, agent: 'claude' | 'codex', content: string): Promise<string> {
+    const folder = path.isAbsolute(workspace) ? await fs.stat(workspace).catch((): null => null) : null;
+    if (!folder?.isDirectory()) throw new PhoneError('invalid');
+    const { assistant } = await chooseAgent(
+      async (method, endpoint, body) => ({ data: await this.backend(method, endpoint, body) }),
+      agent,
+      true
+    ).catch((): never => {
+      throw new PhoneError('unavailable');
+    });
+    const body = {
+      name: content.split('\n')[0].slice(0, 40),
+      assistant: { id: assistant.id },
+      extra: { workspace: path.normalize(workspace), workbarn_engine: agent },
+    };
+    const prepared = await this.deps.prepare('/api/conversations', body);
+    const created = object(await this.backend('POST', '/api/conversations', prepared));
+    const id = text(created.id);
+    if (!id) throw new PhoneError('unavailable');
+    this.deps.onCreated?.(prepared, { data: created });
+    await this.send(id, content);
+    return id;
   }
 
   async stop(id: string): Promise<void> {

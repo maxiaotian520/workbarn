@@ -44,7 +44,7 @@ const PhoneRemoteCard: React.FC = () => {
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), REFRESH_MS);
+    const timer = window.setInterval((): void => void refresh(), REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [refresh]);
 

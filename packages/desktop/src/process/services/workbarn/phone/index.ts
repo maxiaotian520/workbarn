@@ -8,6 +8,7 @@ import { networkInterfaces } from 'node:os';
 import type { PhoneDevice, PhonePairing, PhoneRemoteProblem, PhoneRemoteStatus } from '@/common/types/phoneRemote';
 import { PhoneAccess } from './access';
 import { PhoneConversations, type PhoneConversationDeps } from './conversations';
+import { LocalBridge } from './localBridge';
 import { PhoneServer } from './server';
 import { isTailscaleAddress, tailscaleAddress } from './tailscale';
 
@@ -19,6 +20,8 @@ export type PhoneRemoteDeps = PhoneConversationDeps & {
   /** Where paired phones are remembered (hashes only). */
   devicesFile: string;
   staticDir: string;
+  /** Switch and address of the entrance for other programs on this computer; absent in tests. */
+  bridge?: { switchFile: string; sessionFile: string };
   language: () => string;
   enabled: { get: () => Promise<boolean>; set: (value: boolean) => Promise<void> };
   onPaired: (device: PhoneDevice) => void;
@@ -35,6 +38,7 @@ export type PhoneRemoteDeps = PhoneConversationDeps & {
 export class PhoneRemoteService {
   private readonly access: PhoneAccess;
   private readonly conversations: PhoneConversations;
+  private readonly bridge: LocalBridge | null;
   private server: PhoneServer | null = null;
   private url = '';
   private host = '';
@@ -47,13 +51,20 @@ export class PhoneRemoteService {
   constructor(private readonly deps: PhoneRemoteDeps) {
     this.access = new PhoneAccess(deps.devicesFile);
     this.conversations = new PhoneConversations(deps);
+    this.bridge = deps.bridge ? new LocalBridge({ ...deps.bridge, conversations: this.conversations }) : null;
   }
 
   async start(): Promise<void> {
+    await this.bridge?.start();
     this.enabled = await this.deps.enabled.get();
     if (!this.enabled) return;
     this.watch();
     await this.sync();
+  }
+
+  /** Workbarn closes: the page and the local entrance both go. */
+  async shutdown(): Promise<void> {
+    await Promise.all([this.bridge?.stop(), this.stop()]);
   }
 
   async stop(): Promise<void> {

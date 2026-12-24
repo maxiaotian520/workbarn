@@ -20,7 +20,7 @@ type Props = {
 /** Questions of the agent with choices to tap. Questions without choices are answered by typing. */
 const QuestionForm: React.FC<Props> = ({ questions, busy, onSubmit, onDismiss }) => {
   const { t } = useTranslation();
-  const [answers, setAnswers] = useState<string[][]>(() => questions.map(() => []));
+  const [answers, setAnswers] = useState<string[][]>(() => questions.map((): string[] => []));
   const answerable = questions.every((question) => question.options.length > 0);
 
   const toggle = (index: number, label: string): void =>
