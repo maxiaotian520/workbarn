@@ -131,7 +131,11 @@ export class PhoneServer {
   ): Promise<unknown> {
     const { conversations, access, language } = this.options;
     const key = `${request.method} ${url.pathname}`;
-    if (key === 'GET /api/session') return { device: device.name, language: language() };
+    if (key === 'GET /api/session') {
+      // Every opening of the page renews the phone's own copy, so only a phone that is not used has to pair again.
+      response.setHeader('set-cookie', cookie(readCookie(request.headers.cookie), DEVICE_IDLE_MS / 1000));
+      return { device: device.name, language: language() };
+    }
     if (key === 'POST /api/unpair') {
       access.revoke(device.id);
       response.setHeader('set-cookie', cookie('', 0));

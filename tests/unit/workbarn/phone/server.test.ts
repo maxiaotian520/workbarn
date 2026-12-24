@@ -111,6 +111,15 @@ describe('with a paired phone', () => {
     expect(onPaired).toHaveBeenCalledWith(expect.objectContaining({ name: 'iPhone · Safari' }));
   });
 
+  it('stays signed in for another 30 days each time the page is opened', async () => {
+    const cookie = await pair();
+    const reply = await call('GET', '/api/session', { cookie });
+    expect(reply.status).toBe(200);
+    expect(String(reply.headers['set-cookie'])).toBe(
+      `${cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${30 * 24 * 60 * 60}`
+    );
+  });
+
   it('does the four things, and nothing else', async () => {
     const cookie = await pair();
     expect((await call('GET', '/api/conversations', { cookie })).body).toBe('[{"id":"c1"}]');
