@@ -143,6 +143,14 @@ describe('Paseo connector', () => {
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(text('agent_message_chunk')).toBe('Hi|Still open|Done');
     expect(text('user_message_chunk')).toBe('Hello|While closed');
+    // Said at the computer while a message from the phone is being answered.
+    const turn = prompt('c1', 'Go');
+    await vi.waitFor(() => expect(permissions).toHaveLength(1));
+    entrance.say(row, 'user', 'And this');
+    await vi.waitFor(() => expect(text('agent_message_chunk')).toContain('> 你在电脑上发的：And this'));
+    choose('proceed_once');
+    expect(await turn).toEqual({ stopReason: 'end_turn' });
+    expect(text('user_message_chunk')).toBe('Hello|While closed');
   });
 
   it('stops the agent and says so when Workbarn is closed or busy', async () => {

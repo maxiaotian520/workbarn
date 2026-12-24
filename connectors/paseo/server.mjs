@@ -183,10 +183,13 @@ class Session {
       if (before !== undefined && !grows && view.state === 'running') continue;
       this.sent.set(message.id, text);
       changed = true;
+      // While a message from Paseo is being answered, Paseo drops other user messages: those are shown as a quote.
+      const quote = mine && this.turn && !everything;
+      const added = grows ? text.slice(before.length) : text;
       update(this.id, {
-        sessionUpdate: mine ? 'user_message_chunk' : 'agent_message_chunk',
+        sessionUpdate: mine && !quote ? 'user_message_chunk' : 'agent_message_chunk',
         messageId: before === undefined || grows ? message.id : `${message.id}-${text.length}`,
-        content: { type: 'text', text: grows ? text.slice(before.length) : text },
+        content: { type: 'text', text: quote ? `> 你在电脑上发的：${added.replaceAll('\n', '\n> ')}\n\n` : added },
       });
       if (!mine && this.turn) this.turn.answered = true;
     }

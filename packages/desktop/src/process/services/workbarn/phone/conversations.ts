@@ -212,7 +212,7 @@ export class PhoneConversations {
     await this.backend('POST', endpoint, body);
   }
 
-  /** Starts a conversation in a folder with the agent's own permission mode (it asks), and sends the first message. */
+  /** Starts a conversation in a folder with the user's default permission mode, and sends the first message. */
   async create(workspace: string, agent: 'claude' | 'codex', content: string): Promise<string> {
     const folder = path.isAbsolute(workspace) ? await fs.stat(workspace).catch((): null => null) : null;
     if (!folder?.isDirectory()) throw new PhoneError('invalid');
