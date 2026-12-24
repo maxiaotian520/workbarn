@@ -11,7 +11,6 @@ import { isBackendHttpError } from '@/common/adapter/httpBridge';
 import { configService } from '@/common/config/configService';
 import WorkbarnModal from '@/renderer/components/base/WorkbarnModal';
 import WorkbarnScrollArea from '@/renderer/components/base/WorkbarnScrollArea';
-import { useTalkToButler } from '@/renderer/hooks/assistant/useTalkToButler';
 import ChannelDingTalkLogo from '@/renderer/assets/channel-logos/dingtalk.svg';
 import ChannelDiscordLogo from '@/renderer/assets/channel-logos/discord.svg';
 import ChannelLarkLogo from '@/renderer/assets/channel-logos/lark.svg';
@@ -21,11 +20,11 @@ import ChannelWecomLogo from '@/renderer/assets/channel-logos/wecom.svg';
 import ChannelWeixinLogo from '@/renderer/assets/channel-logos/weixin.svg';
 import { isElectronDesktop } from '@/renderer/utils/platform';
 import { Button, Form, Input, Message, Switch, Tabs, Tooltip } from '@arco-design/web-react';
-import { CheckOne, Communication, Copy, Earth, EditTwo, Refresh } from '@icon-park/react';
-import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Communication, Copy, Earth, EditTwo } from '@icon-park/react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatTime } from '@/renderer/services/i18n/format';
-import { useSettingsViewMode } from '../settingsViewContext';
+import { useSettingsViewMode } from '../../settingsViewContext';
+import PhoneRemoteCard from './PhoneRemoteCard';
 
 /**
  * 偏好设置行组件
@@ -59,22 +58,16 @@ const CHANNEL_LOGOS = [
   { src: ChannelDiscordLogo, alt: 'Discord' },
 ] as const;
 
-const ChannelModalContentLazy = React.lazy(() => import('./channels/ChannelModalContent'));
-const QRCodeSVGLazy = React.lazy(async () => {
-  const mod = await import('qrcode.react');
-  return { default: mod.QRCodeSVG };
-});
+const ChannelModalContentLazy = React.lazy(() => import('../channels/ChannelModalContent'));
 
 const DESKTOP_WEBUI_ENABLED_KEY = 'webui.desktop.enabled';
-const DESKTOP_WEBUI_ALLOW_REMOTE_KEY = 'webui.desktop.allowRemote';
 
 /**
  * WebUI 设置内容组件
  * WebUI settings content component
  */
 const WebuiModalContent: React.FC = () => {
-  const { t, i18n } = useTranslation();
-  const talkToButler = useTalkToButler();
+  const { t } = useTranslation();
   const viewMode = useSettingsViewMode();
   const isPageMode = viewMode === 'page';
   const [activeTab, setActiveTab] = useState<'webui' | 'channels'>('webui');
@@ -87,8 +80,6 @@ const WebuiModalContent: React.FC = () => {
   const [startLoading, setStartLoading] = useState(false);
   const port = WEBUI_DEFAULT_PORT;
   const [webuiEnabled, setWebuiEnabled] = useState(false);
-  const [allowRemotePreference, setAllowRemotePreference] = useState(false);
-  const [cachedIP, setCachedIP] = useState<string | null>(null);
   const [cachedPassword, setCachedPassword] = useState<string | null>(null);
   // 标记密码是否可以明文显示（首次启动且未复制过）/ Flag for plaintext password display (first startup and not copied)
   const [canShowPlainPassword, setCanShowPlainPassword] = useState(false);
@@ -100,19 +91,10 @@ const WebuiModalContent: React.FC = () => {
   const [form] = Form.useForm();
   const [usernameForm] = Form.useForm();
 
-  // 二维码登录相关状态 / QR code login related state
-  const [qrUrl, setQrUrl] = useState<string | null>(null);
-  const [qrExpiresAt, setQrExpiresAt] = useState<number | null>(null);
-  const [qrLoading, setQrLoading] = useState(false);
-  const qrRefreshTimerRef = useRef<NodeJS.Timeout | null>(null);
-
   // 加载状态 / Load status
   const loadStatus = useCallback(async () => {
     setLoading(true);
     try {
-      const savedAllowRemote = configService.get(DESKTOP_WEBUI_ALLOW_REMOTE_KEY) ?? false;
-      setAllowRemotePreference(savedAllowRemote === true);
-
       // getStatus goes via IPC to the Electron main process which tracks the
       // WebUI lifecycle; backend does not know it's being wrapped.
       const statusData: IWebUIStatus | null = await webui.getStatus.invoke();
@@ -130,14 +112,6 @@ const WebuiModalContent: React.FC = () => {
         // writes the flag back.
         setWebuiEnabled(statusData.running);
 
-        if (statusData.lanIP) {
-          setCachedIP(statusData.lanIP);
-        } else if (statusData.networkUrl) {
-          const match = statusData.networkUrl.match(/http:\/\/([^:]+):/);
-          if (match) {
-            setCachedIP(match[1]);
-          }
-        }
         if (statusData.initialPassword) {
           setCachedPassword(statusData.initialPassword);
           // 有初始密码说明可以显示明文 / Having initial password means can show plaintext
@@ -184,16 +158,10 @@ const WebuiModalContent: React.FC = () => {
           ...(prev || { adminUsername: 'admin' }),
           running: true,
           port: data.port ?? prev?.port ?? WEBUI_DEFAULT_PORT,
-          allowRemote: prev?.allowRemote ?? false,
+          allowRemote: false,
           localUrl: data.localUrl ?? `http://localhost:${data.port ?? WEBUI_DEFAULT_PORT}`,
-          networkUrl: data.networkUrl,
-          lanIP: prev?.lanIP,
           initialPassword: prev?.initialPassword,
         }));
-        if (data.networkUrl) {
-          const match = data.networkUrl.match(/http:\/\/([^:]+):/);
-          if (match) setCachedIP(match[1]);
-        }
       } else {
         setStatus((prev) => (prev ? { ...prev, running: false } : null));
       }
@@ -215,33 +183,11 @@ const WebuiModalContent: React.FC = () => {
     }
   }, [status?.running, status?.initialPassword, cachedPassword, loading]);
 
-  // 获取当前 IP 地址 / Get current IP
-  const getLocalIP = useCallback(() => {
-    if (status?.lanIP) return status.lanIP;
-    if (cachedIP) return cachedIP;
-    if (status?.networkUrl) {
-      const match = status.networkUrl.match(/http:\/\/([^:]+):/);
-      if (match) return match[1];
-    }
-    return null;
-  }, [status?.lanIP, cachedIP, status?.networkUrl]);
-
-  // 获取显示的 URL / Get display URL
-  const getDisplayUrl = useCallback(() => {
-    const currentIP = getLocalIP();
-    const currentPort = status?.port || port;
-    const useRemote = status?.running ? status.allowRemote : allowRemotePreference;
-    if (useRemote && currentIP) {
-      return `http://${currentIP}:${currentPort}`;
-    }
-    return `http://localhost:${currentPort}`;
-  }, [allowRemotePreference, getLocalIP, status?.allowRemote, status?.port, status?.running, port]);
+  // The page answers on this computer only; phones use the phone remote.
+  const displayUrl = `http://localhost:${status?.port || port}`;
 
   // 启动/停止 WebUI / Start/Stop WebUI
   const handleToggle = async (enabled: boolean) => {
-    // 使用缓存的 IP，不再阻塞获取 / Use cached IP, no longer block to fetch
-    const currentIP = getLocalIP();
-
     // 保存原始值用于回滚 / Save original value for rollback
     const previousEnabled = webuiEnabled;
 
@@ -256,12 +202,10 @@ const WebuiModalContent: React.FC = () => {
         // Await the real result — Promise.race with a 3s fallback used to hide
         // backend failures behind a fake "started" toast while the server was
         // still RESOLVING or had crashed, leaving webui.desktop.enabled unset.
-        const startResult = await webui.start.invoke({ port, allowRemote: allowRemotePreference });
+        const startResult = await webui.start.invoke({ port, allowRemote: false });
 
-        const responseIP = startResult.lanIP || currentIP;
         const responsePassword = startResult.initialPassword;
 
-        if (responseIP) setCachedIP(responseIP);
         if (responsePassword) {
           setCachedPassword(responsePassword);
           setCanShowPlainPassword(true);
@@ -271,10 +215,8 @@ const WebuiModalContent: React.FC = () => {
           ...(prev || { adminUsername: 'admin' }),
           running: true,
           port,
-          allowRemote: allowRemotePreference,
+          allowRemote: false,
           localUrl,
-          networkUrl: allowRemotePreference && responseIP ? `http://${responseIP}:${port}` : undefined,
-          lanIP: responseIP,
           initialPassword: responsePassword || cachedPassword || prev?.initialPassword,
         }));
 
@@ -294,95 +236,6 @@ const WebuiModalContent: React.FC = () => {
       Message.error(t('settings.webui.operationFailed'));
     } finally {
       setStartLoading(false);
-    }
-  };
-
-  // 处理允许远程访问切换 / Handle allow remote toggle
-  // 需要重启服务器才能更改绑定地址 / Need to restart server to change binding address
-  const handleAllowRemoteChange = async (checked: boolean) => {
-    // 保存原始值用于回滚 / Save original value for rollback
-    const previousAllowRemote = allowRemotePreference;
-    setAllowRemotePreference(checked);
-
-    const wasRunning = status?.running;
-
-    // 如果服务器正在运行，需要重启以应用新的绑定设置
-    // If server is running, need to restart to apply new binding settings
-    if (wasRunning) {
-      setStartLoading(true);
-      try {
-        // 1. 先停止服务器 / First stop the server
-        try {
-          await Promise.race([webui.stop.invoke(), new Promise((resolve) => setTimeout(resolve, 1500))]);
-        } catch (err) {
-          console.error('WebUI stop error:', err);
-        }
-
-        // Await the real result — a 3s race fallback used to mask backend
-        // failures as success (see handleToggle).
-        const startResult = await webui.start.invoke({ port, allowRemote: checked });
-
-        const responseIP = startResult.lanIP;
-        const responsePassword = startResult.initialPassword;
-
-        if (responseIP) setCachedIP(responseIP);
-        if (responsePassword) setCachedPassword(responsePassword);
-
-        setStatus((prev) => ({
-          ...(prev || { adminUsername: 'admin' }),
-          running: true,
-          port,
-          allowRemote: checked,
-          localUrl: `http://localhost:${port}`,
-          networkUrl: checked && responseIP ? `http://${responseIP}:${port}` : undefined,
-          lanIP: responseIP,
-          initialPassword: responsePassword || cachedPassword || prev?.initialPassword,
-        }));
-
-        await configService.set(DESKTOP_WEBUI_ALLOW_REMOTE_KEY, checked);
-        Message.success(t('settings.webui.restartSuccess'));
-      } catch (error) {
-        // 回滚 UI 状态 / Rollback UI state
-        setAllowRemotePreference(previousAllowRemote);
-        console.error('[WebuiModal] Restart error:', error);
-        Message.error(t('settings.webui.operationFailed'));
-      } finally {
-        setStartLoading(false);
-      }
-    } else {
-      // 服务器未运行，直接持久化 / Server not running, persist directly
-      try {
-        await configService.set(DESKTOP_WEBUI_ALLOW_REMOTE_KEY, checked);
-
-        // 获取 IP 用于显示 / Get IP for display
-        let newIP: string | undefined;
-        try {
-          const snapshot = await webui.getStatus.invoke();
-          if (snapshot?.lanIP) {
-            newIP = snapshot.lanIP;
-            setCachedIP(newIP);
-          }
-        } catch {
-          // ignore
-        }
-
-        const existingIP = newIP || cachedIP || status?.lanIP;
-        setStatus((prev) =>
-          prev
-            ? {
-                ...prev,
-                allowRemote: checked,
-                lanIP: existingIP || prev.lanIP,
-                networkUrl: checked && existingIP ? `http://${existingIP}:${port}` : undefined,
-              }
-            : null
-        );
-      } catch (error) {
-        // 回滚 UI 状态 / Rollback UI state
-        setAllowRemotePreference(previousAllowRemote);
-        console.error('[WebuiModal] Failed to persist allowRemote:', error);
-        Message.error(t('settings.webui.operationFailed'));
-      }
     }
   };
 
@@ -469,78 +322,6 @@ const WebuiModalContent: React.FC = () => {
     }
   };
 
-  // 生成二维码 / Generate QR code
-  const generateQRCode = useCallback(async () => {
-    if (!status?.running) return;
-
-    setQrLoading(true);
-    try {
-      // Backend returns only { token, expires_at_ms }; the scannable URL is
-      // composed here from the current status so it points at the right host
-      // (networkUrl for remote-enabled servers, localUrl otherwise).
-      const qrData = await webui.generateQRToken.invoke();
-
-      if (qrData) {
-        const baseUrl =
-          status.allowRemote && status.networkUrl
-            ? status.networkUrl
-            : (status.localUrl ?? `http://localhost:${status.port ?? port}`);
-        setQrUrl(`${baseUrl}/qr-login?token=${qrData.token}`);
-        setQrExpiresAt(qrData.expires_at_ms);
-
-        // 设置自动刷新定时器（4分钟后自动刷新，因为 token 5分钟过期）
-        // Set auto-refresh timer (refresh after 4 minutes, as token expires in 5 minutes)
-        if (qrRefreshTimerRef.current) {
-          clearTimeout(qrRefreshTimerRef.current);
-        }
-        qrRefreshTimerRef.current = setTimeout(
-          () => {
-            void generateQRCode();
-          },
-          4 * 60 * 1000
-        );
-      } else {
-        console.error('Generate QR code failed: no data returned');
-        Message.error(t('settings.webui.qrGenerateFailed'));
-      }
-    } catch (error) {
-      console.error('Generate QR code error:', error);
-      Message.error(t('settings.webui.qrGenerateFailed'));
-    } finally {
-      setQrLoading(false);
-    }
-  }, [status?.running, status?.allowRemote, status?.networkUrl, status?.localUrl, status?.port, port, t]);
-
-  // 当服务器启动且允许远程访问时自动生成二维码 / Auto-generate QR code when server starts and remote access is allowed
-  useEffect(() => {
-    if (status?.running && status.allowRemote && !qrUrl) {
-      void generateQRCode();
-    }
-    // 清理定时器 / Cleanup timer
-    return () => {
-      if (qrRefreshTimerRef.current) {
-        clearTimeout(qrRefreshTimerRef.current);
-      }
-    };
-  }, [status?.allowRemote, status?.running, generateQRCode, qrUrl]);
-
-  // 服务器停止或关闭远程访问时清除二维码 / Clear QR code when server stops or remote access is disabled
-  useEffect(() => {
-    if (!status?.running || !status.allowRemote) {
-      setQrUrl(null);
-      setQrExpiresAt(null);
-      if (qrRefreshTimerRef.current) {
-        clearTimeout(qrRefreshTimerRef.current);
-        qrRefreshTimerRef.current = null;
-      }
-    }
-  }, [status?.allowRemote, status?.running]);
-
-  // 格式化过期时间 / Format expiration time
-  const formatExpiresAt = (timestamp: number) => {
-    return formatTime(timestamp, i18n.language, { hour: '2-digit', minute: '2-digit' });
-  };
-
   // 获取实际密码 / Get actual password
   const actualPassword = status?.initialPassword || cachedPassword;
   // 获取显示的密码 / Get display password
@@ -579,22 +360,7 @@ const WebuiModalContent: React.FC = () => {
 
         {/* 描述说明 / Description */}
         <div className='space-y-6px'>
-          <p className='m-0 text-13px text-t-secondary leading-relaxed'>{t('settings.webui.description')}</p>
-          <div className='flex flex-wrap gap-x-12px gap-y-6px'>
-            {[
-              t('settings.webui.enable', { defaultValue: 'Enable WebUI' }),
-              t('settings.webui.accessUrl', { defaultValue: 'Access URL' }),
-              t('settings.webui.allowRemote', { defaultValue: 'Allow Remote Access' }),
-            ].map((stepLabel, idx) => (
-              <div key={stepLabel} className='inline-flex items-center gap-6px'>
-                <span className='inline-flex items-center justify-center w-16px h-16px rd-50% text-10px font-600 bg-[rgba(var(--primary-6),0.12)] text-[rgb(var(--primary-6))]'>
-                  {idx + 1}
-                </span>
-                <CheckOne theme='outline' size='12' className='text-[rgb(var(--primary-6))]' />
-                <span className='text-12px text-t-secondary'>{stepLabel}</span>
-              </div>
-            ))}
-          </div>
+          <p className='m-0 text-13px text-t-secondary leading-relaxed'>{t('settings.webui.enableDesc')}</p>
         </div>
 
         {/* Messaging 强引导入口 / Messaging primary entry — disabled, kept for future use
@@ -612,14 +378,10 @@ const WebuiModalContent: React.FC = () => {
           </div>
         */}
 
+        <PhoneRemoteCard />
+
         {/* WebUI 服务卡片 / WebUI Service Card */}
         <div className='px-[12px] md:px-[28px] py-14px bg-2 rd-16px'>
-          {/* WebUI 引导提示 / WebUI hint */}
-          <div className='mb-8px rd-10px border border-line bg-fill-1 px-10px py-8px flex items-start gap-6px'>
-            <Earth theme='outline' size='16' className='mt-1px text-[rgb(var(--primary-6))]' />
-            <div className='text-12px text-t-secondary leading-relaxed'>{t('settings.webui.featureRemoteDesc')}</div>
-          </div>
-
           {/* 启用 WebUI / Enable WebUI */}
           <PreferenceRow
             label={t('settings.webui.enable')}
@@ -640,14 +402,14 @@ const WebuiModalContent: React.FC = () => {
               <div className='flex items-center gap-8px min-w-0'>
                 <button
                   className='text-14px text-primary font-mono hover:underline cursor-pointer bg-transparent border-none p-0 truncate'
-                  onClick={() => shell.openExternal.invoke(getDisplayUrl()).catch(console.error)}
+                  onClick={() => shell.openExternal.invoke(displayUrl).catch(console.error)}
                 >
-                  {getDisplayUrl()}
+                  {displayUrl}
                 </button>
                 <Tooltip content={t('common.copy')}>
                   <button
                     className='p-4px text-t-tertiary hover:text-t-primary cursor-pointer bg-transparent border-none'
-                    onClick={() => handleCopy(getDisplayUrl())}
+                    onClick={() => handleCopy(displayUrl)}
                   >
                     <Copy size={16} />
                   </button>
@@ -655,32 +417,6 @@ const WebuiModalContent: React.FC = () => {
               </div>
             </PreferenceRow>
           )}
-
-          {/* 允许局域网访问 / Allow LAN Access */}
-          <PreferenceRow
-            label={t('settings.webui.allowRemote')}
-            description={
-              <span className='text-t-secondary'>
-                {t('settings.webui.allowRemoteDesc')}
-                {'  '}
-                <button
-                  className='text-primary hover:underline cursor-pointer bg-transparent border-none p-0 text-12px'
-                  onClick={() =>
-                    void talkToButler({
-                      prompt: t('settings.talkToButler.prompt.setupRemote', {
-                        defaultValue:
-                          'Help me set up remote access so I can open Workbarn from my phone or over the internet.',
-                      }),
-                    })
-                  }
-                >
-                  {t('settings.webui.letButlerSetup', { defaultValue: 'Let the butler set it up' })}
-                </button>
-              </span>
-            }
-          >
-            <Switch checked={allowRemotePreference} onChange={handleAllowRemoteChange} />
-          </PreferenceRow>
         </div>
 
         {/* 登录信息卡片 / Login Info Card */}
@@ -732,70 +468,6 @@ const WebuiModalContent: React.FC = () => {
               </Tooltip>
             </div>
           </div>
-
-          {/* 二维码登录（仅服务器运行且允许远程访问时显示）/ QR Code Login (only when server running and remote access allowed) */}
-          {status?.running && status.allowRemote && (
-            <>
-              <div className='border-t border-line my-12px' />
-              <div className='text-14px font-500 mb-4px text-t-primary'>{t('settings.webui.qrLogin')}</div>
-              <div className='text-12px text-t-tertiary mb-12px'>{t('settings.webui.qrLoginHint')}</div>
-
-              <div className='flex flex-col items-center gap-12px'>
-                {/* 二维码显示区域 / QR Code display area */}
-                <div className='p-12px bg-fill-1 border border-line rd-10px'>
-                  {qrLoading ? (
-                    <div className='w-140px h-140px flex items-center justify-center'>
-                      <span className='text-14px text-t-tertiary'>{t('common.loading')}</span>
-                    </div>
-                  ) : qrUrl ? (
-                    <div className='p-8px bg-white rd-8px'>
-                      <Suspense
-                        fallback={
-                          <div className='w-140px h-140px flex items-center justify-center'>
-                            <span className='text-14px text-t-tertiary'>{t('common.loading')}</span>
-                          </div>
-                        }
-                      >
-                        <QRCodeSVGLazy value={qrUrl} size={140} level='M' />
-                      </Suspense>
-                    </div>
-                  ) : (
-                    <div className='w-140px h-140px flex items-center justify-center'>
-                      <span className='text-14px text-t-tertiary'>{t('settings.webui.qrGenerateFailed')}</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* 过期时间、复制链接和刷新按钮 / Expiration time, copy link and refresh button */}
-                <div className='flex items-center gap-8px'>
-                  {qrExpiresAt && (
-                    <span className='text-12px text-t-tertiary'>
-                      {t('settings.webui.qrExpires', { time: formatExpiresAt(qrExpiresAt) })}
-                    </span>
-                  )}
-                  {qrUrl && (
-                    <Tooltip content={t('settings.webui.copyQrLink')}>
-                      <button
-                        className='p-4px bg-transparent border-none text-t-tertiary hover:text-t-primary cursor-pointer'
-                        onClick={() => handleCopy(qrUrl)}
-                      >
-                        <Copy size={16} />
-                      </button>
-                    </Tooltip>
-                  )}
-                  <Tooltip content={t('settings.webui.refreshQr')}>
-                    <button
-                      className='p-4px bg-transparent border-none text-t-tertiary hover:text-t-primary cursor-pointer'
-                      onClick={() => void generateQRCode()}
-                      disabled={qrLoading}
-                    >
-                      <Refresh size={16} className={qrLoading ? 'animate-spin' : ''} />
-                    </button>
-                  </Tooltip>
-                </div>
-              </div>
-            </>
-          )}
         </div>
       </div>
     </WorkbarnScrollArea>

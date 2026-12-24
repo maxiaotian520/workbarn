@@ -382,7 +382,7 @@ Commands:
 
 Options for start:
   --port <n>              Listen port (default: ${DEFAULT_PORT})
-  --remote                Bind 0.0.0.0 instead of 127.0.0.1
+  --remote                No longer opens the network: the backend has no sign-in (serves locally)
   --open                  Force opening the local URL in a browser
   --no-open               Disable automatic browser opening
   --data-dir <path>       Override data dir (default: ~/.workbarn-web)

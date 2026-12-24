@@ -1,0 +1,34 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+type Answer = { status?: number; data?: unknown };
+
+/** A stand-in for the local backend that answers from a table and notes every request that would change something. */
+export async function startBackend(answers: Record<string, unknown>) {
+  const writes: Array<{ path: string; body: unknown }> = [];
+  const reads: string[] = [];
+  const server = http.createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += String(chunk);
+    const url = request.url ?? '';
+    if (request.method === 'GET') reads.push(url);
+    else writes.push({ path: url, body: JSON.parse(body || 'null') });
+    const key = Object.keys(answers)
+      .filter((path) => url === path || url.startsWith(path + '?'))
+      .toSorted((a, b) => b.length - a.length)[0];
+    const found = key === undefined ? undefined : answers[key];
+    const answer: Answer =
+      found && typeof found === 'object' && 'status' in found && 'data' in found ? (found as Answer) : { data: found };
+    const known = key !== undefined || request.method === 'POST';
+    response.writeHead(known ? (answer.status ?? 200) : 404, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ success: known, data: answer.data ?? null }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    port: (server.address() as AddressInfo).port,
+    writes,
+    reads,
+    answers,
+    close: () => new Promise<void>((resolve) => (server.closeAllConnections(), server.close(() => resolve()))),
+  };
+}

@@ -23,6 +23,7 @@ import agent from './agent.json';
 import team from './team.json';
 import desk from './desk.json';
 import screenAsk from './screenAsk.json';
+import phone from './phone.json';
 
 import fleet from './fleet.json';
 
@@ -48,4 +49,5 @@ export default {
   team,
   desk,
   screenAsk,
+  phone,
 };

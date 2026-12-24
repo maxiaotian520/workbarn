@@ -1,0 +1,60 @@
+{
+  "settings": {
+    "title": "Phone remote",
+    "description": "Follow conversations, send messages, stop the AI and approve its actions from your phone's browser. The AI still works on this computer, so it must stay on and awake.",
+    "enable": "Allow phone remote",
+    "address": "Address for the phone",
+    "setup": "First time: install Tailscale on the phone and join the same network as this computer. Then choose \"Pair a phone\" and scan the code with the phone's camera.",
+    "pair": "Pair a phone",
+    "pairHint": "The code works once, until {{time}}. Do not share it: a phone that scans it can direct the AI on this computer.",
+    "devices": "Paired phones",
+    "noDevices": "No phone is paired yet",
+    "lastSeen": "Last used: {{time}}",
+    "remove": "Remove",
+    "failed": "That did not work. Please try again.",
+    "problem": {
+      "noTailscale": "Tailscale was not found. Open and connect it on this computer; the phone remote then starts by itself.",
+      "portBusy": "Another program uses the port, so phones cannot connect right now.",
+      "failed": "The phone remote could not start. It will try again by itself."
+    },
+    "pairedTitle": "New phone paired",
+    "pairedBody": "{{name}} can now control Workbarn. If this was not you, remove it in Settings right away."
+  },
+  "conversations": "Conversations",
+  "empty": "No conversations yet",
+  "untitled": "Untitled conversation",
+  "back": "Back",
+  "older": "Load earlier messages",
+  "placeholder": "Message…",
+  "send": "Send",
+  "stop": "Stop",
+  "working": "Working…",
+  "state": {
+    "approval": "Needs approval",
+    "running": "Running",
+    "waiting": "Waiting for you"
+  },
+  "approvalTitle": "Your approval is needed",
+  "submit": "Submit",
+  "dismiss": "Dismiss",
+  "ownAnswer": "Or type your answer below",
+  "answerHeading": "[Answer]",
+  "separator": ", ",
+  "onComputer": "This is interactive content. Please view it on the computer.",
+  "pairTitle": "This phone is not paired",
+  "pairHelp": "On the computer, open Workbarn's \"Settings → Remote → Phone remote\", choose \"Pair a phone\", and scan the code with the phone's camera.",
+  "pairing": "Pairing…",
+  "unpair": "Unpair",
+  "unpairConfirm": "This phone will have to scan a new code before it can be used again.",
+  "confirm": "OK",
+  "cancel": "Cancel",
+  "offline": "The computer cannot be reached. Check that it is on and that Tailscale is connected on the phone.",
+  "retry": "Try again",
+  "error": {
+    "pairingExpired": "The code is no longer valid. Create a new one on the computer.",
+    "tooManyDevices": "Too many phones are paired. Remove one on the computer first.",
+    "busy": "The AI is busy. Please send this later.",
+    "gone": "This request was already handled.",
+    "generic": "That did not work. Please try again."
+  }
+}

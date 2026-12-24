@@ -1,0 +1,60 @@
+{
+  "settings": {
+    "title": "Handy-Fernsteuerung",
+    "description": "Verfolge Unterhaltungen, sende Nachrichten, stoppe die KI und genehmige Aktionen im Browser deines Handys. Die KI arbeitet weiter auf diesem Computer; er muss eingeschaltet und wach bleiben.",
+    "enable": "Handy-Fernsteuerung erlauben",
+    "address": "Adresse für das Handy",
+    "setup": "Beim ersten Mal: Installiere Tailscale auf dem Handy und tritt demselben Netzwerk wie dieser Computer bei. Wähle dann „Handy koppeln“ und scanne den Code mit der Kamera.",
+    "pair": "Handy koppeln",
+    "pairHint": "Der Code gilt einmal, bis {{time}}. Gib ihn nicht weiter: Ein Handy, das ihn scannt, kann die KI auf diesem Computer steuern.",
+    "devices": "Gekoppelte Handys",
+    "noDevices": "Noch kein Handy gekoppelt",
+    "lastSeen": "Zuletzt verwendet: {{time}}",
+    "remove": "Entfernen",
+    "failed": "Das hat nicht geklappt. Bitte versuche es erneut.",
+    "problem": {
+      "noTailscale": "Tailscale wurde nicht gefunden. Öffne und verbinde es auf diesem Computer; die Fernsteuerung startet dann von selbst.",
+      "portBusy": "Ein anderes Programm belegt den Port, deshalb können sich Handys gerade nicht verbinden.",
+      "failed": "Die Handy-Fernsteuerung konnte nicht starten. Es wird automatisch erneut versucht."
+    },
+    "pairedTitle": "Neues Handy gekoppelt",
+    "pairedBody": "{{name}} kann Workbarn jetzt steuern. Wenn du das nicht warst, entferne es sofort in den Einstellungen."
+  },
+  "conversations": "Unterhaltungen",
+  "empty": "Noch keine Unterhaltungen",
+  "untitled": "Unterhaltung ohne Titel",
+  "back": "Zurück",
+  "older": "Frühere Nachrichten laden",
+  "placeholder": "Nachricht…",
+  "send": "Senden",
+  "stop": "Stoppen",
+  "working": "Arbeitet…",
+  "state": {
+    "approval": "Wartet auf Freigabe",
+    "running": "Läuft",
+    "waiting": "Wartet auf dich"
+  },
+  "approvalTitle": "Deine Freigabe ist nötig",
+  "submit": "Absenden",
+  "dismiss": "Nicht antworten",
+  "ownAnswer": "Oder schreibe deine Antwort unten",
+  "answerHeading": "[Antwort]",
+  "separator": ", ",
+  "onComputer": "Das ist ein interaktiver Inhalt. Bitte sieh ihn dir am Computer an.",
+  "pairTitle": "Dieses Handy ist nicht gekoppelt",
+  "pairHelp": "Öffne am Computer in Workbarn „Einstellungen → Remote → Handy-Fernsteuerung“, wähle „Handy koppeln“ und scanne den Code mit der Kamera.",
+  "pairing": "Wird gekoppelt…",
+  "unpair": "Kopplung aufheben",
+  "unpairConfirm": "Dieses Handy muss dann einen neuen Code scannen, bevor es wieder verwendet werden kann.",
+  "confirm": "OK",
+  "cancel": "Abbrechen",
+  "offline": "Der Computer ist nicht erreichbar. Prüfe, ob er eingeschaltet und Tailscale auf dem Handy verbunden ist.",
+  "retry": "Erneut versuchen",
+  "error": {
+    "pairingExpired": "Der Code ist nicht mehr gültig. Erstelle am Computer einen neuen.",
+    "tooManyDevices": "Es sind zu viele Handys gekoppelt. Entferne zuerst eines am Computer.",
+    "busy": "Die KI ist beschäftigt. Bitte sende das später.",
+    "gone": "Diese Anfrage wurde bereits bearbeitet.",
+    "generic": "Das hat nicht geklappt. Bitte versuche es erneut."
+  }
+}

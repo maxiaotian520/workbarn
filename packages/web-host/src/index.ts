@@ -48,6 +48,12 @@ export async function startWebHost(opts: WebHostOptions): Promise<WebHostHandle>
     };
   }
 
+  // The backend always runs with `--local`: it asks nobody to sign in, and the static server passes requests on
+  // as they come. Serving that beyond this computer would hand it to everyone on the network.
+  if (opts.allowRemote) {
+    console.warn('[web-host] Remote access is not available: the local backend has no sign-in. Serving locally only.');
+  }
+
   let staticHandle;
   try {
     // 2. Start static-server (M5)
@@ -55,7 +61,7 @@ export async function startWebHost(opts: WebHostOptions): Promise<WebHostHandle>
       staticDir: opts.staticDir,
       backendPort: backendHandle.port,
       port: opts.port,
-      allowRemote: opts.allowRemote ?? false,
+      allowRemote: false,
     });
   } catch (err) {
     // If static-server fails, clean up backend

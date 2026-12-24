@@ -1,0 +1,428 @@
+/**
+ * Shows Workbarn as an agent in Paseo (https://paseo.sh), so its phone app can follow and direct Workbarn's own
+ * conversations. Paseo starts this program and speaks the Agent Client Protocol with it (JSON-RPC, one message per line,
+ * on stdin/stdout); it passes everything on to Workbarn's local entrance (`phone/localBridge.ts`). No dependencies.
+ *
+ * WORKBARN_BRIDGE_SESSION  the file with the entrance's address and secret (written by Workbarn at every start)
+ * WORKBARN_BRIDGE_STATE    folder that remembers which Paseo session is which Workbarn conversation
+ */
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+
+const BUSY_MS = Number(process.env.WORKBARN_BRIDGE_BUSY_MS) || 1500;
+const IDLE_MS = Number(process.env.WORKBARN_BRIDGE_IDLE_MS) || 6000;
+/** Workbarn answers a message at once; an agent that has not begun by then did not start. */
+const START_MS = Number(process.env.WORKBARN_BRIDGE_START_MS) || 90_000;
+const HISTORY_PAGES = 3;
+const AGENTS = [
+  { modelId: 'claude', name: 'Claude Code' },
+  { modelId: 'codex', name: 'Codex' },
+];
+const SESSION_FILE = process.env.WORKBARN_BRIDGE_SESSION ?? '';
+const STATE_DIR = process.env.WORKBARN_BRIDGE_STATE ?? '';
+
+const MESSAGES = {
+  offline: 'Workbarn 没有打开，或者手机入口没有启用。请先在电脑上打开 Workbarn。',
+  busy: 'Workbarn 正在处理上一条消息，等它说完或先点停止，再发送。',
+  notFound: '这个对话在 Workbarn 里找不到了。',
+  invalid: 'Workbarn 没有接受这个请求（内容为空、太长，或文件夹不存在）。',
+  unavailable: 'Workbarn 暂时没有响应，请稍后再试。',
+};
+
+class BridgeError extends Error {
+  constructor(code) {
+    super(MESSAGES[code] ?? `${MESSAGES.unavailable}（${code}）`);
+    this.code = code;
+  }
+}
+
+async function workbarn(method, route, body) {
+  let entrance;
+  try {
+    // Read every time: Workbarn takes a new port and secret at each start.
+    entrance = JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8'));
+  } catch {
+    throw new BridgeError('offline');
+  }
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(entrance.url)) throw new BridgeError('offline');
+  const response = await fetch(entrance.url + route, {
+    method,
+    headers: { authorization: `Bearer ${entrance.secret}`, 'content-type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(60_000),
+  }).catch((error) => {
+    throw new BridgeError(error?.name === 'TimeoutError' ? 'unavailable' : 'offline');
+  });
+  const value = await response.json().catch(() => ({}));
+  if (!response.ok) throw new BridgeError(value.error ?? 'unavailable');
+  return value;
+}
+
+// --- JSON-RPC -------------------------------------------------------------------------------------------------------
+
+const waiting = new Map();
+let nextId = 1;
+const write = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+const update = (sessionId, value) => write({ method: 'session/update', params: { sessionId, update: value } });
+const ask = (method, params) =>
+  new Promise((resolve) => {
+    const id = `w${nextId++}`;
+    waiting.set(id, resolve);
+    write({ id, method, params });
+  });
+
+// --- Sessions -------------------------------------------------------------------------------------------------------
+
+const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sessions = new Map();
+
+/** A session that Paseo opened has its own id until its first message makes it a Workbarn conversation. */
+const stateFile = (id) => path.join(STATE_DIR, `${id}.json`);
+const recall = (id) => {
+  try {
+    return JSON.parse(fs.readFileSync(stateFile(id), 'utf8'));
+  } catch {
+    return null;
+  }
+};
+const remember = (id, value) => {
+  if (!STATE_DIR) return;
+  fs.mkdirSync(STATE_DIR, { recursive: true });
+  fs.writeFileSync(stateFile(id), JSON.stringify(value));
+};
+
+/** While a reply is being written its hidden ending may be half there. */
+const visible = (text) => text.replace(/<!--(?:(?!-->)[\s\S])*$/, '').replace(/<!?-?$/, '');
+
+class Session {
+  constructor(id, cwd, conversation, agent = 'claude') {
+    Object.assign(this, { id, cwd, conversation, agent });
+    /** Message id → the text Paseo has been given. */
+    this.sent = new Map();
+    this.asked = new Set();
+    this.questions = '';
+    this.activity = '';
+    this.turn = null;
+    this.closed = false;
+    this.wake = null;
+  }
+
+  /** The first look at a conversation: its latest messages, oldest first. */
+  async replay() {
+    let view = await workbarn('GET', `/conversations/${this.conversation}`);
+    const pages = [view.messages];
+    let { older } = view;
+    for (let page = 1; page < HISTORY_PAGES && older; page += 1) {
+      const earlier = await workbarn('GET', `/conversations/${this.conversation}?before=${encodeURIComponent(older)}`);
+      pages.unshift(earlier.messages);
+      older = earlier.older;
+    }
+    view = { ...view, messages: pages.flat() };
+    this.show(view, true);
+    return view;
+  }
+
+  /** Tells Paseo what it has not been told yet. `everything`: also the user's own messages. */
+  show(view, everything = false) {
+    for (const message of view.messages) {
+      const before = this.sent.get(message.id);
+      const text = message.role === 'notice' ? `⚠ ${message.text}` : visible(message.text);
+      if (!text || text === before) continue;
+      const mine = message.role === 'user';
+      if (mine && this.turn && !everything && text === this.turn.text) {
+        this.sent.set(message.id, text);
+        continue;
+      }
+      // A reply grows while it is written; one that was rewritten is given again as a message of its own.
+      const grows = before !== undefined && text.startsWith(before);
+      if (before !== undefined && !grows && view.state === 'running') continue;
+      this.sent.set(message.id, text);
+      update(this.id, {
+        sessionUpdate: mine ? 'user_message_chunk' : 'agent_message_chunk',
+        messageId: before === undefined || grows ? message.id : `${message.id}-${text.length}`,
+        content: { type: 'text', text: grows ? text.slice(before.length) : text },
+      });
+      if (!mine && this.turn) this.turn.answered = true;
+    }
+    if (view.activity && view.activity !== this.activity)
+      update(this.id, {
+        sessionUpdate: 'tool_call',
+        toolCallId: `activity-${randomUUID()}`,
+        title: view.activity,
+        kind: 'other',
+        status: 'completed',
+      });
+    this.activity = view.activity;
+    // Questions at the end of a reply are answered with an ordinary message, so the choices are written out.
+    const questions = view.ask
+      .map((row) => [row.question, ...row.options.map((option, index) => `${index + 1}. ${option.label}`)].join('\n'))
+      .join('\n\n');
+    if (questions && questions !== this.questions)
+      update(this.id, {
+        sessionUpdate: 'agent_message_chunk',
+        messageId: `ask-${view.messages.at(-1)?.id ?? randomUUID()}`,
+        content: { type: 'text', text: `**等你回答，直接回复即可：**\n\n${questions}` },
+      });
+    this.questions = questions;
+    // An agent may use the same id again later, so an approval that is gone is forgotten.
+    const open = new Set(view.approvals.map((approval) => approval.id));
+    for (const id of this.asked) if (!open.has(id)) this.asked.delete(id);
+    for (const approval of view.approvals) {
+      if (this.asked.has(approval.id)) continue;
+      this.asked.add(approval.id);
+      void this.request(approval).catch((error) => {
+        this.asked.delete(approval.id);
+        if (error.code !== 'gone') console.error('[workbarn] approval failed:', error.message);
+      });
+    }
+  }
+
+  async request(approval) {
+    const route = `/conversations/${this.conversation}`;
+    if (approval.questions) {
+      const answers = [];
+      for (const row of approval.questions) {
+        const picked = await this.choose(
+          row.question,
+          '',
+          row.options.map((option) => ({ optionId: option.label, name: option.label, allow: true }))
+        );
+        if (picked === undefined) return;
+        if (picked === null) {
+          await workbarn('POST', `${route}/answer`, { approval: approval.id, answers: null });
+          return;
+        }
+        answers.push([picked]);
+      }
+      await workbarn('POST', `${route}/answer`, { approval: approval.id, answers });
+      return;
+    }
+    const picked = await this.choose(
+      approval.title,
+      approval.detail,
+      approval.options.map((option) => ({
+        optionId: option.value,
+        name: option.label,
+        allow: !/cancel|reject|deny|decline|abort/i.test(option.value),
+      }))
+    );
+    if (picked) await workbarn('POST', `${route}/approve`, { approval: approval.id, value: picked });
+  }
+
+  /**
+   * The chosen option; null when the user turned a question down; undefined when nobody answered. Every way to allow is
+   * sent as `allow_once`: Paseo then treats the request as a choice and its "Auto Accept" leaves it to the user.
+   */
+  async choose(title, detail, options) {
+    const rows = options.map(({ optionId, name, allow }) => ({
+      optionId,
+      name,
+      kind: allow ? 'allow_once' : 'reject_once',
+    }));
+    const only = rows.filter((row) => row.kind === 'allow_once');
+    const canReject = rows.length > only.length;
+    const extra = canReject ? [] : [{ optionId: ' dismiss', name: '不回答', kind: 'reject_once' }];
+    const result = await ask('session/request_permission', {
+      sessionId: this.id,
+      toolCall: {
+        toolCallId: `approval-${randomUUID()}`,
+        title,
+        kind: 'other',
+        status: 'pending',
+        content: [{ type: 'content', content: { type: 'text', text: detail || title } }],
+      },
+      options: [...rows, ...extra],
+    });
+    const optionId = result?.outcome?.outcome === 'selected' ? result.outcome.optionId : undefined;
+    return optionId === ' dismiss' ? null : optionId;
+  }
+
+  /** Follows the conversation for as long as Paseo has it open, so work done at the computer shows up as well. */
+  async follow() {
+    if (this.following) return;
+    this.following = true;
+    while (!this.closed) {
+      let busy = Boolean(this.turn);
+      try {
+        const view = await workbarn('GET', `/conversations/${this.conversation}`);
+        if (this.closed) return;
+        busy ||= view.state === 'running' || view.state === 'approval';
+        this.show(view);
+        this.settle(view);
+      } catch (error) {
+        if (this.turn && error.code === 'notFound') this.finish(null, error);
+        else if (this.turn && Date.now() - this.turn.seenAt > START_MS) this.finish(null, error);
+      }
+      await Promise.race([sleep(busy ? BUSY_MS : IDLE_MS), new Promise((resolve) => (this.wake = resolve))]);
+    }
+  }
+
+  settle(view) {
+    const { turn } = this;
+    if (!turn) return;
+    turn.seenAt = Date.now();
+    if (view.state === 'running' || view.state === 'approval') {
+      turn.began = true;
+      turn.quiet = 0;
+      return;
+    }
+    // Two quiet looks in a row: between two steps the agent can seem idle for a moment.
+    if (turn.began || turn.answered) turn.quiet += 1;
+    if (turn.quiet >= 2) this.finish(turn.cancelled ? 'cancelled' : 'end_turn');
+    else if (turn.cancelled && !turn.began) this.finish('cancelled');
+    else if (Date.now() - turn.startedAt > START_MS) this.finish(null, new BridgeError('unavailable'));
+  }
+
+  finish(stopReason, error) {
+    const { turn } = this;
+    this.turn = null;
+    if (error) turn?.reject(error);
+    else turn?.resolve({ stopReason });
+  }
+
+  async prompt(text) {
+    if (this.turn) throw new BridgeError('busy');
+    const now = Date.now();
+    const done = new Promise((resolve, reject) => {
+      this.turn = { text: text.trim(), startedAt: now, seenAt: now, quiet: 0, resolve, reject };
+    });
+    try {
+      if (this.conversation) {
+        // What was said before this message belongs to earlier turns.
+        if (!this.following) this.show(await workbarn('GET', `/conversations/${this.conversation}`));
+        await workbarn('POST', `/conversations/${this.conversation}/messages`, { text });
+      } else {
+        const created = await workbarn('POST', '/conversations', { workspace: this.cwd, agent: this.agent, text });
+        this.conversation = created.id;
+        remember(this.id, { conversation: created.id, cwd: this.cwd });
+      }
+    } catch (error) {
+      this.turn = null;
+      throw error;
+    }
+    this.wake?.();
+    void this.follow();
+    return done;
+  }
+
+  async cancel() {
+    if (this.turn) this.turn.cancelled = true;
+    if (this.conversation) await workbarn('POST', `/conversations/${this.conversation}/stop`, {});
+    this.wake?.();
+  }
+
+  close() {
+    this.closed = true;
+    this.wake?.();
+    if (this.turn) this.finish('cancelled');
+  }
+}
+
+const models = (current) => ({ availableModels: AGENTS, currentModelId: current });
+const opened = (params) => {
+  const session = sessions.get(params.sessionId);
+  if (!session) throw new BridgeError('notFound');
+  return session;
+};
+
+const METHODS = {
+  initialize: () => ({
+    protocolVersion: 1,
+    agentInfo: { name: 'workbarn', title: 'Workbarn', version: '1.0.0' },
+    agentCapabilities: {
+      loadSession: true,
+      promptCapabilities: { image: false, audio: false, embeddedContext: false },
+      sessionCapabilities: { list: {}, close: {} },
+    },
+    authMethods: [],
+  }),
+  // Nothing is created in Workbarn yet: Paseo also opens sessions only to look at the agent.
+  'session/new': ({ cwd }) => {
+    const id = `new-${randomUUID()}`;
+    const session = new Session(id, cwd, '');
+    sessions.set(id, session);
+    return { sessionId: id, models: models(session.agent) };
+  },
+  'session/list': async ({ cwd }) => {
+    const rows = await workbarn('GET', '/conversations');
+    return {
+      sessions: rows
+        .filter((row) => row.workspace && (!cwd || samePath(row.workspace, cwd)))
+        .map((row) => ({
+          sessionId: row.id,
+          cwd: path.resolve(row.workspace),
+          title: row.title || row.project,
+          updatedAt: new Date(row.updatedAt).toISOString(),
+        })),
+    };
+  },
+  'session/load': async ({ sessionId, cwd }) => {
+    const known = sessionId.startsWith('new-') ? recall(sessionId) : { conversation: sessionId };
+    const session = new Session(sessionId, cwd, known?.conversation ?? '');
+    sessions.get(sessionId)?.close();
+    sessions.set(sessionId, session);
+    if (session.conversation) {
+      await session.replay();
+      // After the answer to this request, or Paseo would take what follows for history.
+      setTimeout(() => void session.follow(), 200);
+    }
+    return {};
+  },
+  'session/set_model': (params) => {
+    const session = opened(params);
+    // Only a new conversation can choose; one that exists keeps its agent.
+    if (!session.conversation && AGENTS.some((row) => row.modelId === params.modelId)) session.agent = params.modelId;
+    return {};
+  },
+  'session/prompt': (params) => {
+    const text = params.prompt
+      .map((block) => (block.type === 'text' ? block.text : (block.uri ?? '')))
+      .filter(Boolean)
+      .join('\n');
+    return opened(params).prompt(text);
+  },
+  'session/cancel': (params) => opened(params).cancel(),
+  'session/close': (params) => {
+    sessions.get(params.sessionId)?.close();
+    sessions.delete(params.sessionId);
+    return {};
+  },
+};
+
+if (process.argv.includes('--version')) {
+  console.log('1.0.0');
+  process.exit(0);
+}
+
+const lines = readline.createInterface({ input: process.stdin });
+lines.on('line', async (line) => {
+  let message;
+  try {
+    message = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (!message.method) {
+    waiting.get(message.id)?.(message.result);
+    waiting.delete(message.id);
+    return;
+  }
+  const { id } = message;
+  try {
+    const run = METHODS[message.method];
+    if (!run) {
+      if (id !== undefined) write({ id, error: { code: -32601, message: 'Method not found' } });
+      return;
+    }
+    const result = await run(message.params ?? {});
+    if (id !== undefined) write({ id, result });
+  } catch (error) {
+    console.error('[workbarn]', message.method, error.message);
+    if (id !== undefined) write({ id, error: { code: -32000, message: error.message } });
+  }
+});
+// Paseo is gone: Workbarn's agents carry on, only this view of them ends.
+lines.on('close', () => process.exit(0));

@@ -1,0 +1,60 @@
+{
+  "settings": {
+    "title": "Control desde el móvil",
+    "description": "Sigue conversaciones, envía mensajes, detén la IA y aprueba sus acciones desde el navegador del móvil. La IA sigue trabajando en este ordenador, que debe estar encendido y sin suspender.",
+    "enable": "Permitir el control desde el móvil",
+    "address": "Dirección para el móvil",
+    "setup": "La primera vez: instala Tailscale en el móvil y únete a la misma red que este ordenador. Después elige «Vincular móvil» y escanea el código con la cámara.",
+    "pair": "Vincular móvil",
+    "pairHint": "El código sirve una sola vez, hasta las {{time}}. No lo compartas: el móvil que lo escanee podrá dirigir la IA de este ordenador.",
+    "devices": "Móviles vinculados",
+    "noDevices": "Aún no hay móviles vinculados",
+    "lastSeen": "Último uso: {{time}}",
+    "remove": "Quitar",
+    "failed": "No ha funcionado. Inténtalo de nuevo.",
+    "problem": {
+      "noTailscale": "No se ha encontrado Tailscale. Ábrelo y conéctalo en este ordenador; el control empezará solo.",
+      "portBusy": "Otro programa usa el puerto, así que los móviles no pueden conectarse ahora.",
+      "failed": "No se pudo iniciar el control desde el móvil. Se volverá a intentar automáticamente."
+    },
+    "pairedTitle": "Nuevo móvil vinculado",
+    "pairedBody": "{{name}} ya puede controlar Workbarn. Si no has sido tú, quítalo enseguida en Ajustes."
+  },
+  "conversations": "Conversaciones",
+  "empty": "Aún no hay conversaciones",
+  "untitled": "Conversación sin título",
+  "back": "Atrás",
+  "older": "Cargar mensajes anteriores",
+  "placeholder": "Mensaje…",
+  "send": "Enviar",
+  "stop": "Detener",
+  "working": "Trabajando…",
+  "state": {
+    "approval": "Espera aprobación",
+    "running": "En curso",
+    "waiting": "Te espera"
+  },
+  "approvalTitle": "Se necesita tu aprobación",
+  "submit": "Enviar",
+  "dismiss": "No responder",
+  "ownAnswer": "O escribe tu respuesta abajo",
+  "answerHeading": "[Respuesta]",
+  "separator": ", ",
+  "onComputer": "Este contenido es interactivo. Míralo en el ordenador.",
+  "pairTitle": "Este móvil no está vinculado",
+  "pairHelp": "En el ordenador, abre «Ajustes → Remoto → Control desde el móvil» en Workbarn, elige «Vincular móvil» y escanea el código con la cámara.",
+  "pairing": "Vinculando…",
+  "unpair": "Desvincular",
+  "unpairConfirm": "Este móvil tendrá que escanear un código nuevo para volver a usarse.",
+  "confirm": "Aceptar",
+  "cancel": "Cancelar",
+  "offline": "No se puede acceder al ordenador. Comprueba que esté encendido y que Tailscale esté conectado en el móvil.",
+  "retry": "Reintentar",
+  "error": {
+    "pairingExpired": "El código ya no es válido. Crea otro en el ordenador.",
+    "tooManyDevices": "Hay demasiados móviles vinculados. Quita uno antes en el ordenador.",
+    "busy": "La IA está ocupada. Envíalo más tarde.",
+    "gone": "Esta solicitud ya se ha atendido.",
+    "generic": "No ha funcionado. Inténtalo de nuevo."
+  }
+}

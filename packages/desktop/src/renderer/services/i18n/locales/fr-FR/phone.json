@@ -1,0 +1,60 @@
+{
+  "settings": {
+    "title": "Contrôle par téléphone",
+    "description": "Suivez les conversations, envoyez des messages, arrêtez l'IA et approuvez ses actions depuis le navigateur du téléphone. L'IA travaille toujours sur cet ordinateur, qui doit rester allumé et actif.",
+    "enable": "Autoriser le contrôle par téléphone",
+    "address": "Adresse pour le téléphone",
+    "setup": "La première fois : installez Tailscale sur le téléphone et rejoignez le même réseau que cet ordinateur. Choisissez ensuite « Associer un téléphone » et scannez le code avec l'appareil photo.",
+    "pair": "Associer un téléphone",
+    "pairHint": "Le code sert une seule fois, jusqu'à {{time}}. Ne le partagez pas : un téléphone qui le scanne peut diriger l'IA de cet ordinateur.",
+    "devices": "Téléphones associés",
+    "noDevices": "Aucun téléphone associé pour l'instant",
+    "lastSeen": "Dernière utilisation : {{time}}",
+    "remove": "Retirer",
+    "failed": "Cela n'a pas fonctionné. Veuillez réessayer.",
+    "problem": {
+      "noTailscale": "Tailscale est introuvable. Ouvrez-le et connectez-le sur cet ordinateur ; le contrôle démarrera tout seul.",
+      "portBusy": "Un autre programme utilise le port ; les téléphones ne peuvent pas se connecter pour le moment.",
+      "failed": "Le contrôle par téléphone n'a pas pu démarrer. Une nouvelle tentative aura lieu automatiquement."
+    },
+    "pairedTitle": "Nouveau téléphone associé",
+    "pairedBody": "{{name}} peut maintenant contrôler Workbarn. Si ce n'était pas vous, retirez-le immédiatement dans les Paramètres."
+  },
+  "conversations": "Conversations",
+  "empty": "Aucune conversation pour l'instant",
+  "untitled": "Conversation sans titre",
+  "back": "Retour",
+  "older": "Charger les messages précédents",
+  "placeholder": "Message…",
+  "send": "Envoyer",
+  "stop": "Arrêter",
+  "working": "En cours…",
+  "state": {
+    "approval": "Approbation requise",
+    "running": "En cours",
+    "waiting": "Vous attend"
+  },
+  "approvalTitle": "Votre approbation est requise",
+  "submit": "Envoyer",
+  "dismiss": "Ne pas répondre",
+  "ownAnswer": "Ou saisissez votre réponse ci-dessous",
+  "answerHeading": "[Réponse]",
+  "separator": ", ",
+  "onComputer": "Ce contenu est interactif. Consultez-le sur l'ordinateur.",
+  "pairTitle": "Ce téléphone n'est pas associé",
+  "pairHelp": "Sur l'ordinateur, ouvrez « Paramètres → Distant → Contrôle par téléphone » dans Workbarn, choisissez « Associer un téléphone » et scannez le code avec l'appareil photo.",
+  "pairing": "Association…",
+  "unpair": "Dissocier",
+  "unpairConfirm": "Ce téléphone devra scanner un nouveau code avant de pouvoir être réutilisé.",
+  "confirm": "OK",
+  "cancel": "Annuler",
+  "offline": "L'ordinateur est injoignable. Vérifiez qu'il est allumé et que Tailscale est connecté sur le téléphone.",
+  "retry": "Réessayer",
+  "error": {
+    "pairingExpired": "Le code n'est plus valable. Créez-en un nouveau sur l'ordinateur.",
+    "tooManyDevices": "Trop de téléphones sont associés. Retirez-en d'abord un sur l'ordinateur.",
+    "busy": "L'IA est occupée. Envoyez ce message plus tard.",
+    "gone": "Cette demande a déjà été traitée.",
+    "generic": "Cela n'a pas fonctionné. Veuillez réessayer."
+  }
+}
