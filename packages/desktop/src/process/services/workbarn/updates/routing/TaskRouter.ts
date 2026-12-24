@@ -3,6 +3,9 @@ import path from 'node:path';
 import {
   AUTO_SIGNALS,
   CLI_EFFORTS,
+  autoBrandLabel,
+  autoEfforts,
+  type AutoBrand,
   DEFAULT_ROUTING_SETTINGS,
   type AutoDecision,
   type AutoRouteRequest,
@@ -32,7 +35,7 @@ import {
   type BrainRequest,
   type BrainResult,
 } from './brain';
-import { loadAutoProfiles } from './autoProfiles';
+import { GEMINI_STANDARD_MODEL, geminiModels, loadAutoProfiles, profilesFor, type AutoProfiles } from './autoProfiles';
 import { codexMainModel, isCodexBlocked, isCodexLegacy } from './codexPolicy';
 import {
   AUTO_KEEP_MAX_CHARS,
@@ -40,10 +43,11 @@ import {
   AUTO_BRAIN_TIMEOUT_MS,
   AUTO_QUOTA_PERCENT,
   asBrand,
+  geminiReady,
   isFollowUp,
   isProgressCheck,
-  otherBrand,
   progressSettings,
+  standInFor,
   usedPercent,
   wantsImage,
   dispatcherSettings,
@@ -224,7 +228,7 @@ export class TaskRouter {
   }
   /**
    * The Auto agent's choice for one message of an Auto conversation. Rules decide at once (image → Codex, progress
-   * question → light settings, a follow-up such as "继续" → keep, current brand ≥ 90% of its usage → the other brand);
+   * question → light settings, a follow-up such as "继续" → keep, current brand ≥ 90% of its usage → its stand-in);
    * every other message asks the brain (sonnet low, 10 s) with the conversation's latest messages, so the agent can
    * change as the conversation moves on (chat → research → code). A brain timeout or error keeps the current agent
    * and model. Every decision is logged with its root, rule and latency. When the same draft
@@ -341,7 +345,7 @@ export class TaskRouter {
     }
     if (brand && isProgressCheck(text)) {
       // "Is it done?" only reads records and reports: standard model, low effort (weekly maintenance 2026-12-06).
-      const light = progressSettings(brand, this.safeCatalog(brand));
+      const light = progressSettings(brand, this.brandModels(brand, profiles));
       return {
         decision: {
           backend: current,
@@ -353,28 +357,28 @@ export class TaskRouter {
         },
       };
     }
-    if (isFollowUp(text, AUTO_KEEP_MAX_CHARS)) return keep('followUp', 'Short follow-up → keep the current agent');
-    if (brand && usage) {
-      const state = await Promise.race([
-        usage().catch((): null => null),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), AUTO_USAGE_WAIT_MS)),
-      ]);
-      const mine = usedPercent(state, brand);
-      const other = usedPercent(state, otherBrand(brand));
-      if (mine !== undefined && mine >= AUTO_QUOTA_PERCENT && (other === undefined || other < AUTO_QUOTA_PERCENT))
+    // "看一下" with a recording attached is a new task, not a follow-up.
+    if (!input.hasMedia && isFollowUp(text, AUTO_KEEP_MAX_CHARS))
+      return keep('followUp', 'Short follow-up → keep the current agent');
+    const state = await this.usageNow(usage);
+    const used = brand ? usedPercent(state, brand) : undefined;
+    if (brand && used !== undefined && used >= AUTO_QUOTA_PERCENT) {
+      const next = standInFor(brand, state);
+      if (next)
         return {
           decision: {
-            backend: otherBrand(brand),
-            reason: `${brand} usage at ${Math.round(mine)}% → ${otherBrand(brand)}`,
+            backend: next,
+            ...(next === 'antigravity' ? { model: GEMINI_STANDARD_MODEL } : {}),
+            reason: `${autoBrandLabel(brand)} usage at ${Math.round(used)}% → ${autoBrandLabel(next)}`,
             ruleHit: 'quota',
           },
         };
     }
-    const candidates: BrainCandidate[] = (['claude', 'codex'] as const).map((engine) => ({
-      brand: engine,
-      models: this.safeCatalog(engine),
-      efforts: [...CLI_EFFORTS[engine]],
-    }));
+    const candidates = this.autoCandidates(profiles, state, current);
+    const table = profilesFor(
+      profiles,
+      candidates.map((row) => row.brand)
+    );
     const request: BrainRequest = {
       kind: 'auto',
       engine: current,
@@ -383,8 +387,9 @@ export class TaskRouter {
       efforts: [],
       current: { model: input.model, effort: input.effort },
       candidates,
-      profiles: profiles.brands,
-      scenarios: profiles.scenarios,
+      profiles: table.brands,
+      scenarios: table.scenarios,
+      hasMedia: input.hasMedia,
       // Where the conversation has been going (newest first): what was said and who answered it.
       recent: mine.slice(0, AUTO_RECENT_MESSAGES).map((row) => ({
         said: row.task,
@@ -393,6 +398,33 @@ export class TaskRouter {
     };
     // Everything the brain sees (agent, model, effort, catalogs, strengths table) plus the exact text.
     return { request, key: hash(JSON.stringify([input.rootId, text, brainInput(request)])) };
+  }
+  /** The CLIs' usage as last read; null when unknown or not ready at once (a cold read never holds a message). */
+  private usageNow(usage?: () => Promise<CliUsageState | null>): Promise<CliUsageState | null> {
+    if (!usage) return Promise.resolve(null);
+    return Promise.race([
+      usage().catch((): null => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), AUTO_USAGE_WAIT_MS)),
+    ]);
+  }
+  /** The models of a brand: the CLI's own catalog, or the strengths table for Gemini. */
+  private brandModels(brand: AutoBrand, profiles: AutoProfiles): BrainChoice[] {
+    return brand === 'antigravity' ? geminiModels(profiles).map((value) => ({ value })) : this.safeCatalog(brand);
+  }
+  /**
+   * The brands a message or parallel job may go to: Claude and Codex, plus Gemini while it is signed in with room (or
+   * answers now: an unread usage card must not push the conversation to another agent).
+   */
+  private autoCandidates(profiles: AutoProfiles, usage: CliUsageState | null, current: string): BrainCandidate[] {
+    const gemini =
+      (current === 'antigravity' || geminiReady(usage)) &&
+      (usedPercent(usage, 'antigravity') ?? 0) < AUTO_QUOTA_PERCENT;
+    const brands: AutoBrand[] = gemini ? ['claude', 'codex', 'antigravity'] : ['claude', 'codex'];
+    return brands.map((brand) => ({
+      brand,
+      models: this.brandModels(brand, profiles),
+      efforts: [...autoEfforts(brand)],
+    }));
   }
   /**
    * The temporary Codex model rule on every Auto outcome, not only on the brain's choice (weekly maintenance
@@ -429,15 +461,19 @@ export class TaskRouter {
    * agent (see `parallelJudge.ts`). Rules first, then the brain (sonnet low, 10 s); a timeout or error queues it.
    * Logged with the Auto decisions.
    */
-  async judgeParallel(input: ParallelJudgeInput & { rootId: string }): Promise<ParallelJudgement> {
+  async judgeParallel(
+    input: ParallelJudgeInput & { rootId: string },
+    usage?: () => Promise<CliUsageState | null>
+  ): Promise<ParallelJudgement> {
     const started = this.deps.now().getTime();
     let judgement = judgeByRules(input);
     if (!judgement) {
-      const candidates: BrainCandidate[] = (['claude', 'codex'] as const).map((engine) => ({
-        brand: engine,
-        models: this.safeCatalog(engine),
-        efforts: [...CLI_EFFORTS[engine]],
-      }));
+      const profiles = loadAutoProfiles(this.directory);
+      const candidates = this.autoCandidates(profiles, await this.usageNow(usage), input.backend);
+      const table = profilesFor(
+        profiles,
+        candidates.map((row) => row.brand)
+      );
       try {
         fs.mkdirSync(this.file('cache/temp'), { recursive: true });
         const raw = await this.deps.run(
@@ -445,7 +481,7 @@ export class TaskRouter {
           brainArgs(AUTO_BRAIN_SETTINGS, PARALLEL_JUDGE_SYSTEM_PROMPT, PARALLEL_JUDGE_SCHEMA),
           this.file('cache'),
           {
-            input: parallelJudgeInput(input, candidates, loadAutoProfiles(this.directory).brands),
+            input: parallelJudgeInput(input, candidates, table.brands),
             timeout: AUTO_BRAIN_TIMEOUT_MS,
             env: {
               ...cliEnvironment(this.file('cache')),
@@ -503,10 +539,12 @@ export class TaskRouter {
       const result = validateAutoBrainResult(brainOutput(raw), request);
       if (result.parallel) {
         // The dispatcher splits, checks and summarizes a big job: the brand's strongest model at high effort.
-        const strongest = dispatcherSettings(result.brand, this.safeCatalog(result.brand));
+        // Gemini only does parts of such a job: splitting, merging and checking code stays with Claude.
+        const lead = result.brand === 'antigravity' ? 'claude' : result.brand;
+        const strongest = dispatcherSettings(lead, this.safeCatalog(lead));
         return {
-          backend: result.brand,
-          model: strongest.model ?? result.model,
+          backend: lead,
+          model: strongest.model ?? (lead === result.brand ? result.model : undefined),
           effort: strongest.effort ?? result.effort,
           reason: result.reason || 'Auto',
           ruleHit: null,

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import type { AutoRiskReason, AutoTaskState, AutoTaskView } from '@/common/platformTypes';
+import { autoBrandLabel, type AutoRiskReason, type AutoTaskState, type AutoTaskView } from '@/common/platformTypes';
 import { Button, Collapse, Tag } from '@arco-design/web-react';
 import { Down, Right } from '@icon-park/react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -70,11 +70,13 @@ const TaskHeader: React.FC<{ task: AutoTaskView; now: number }> = ({ task, now }
       <span className='truncate text-t-primary'>{task.title}</span>
       <span className='shrink-0 text-12px text-t-secondary'>
         {[
-          task.brand,
+          autoBrandLabel(task.brand),
           // No model named (or the brand was switched): the worker runs on its brand's default model.
           task.model || t('conversation.autoTasks.defaultModel'),
           task.effort,
-          task.switchedFrom ? t('conversation.autoTasks.switchedFrom', { brand: task.switchedFrom }) : '',
+          task.switchedFrom
+            ? t('conversation.autoTasks.switchedFrom', { brand: autoBrandLabel(task.switchedFrom) })
+            : '',
         ]
           .filter(Boolean)
           .join(' · ')}

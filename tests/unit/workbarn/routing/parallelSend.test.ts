@@ -100,6 +100,21 @@ describe('parallel judge answers', () => {
     expect(judged.task?.title).toBe(base.text.slice(0, 30));
   });
 
+  it('never gives Gemini a job that changes files', () => {
+    const three = [
+      ...candidates,
+      { brand: 'antigravity', models: [{ value: 'gemini-4-neon-medium' }], efforts: [] },
+    ] as BrainCandidate[];
+    const answer = { mode: 'parallel', title: 't', brand: 'antigravity', model: 'gemini-4-neon-medium', effort: '' };
+    expect(validateParallelJudgement({ ...answer, changesFiles: false }, base, three).task?.brand).toBe('antigravity');
+    expect(validateParallelJudgement({ ...answer, changesFiles: true }, base, three).task).toMatchObject({
+      brand: 'claude',
+      kind: 'code',
+    });
+    const inGemini = { ...base, backend: 'antigravity' };
+    expect(validateParallelJudgement({ ...answer, changesFiles: true }, inGemini, three).task?.brand).toBe('claude');
+  });
+
   it('gives the brain both texts and the worker the running task as context', () => {
     const brainInput = JSON.parse(parallelJudgeInput(base, candidates, {})) as Record<string, unknown>;
     expect(brainInput).toMatchObject({ midTurn: true, running: base.running, new: base.text });

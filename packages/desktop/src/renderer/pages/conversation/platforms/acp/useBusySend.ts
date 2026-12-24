@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Message } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import type { TMessage } from '@/common/chat/chatLib';
-import type { AutoTaskView } from '@/common/platformTypes';
+import { autoBrandLabel, type AutoTaskView } from '@/common/platformTypes';
 import type { BackgroundStep } from '@/renderer/components/layout/Navigation/BackgroundActivity/activityStore';
 import { useAutoTasks } from '@/renderer/pages/conversation/PlanBar/useAutoTasks';
 import { useLatestRef } from '@/renderer/hooks/ui/useLatestRef';
@@ -68,7 +68,7 @@ export function useBusySend(
         const reason = typeof answer?.reason === 'string' ? answer.reason : '';
         if (answer?.mode === 'parallel' && answer.task) {
           const who = [
-            answer.task.brand,
+            autoBrandLabel(answer.task.brand),
             answer.task.model || t('conversation.autoTasks.defaultModel'),
             answer.task.effort,
           ]
@@ -119,7 +119,7 @@ export const workerSteps = (tasks: AutoTaskView[]): BackgroundStep[] => {
     key: `auto-worker:${task.id}`,
     kind: 'subagent',
     title: task.title,
-    agentType: task.brand,
+    agentType: autoBrandLabel(task.brand),
     model: task.model || undefined,
     effort: task.effort,
     startedAt: task.startedAt ?? task.createdAt,

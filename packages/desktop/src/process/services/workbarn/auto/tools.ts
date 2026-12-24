@@ -1,3 +1,4 @@
+import { AUTO_BRANDS } from '@/common/platformTypes';
 import { AUTO_NEVER_EFFORTS, scenarioText } from '../updates/routing/autoProfiles';
 /**
  * The Auto dispatcher's MCP tools (design §4.2), served by Workbarn's memory MCP server (memory/worker.ts) to
@@ -15,10 +16,13 @@ export const AUTO_FINAL_STATES: ReadonlySet<string> = new Set([
   'declined',
 ]);
 
-/** Longest auto_wait call: Codex gives an MCP tool call about 60 s, Claude Code waits longer (10 minutes here). */
-export const autoWaitMax = (engine: string): number => (engine === 'codex' ? 50 : 600);
+/**
+ * Longest auto_wait call: Codex gives an MCP tool call about 60 s, Claude Code waits longer (10 minutes here). The
+ * limit of Gemini's CLI is not known, so it gets the short one.
+ */
+export const autoWaitMax = (engine: string): number => (engine === 'codex' || engine === 'antigravity' ? 50 : 600);
 
-const BRANDS = ['claude', 'codex'];
+const BRANDS = [...AUTO_BRANDS];
 
 /** Whether auto_wait is done: any / all of the watched tasks finished (nothing to watch counts as done). */
 export function waitMet(tasks: Array<Record<string, unknown>>, ids: string[], mode: 'any' | 'all'): boolean {
@@ -35,13 +39,14 @@ export function autoTools(
     {
       name: 'auto_dispatch',
       description:
-        'Auto dispatcher: hand one part of a big task to a background worker (a hidden Claude Code or Codex conversation with memory and browser tools). ' +
+        'Auto dispatcher: hand one part of a big task to a background worker (a hidden Claude Code, Codex or Gemini conversation with memory and browser tools). ' +
         'Split only work that is really independent (different files or questions); a task one agent can finish alone is not split. ' +
         'You only split, dispatch, check and summarize: do not change files yourself. ' +
         'Workbarn runs at most 4 workers at once, starts none below the free-memory floor (except the first), and skips a brand whose usage is >= 90 % (then uses fallbackBrand or waits). ' +
         'kind "code": the worker gets its own git worktree of this project (branch auto/<taskId>) and its changes are merged later with auto_merge; kind "other": research, documents, analysis; it writes files into its own output folder. ' +
         'dependsOn: task ids that must finish first; a task depending on exactly one task of the same brand and model continues in that worker conversation (and worktree). ' +
         'Cross-brand review is automatic: auto_merge itself dispatches a review of a risky change to the OTHER brand (you do not dispatch or do reviews yourself). ' +
+        'Brand "antigravity" is Google Gemini: use it as the third worker for independent research parts, very long material and video or audio, only with kind "other"; its strength is part of the model id, so it takes no effort; when it is signed out the part goes to fallbackBrand (default claude). ' +
         'Pick brand, model and effort for each part from this table (the user decided it):\n' +
         scenarioText() +
         `\nNever above high effort (${AUTO_NEVER_EFFORTS.join(', ')} are turned into high). ` +
@@ -54,7 +59,7 @@ export function autoTools(
           model: {
             type: 'string',
             description:
-              'Model id of that brand, e.g. "claude-opus-5-5" or "gpt-6.1-sol". Codex: no gpt-6.2 model except gpt-6.2-astra; gpt-6.3-astra is allowed (medium or high); models older than 6.1 are replaced by gpt-6.1-sol.',
+              'Model id of that brand, e.g. "claude-opus-5-5", "gpt-6.1-sol" or "gemini-4-neon-medium". Codex: no gpt-6.2 model except gpt-6.2-astra; gpt-6.3-astra is allowed (medium or high); models older than 6.1 are replaced by gpt-6.1-sol.',
           },
           effort: { type: 'string', description: 'Reasoning effort, e.g. low, medium, high.' },
           prompt: {

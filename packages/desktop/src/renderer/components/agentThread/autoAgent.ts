@@ -16,7 +16,7 @@ import type { HandOffSettings } from './NextAgentSettings';
 
 /**
  * The "Auto" entry of the agent switcher. In an Auto conversation (root `extra.workbarn_auto: true`) the main
- * process picks, before each message, the agent (Claude Code or Codex), model and effort that answer it; a concrete
+ * process picks, before each message, the agent (Claude Code, Codex or Gemini), model and effort that answer it; a concrete
  * agent picked in the switcher turns Auto off again.
  */
 export const AUTO_AGENT_ID = '__workbarn_auto__';
@@ -64,9 +64,16 @@ export async function noteAutoPart(partId: string, note: AutoNote): Promise<void
 
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp|svg|heic|heif|tiff?|avif)$/i;
 
+const MEDIA_FILE = /\.(mp4|mov|mkv|webm|avi|m4v|wmv|mp3|wav|m4a|aac|flac|ogg|opus|wma)$/i;
+
+const anyFile = (files: ChatFileRef[], pattern: RegExp): boolean =>
+  files.some((file) => pattern.test(file.kind === 'project' ? file.relative_path : file.path));
+
 /** Whether any attachment is an image. */
-export const hasImageFile = (files: ChatFileRef[]): boolean =>
-  files.some((file) => IMAGE_FILE.test(file.kind === 'project' ? file.relative_path : file.path));
+export const hasImageFile = (files: ChatFileRef[]): boolean => anyFile(files, IMAGE_FILE);
+
+/** Whether any attachment is a video or audio recording. */
+export const hasMediaFile = (files: ChatFileRef[]): boolean => anyFile(files, MEDIA_FILE);
 
 /**
  * The main process answers within 10 s for the brain (`AUTO_BRAIN_TIMEOUT_MS`) plus the usage check; this guards
@@ -144,7 +151,15 @@ export async function prepareAutoDecision(request: AutoRouteRequest): Promise<vo
 
 /** Everything a prepared decision depends on, from the renderer's side. */
 const prepareKey = (request: AutoRouteRequest): string =>
-  JSON.stringify([request.rootId, request.backend, request.model, request.effort, request.hasImage, request.text]);
+  JSON.stringify([
+    request.rootId,
+    request.backend,
+    request.model,
+    request.effort,
+    request.hasImage,
+    request.hasMedia,
+    request.text,
+  ]);
 
 export type AutoPreparer = {
   /** The current draft (null or empty: nothing to prepare). Prepares it once it stayed unchanged for the delay. */
@@ -251,6 +266,7 @@ export async function autoStartChoice({
     backend: assistantRuntimeKey(assistant),
     text,
     hasImage: hasImageFile(files),
+    ...(hasMediaFile(files) ? { hasMedia: true } : {}),
   });
   if (!decision) return { assistant, extra: { workbarn_auto: true }, decisionId };
   const target = agentForBackend(agents, decision.backend, assistant) ?? assistant;
@@ -438,6 +454,7 @@ export function autoRequestOf(rootId: string, part: Part, input: string, files: 
     effort,
     text: input,
     hasImage: hasImageFile(files),
+    ...(hasMediaFile(files) ? { hasMedia: true } : {}),
   };
 }
 
@@ -449,7 +466,8 @@ export const AUTO_DISPATCH_NOTE =
   'Workbarn Auto: this request is a big job. If the auto_dispatch tools are available, act as the dispatcher: split ' +
   'it into independent parts (parts that depend on each other go, in order, to the same worker); send each part ' +
   'with auto_dispatch, choosing brand, model and effort from the scenario table in the auto_dispatch description ' +
-  '(Claude Code for code and reasoning, Codex for images and writing), and a fallbackBrand; follow them with auto_wait / ' +
+  '(Claude Code for code and reasoning, Codex for images and writing, Gemini for video, audio, very long material and ' +
+  'independent research parts), and a fallbackBrand; follow them with auto_wait / ' +
   'auto_status; check every result with auto_result, merge code parts with auto_merge (send the cross-brand review ' +
   'it asks for; ask the user when it needs the user); then answer the user with one summary. Do not change files ' +
   'yourself. If the tools are not available, do the job yourself.';

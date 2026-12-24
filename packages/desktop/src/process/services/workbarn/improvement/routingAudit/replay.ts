@@ -3,7 +3,7 @@ import path from 'node:path';
 import { CLI_EFFORTS, type CliEngine } from '@/common/platformTypes';
 import { cliEnvironment, runCommand } from '../../processTools';
 import { CliUpdateService, cliPath } from '../../updates/CliUpdateService';
-import { loadAutoProfiles } from '../../updates/routing/autoProfiles';
+import { loadAutoProfiles, profilesFor } from '../../updates/routing/autoProfiles';
 import { AUTO_BRAIN_SETTINGS } from '../../updates/routing/autoRules';
 import {
   AUTO_BRAIN_SCHEMA,
@@ -18,7 +18,10 @@ import {
 
 export type ReplayChoice = { brand: string; model?: string; effort?: string; reason: string };
 
-/** The candidates the Auto brain sees now: both brands with the models their CLIs report. */
+/**
+ * The candidates of the re-test: Claude and Codex with the models their CLIs report. Gemini is left out, as its sign-in
+ * is not known here and the old messages were answered without it.
+ */
 export function autoCandidates(stateRoot: string): BrainCandidate[] {
   const targets = new CliUpdateService(stateRoot).read().targets;
   return (['claude', 'codex'] as CliEngine[]).map((brand) => {
@@ -53,7 +56,7 @@ export async function replayAuto(stateRoot: string, text: string, current: strin
     efforts: [],
     current: {},
     candidates: autoCandidates(stateRoot),
-    profiles: loadAutoProfiles(directory).brands,
+    profiles: profilesFor(loadAutoProfiles(directory), ['claude', 'codex']).brands,
   };
   const raw = await runCommand(
     cliPath('claude'),

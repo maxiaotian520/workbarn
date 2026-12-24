@@ -2,6 +2,7 @@ import WebSocket from 'ws';
 import { WORKBARN_CONTEXT_END, WORKBARN_CONTEXT_START, isQuotaReply, stripTaskMarker } from '@/common/platformTypes';
 import { readTurn } from '@process/startup/taskLoop/rules';
 import { chooseAgent } from '../improvement/handoffs';
+import { GEMINI_STANDARD_MODEL } from '../updates/routing/autoProfiles';
 import { workerEffort, type AutoTask } from './types';
 
 /**
@@ -72,7 +73,9 @@ export async function openWorker(deps: SessionDeps, task: AutoTask, workspace: s
     task.brand,
     true
   );
-  const model = task.switchedFrom ? undefined : task.model || undefined;
+  // After a switch the dispatcher's model means nothing to the new brand: its default, or Gemini's everyday model.
+  const fallbackModel = task.brand === 'antigravity' ? GEMINI_STANDARD_MODEL : undefined;
+  const model = task.switchedFrom ? fallbackModel : task.model || undefined;
   const effort = workerEffort(task);
   const body = {
     name: `Auto · ${task.title}`,

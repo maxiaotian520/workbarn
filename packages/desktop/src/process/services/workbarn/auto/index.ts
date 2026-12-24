@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AutoTasksView, AutoTaskView, CliUsageState } from '@/common/platformTypes';
+import { brandUsage, geminiReady, usedPercent } from '../updates/routing/autoRules';
 import { registerAiRoutes } from '../fleet/aiApi';
 import type { KnowledgeService } from '../memory/KnowledgeService';
 import { handleAutoRequest } from './api';
@@ -238,7 +239,10 @@ export function readSettings(dir: string): AutoSettings {
   };
 }
 
-/** Highest usage percent of a brand's limit windows, from what the usage service read last (≤ 3 s). */
+/**
+ * Highest usage percent of a brand's limit windows, from what the usage service read last (≤ 3 s). Gemini that is not
+ * signed in counts as used up, so its task goes to the fallback brand instead of failing.
+ */
 export async function brandQuota(usage: AutoStartInput['usage'], brand: AutoBrand): Promise<number | null> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<null>((resolve) => {
@@ -246,9 +250,8 @@ export async function brandQuota(usage: AutoStartInput['usage'], brand: AutoBran
   });
   try {
     const state = await Promise.race([usage.read(), late]);
-    const row = state?.[brand];
-    if (!row?.loggedIn || !row.windows.length) return null;
-    return Math.max(...row.windows.map((window) => window.usedPercent));
+    if (state && brand === 'antigravity' && !geminiReady(state)) return 100;
+    return brandUsage(state, brand)?.loggedIn ? (usedPercent(state, brand) ?? null) : null;
   } catch {
     return null;
   } finally {

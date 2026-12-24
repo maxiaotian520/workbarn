@@ -67,6 +67,25 @@ describe('Auto in a start composer (before the conversation exists)', () => {
     });
   });
 
+  it('says when a video or audio file is attached', async () => {
+    request.mockResolvedValue(decision({ backend: 'claude' }));
+    const start = (file: string) =>
+      autoStartChoice({
+        agents: [claude],
+        assistant: claude,
+        text: 'What is said here?',
+        files: [{ kind: 'upload', path: file }] as never,
+      });
+    await start('C:/talk.MP4');
+    await start('C:/memo.m4a');
+    await start('C:/notes.md');
+    expect(request.mock.calls.map(([, body]) => (body as { hasMedia?: boolean }).hasMedia)).toEqual([
+      true,
+      true,
+      undefined,
+    ]);
+  });
+
   it('a big job gets the dispatcher note; an unusable brand keeps the agent shown without foreign settings', async () => {
     request.mockResolvedValue(decision({ backend: 'codex', model: 'gpt-6.1-sol', parallel: true }));
     const picked = await autoStartChoice({ agents: [claude], assistant: claude, text: 'Big job', files: [] });

@@ -592,6 +592,7 @@ export class WorkbarnService {
           effort: typeof payload.effort === 'string' && payload.effort ? payload.effort : undefined,
           text: typeof payload.text === 'string' ? payload.text : '',
           hasImage: payload.hasImage === true,
+          hasMedia: payload.hasMedia === true,
         };
         // `prepare`: the draft is still being typed; only warm the decision, the real send routes and records it.
         return payload.prepare === true

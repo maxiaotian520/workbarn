@@ -9,7 +9,7 @@ import type { AutoBrand, AutoTask } from './types';
 
 export type ReviewVerdict = 'approve' | 'changes_needed';
 
-/** The brand that reviews a change written by `brand`. */
+/** The brand that reviews a change written by `brand` (never Gemini: it is the weakest of the three at code). */
 export const otherBrand = (brand: AutoBrand): AutoBrand => (brand === 'claude' ? 'codex' : 'claude');
 
 /** What the review task is asked to do: read the change of `task` at `head` and give a verdict. */

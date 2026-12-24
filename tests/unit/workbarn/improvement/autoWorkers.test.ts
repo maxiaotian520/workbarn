@@ -328,7 +328,7 @@ describe('the dispatcher MCP tools', () => {
     ]);
     const dispatch = tools[0].inputSchema as { required: string[]; properties: Record<string, { enum?: string[] }> };
     expect(dispatch.required).toEqual(['title', 'brand', 'model', 'prompt', 'kind']);
-    expect(dispatch.properties.brand.enum).toEqual(['claude', 'codex']);
+    expect(dispatch.properties.brand.enum).toEqual(['claude', 'codex', 'antigravity']);
     expect(dispatch.properties.kind.enum).toEqual(['code', 'other']);
     expect(Object.keys(dispatch.properties)).toEqual(expect.arrayContaining(['dependsOn', 'fallbackBrand', 'effort']));
     // The cross-brand review is explained to the dispatcher.
@@ -345,6 +345,7 @@ describe('the dispatcher MCP tools', () => {
   it('waits at most 10 minutes per call, less under Codex', () => {
     expect(autoWaitMax('claude')).toBe(600);
     expect(autoWaitMax('codex')).toBeLessThan(60);
+    expect(autoWaitMax('antigravity')).toBeLessThan(60);
     expect(autoTools(50)[2].description).toContain('at most 50 s');
   });
 
@@ -424,10 +425,65 @@ describe('settings and quotas', () => {
     };
     expect(await brandQuota(usage({ claude: row }), 'claude')).toBe(91);
     expect(await brandQuota(usage({ claude: { ...row, loggedIn: false } }), 'claude')).toBeNull();
+    // Gemini: its own windows only; signed out counts as used up, so the part goes to the fallback brand.
+    const gemini = {
+      ...row,
+      engine: 'gemini' as const,
+      windows: [windows[0], { ...windows[1], kind: 'window' as const }],
+    };
+    expect(await brandQuota(usage({ gemini }), 'antigravity')).toBe(40);
+    expect(await brandQuota(usage({ gemini: { ...gemini, loggedIn: false } }), 'antigravity')).toBe(100);
+    expect(await brandQuota(usage({}), 'antigravity')).toBe(100);
     vi.useFakeTimers();
     const slow = brandQuota({ read: () => new Promise<CliUsageState>(() => {}) }, 'codex');
     await vi.advanceTimersByTimeAsync(3000);
     expect(await slow).toBeNull();
+  });
+});
+
+describe('AutoWorkers: Gemini as a worker', () => {
+  it('runs a research part with a model of its own, no effort, and Claude as the stand-in', async () => {
+    const h = harness();
+    const task = await h.dispatch('research', { brand: 'antigravity', model: '', effort: 'high' });
+    expect(task).toMatchObject({
+      brand: 'antigravity',
+      model: 'gemini-4-neon-medium',
+      fallbackBrand: 'claude',
+      state: 'running',
+    });
+    expect(task.effort).toBeUndefined();
+    const mine = await h.dispatch('watch', {
+      brand: 'antigravity',
+      model: 'gemini-4-neon-high',
+      fallbackBrand: 'codex',
+    });
+    expect(mine).toMatchObject({ model: 'gemini-4-neon-high', fallbackBrand: 'codex' });
+  });
+
+  it('moves the part to Claude when Gemini is signed out or out of usage', async () => {
+    const h = harness();
+    h.state.quotas.antigravity = 100;
+    const task = await h.dispatch('research', { brand: 'antigravity', model: 'gemini-4-neon-high' });
+    expect(task).toMatchObject({ brand: 'claude', switchedFrom: 'antigravity', state: 'running' });
+    expect(taskView(task).model).toBe('');
+  });
+
+  it('never gets code: not as a part, not as the stand-in, not as the reviewer', async () => {
+    const h = harness();
+    expect(() => h.workers.dispatch(origin, input('x', { brand: 'antigravity', kind: 'code' }))).toThrow(
+      /no code parts/
+    );
+    expect((await h.dispatch('y', { kind: 'code', fallbackBrand: 'antigravity' })).fallbackBrand).toBeUndefined();
+    expect((await h.dispatch('z', { fallbackBrand: 'antigravity' })).fallbackBrand).toBe('antigravity');
+    expect([otherBrand('claude'), otherBrand('codex'), otherBrand('antigravity')]).toEqual([
+      'codex',
+      'claude',
+      'claude',
+    ]);
+  });
+
+  it('drops the effort of a part that moves to Gemini', () => {
+    expect(workerEffort({ brand: 'antigravity', switchedFrom: 'claude', effort: 'high' })).toBeUndefined();
   });
 });
 

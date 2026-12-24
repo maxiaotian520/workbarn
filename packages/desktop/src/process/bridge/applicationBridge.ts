@@ -338,7 +338,7 @@ export function initApplicationBridge(): void {
           workspace: text('workspace') || undefined,
         },
         {
-          judge: (input) => service.router.judgeParallel(input),
+          judge: (input) => service.router.judgeParallel(input, () => service.usage.read()),
           scopeOf: (extra) => service.knowledge.conversationScope(extra),
         }
       );

@@ -288,8 +288,14 @@ export type PlatformAction =
    */
   | 'autoTaskDecision';
 
-/** Auto agent phase 2: the CLI brand a background worker runs on. */
-export type AutoBrand = 'claude' | 'codex';
+/**
+ * The agents Auto shares work between: a message, or a background worker task. `antigravity` is Google's CLI that
+ * serves Gemini; its id is the backend id, so a decision can name the agent directly.
+ */
+export type AutoBrand = 'claude' | 'codex' | 'antigravity';
+export const AUTO_BRANDS: readonly AutoBrand[] = ['claude', 'codex', 'antigravity'];
+/** The name the user knows a brand by. */
+export const autoBrandLabel = (brand: string): string => (brand === 'antigravity' ? 'Gemini' : brand);
 /**
  * State of one background worker task: waiting to start, working, its answer is in, it failed or was stopped,
  * its changes wait for the user's confirmation before merging, its changes were merged into the project, or the
@@ -469,6 +475,8 @@ export type AutoRouteRequest = {
   effort?: string;
   text: string;
   hasImage: boolean;
+  /** A video or audio file is attached (Gemini watches and listens; the other brands cannot hear it). */
+  hasMedia?: boolean;
 };
 /** The Auto agent's choice for one message. `backend` is the current one when nothing changes. */
 export type AutoDecision = {
@@ -904,6 +912,9 @@ export const CLI_EFFORTS = {
   claude: ['low', 'medium', 'high', 'xhigh', 'max'],
   codex: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
 } as const;
+
+/** The efforts a brand takes. Gemini has none: its reasoning strength is part of the model id (`…-high`). */
+export const autoEfforts = (brand: AutoBrand): readonly string[] => (brand === 'antigravity' ? [] : CLI_EFFORTS[brand]);
 
 /** Models listed by `codex debug models` (Codex CLI 0.162.1); the live runtime catalog takes precedence. */
 export const CODEX_CLI_MODELS: ReadonlyArray<{ id: string; label: string; efforts: readonly string[] }> = [

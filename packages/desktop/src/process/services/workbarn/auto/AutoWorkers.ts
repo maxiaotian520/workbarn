@@ -11,7 +11,8 @@ import {
   type AutoWaitReason,
   type MergeResult,
 } from './types';
-import { AUTO_NEVER_EFFORTS } from '../updates/routing/autoProfiles';
+import { AUTO_BRANDS } from '@/common/platformTypes';
+import { AUTO_NEVER_EFFORTS, GEMINI_STANDARD_MODEL } from '../updates/routing/autoProfiles';
 import { enforceCodexModel } from '../updates/routing/codexPolicy';
 import { otherBrand, parseVerdict, reviewPrompt } from './review';
 import type { MergeOptions } from './worktrees';
@@ -127,8 +128,13 @@ export class AutoWorkers {
     const title = input.title.trim().slice(0, 120);
     const prompt = input.prompt.trim();
     if (!title || !prompt) throw new Error('A task needs a title and a prompt.');
-    if (input.brand !== 'claude' && input.brand !== 'codex') throw new Error('brand must be "claude" or "codex".');
+    if (!AUTO_BRANDS.includes(input.brand)) throw new Error('brand must be "claude", "codex" or "antigravity".');
     if (input.kind !== 'code' && input.kind !== 'other') throw new Error('kind must be "code" or "other".');
+    const gemini = input.brand === 'antigravity';
+    if (gemini && input.kind === 'code')
+      throw new Error('antigravity (Gemini) takes no code parts; use claude or codex for them.');
+    // A dispatcher that names no stand-in for Gemini gets Claude: Gemini may be signed out or out of usage.
+    const fallbackBrand = input.fallbackBrand ?? (gemini && extra.startedBy !== 'user' ? 'claude' : undefined);
     const dependsOn = [...new Set(input.dependsOn ?? [])];
     for (const id of dependsOn)
       if (this.tasks.get(id)?.rootId !== origin.rootId) throw new Error(`Unknown task in dependsOn: ${id}`);
@@ -143,10 +149,11 @@ export class AutoWorkers {
       model:
         input.brand === 'codex'
           ? (enforceCodexModel(input.model.trim(), 'moderate', []) ?? input.model.trim())
-          : input.model.trim(),
+          : input.model.trim() || (gemini ? GEMINI_STANDARD_MODEL : ''),
       // Auto never runs a worker above high effort (user decision 2026-12-11); a message the user sent while the agent
       // was busy keeps the effort the user picked.
-      ...(input.effort
+      // Gemini has no separate effort (it is part of the model id).
+      ...(input.effort && !gemini
         ? {
             effort:
               extra.startedBy !== 'user' && AUTO_NEVER_EFFORTS.includes(input.effort.trim())
@@ -158,8 +165,12 @@ export class AutoWorkers {
       kind: input.kind,
       dependsOn,
       // A review must stay on the other brand: it never falls back to the reviewed task's brand.
-      ...(input.fallbackBrand && input.fallbackBrand !== input.brand && !extra.reviewOf
-        ? { fallbackBrand: input.fallbackBrand }
+      // Code never falls back to Gemini.
+      ...(fallbackBrand &&
+      fallbackBrand !== input.brand &&
+      !extra.reviewOf &&
+      !(fallbackBrand === 'antigravity' && input.kind === 'code')
+        ? { fallbackBrand }
         : {}),
       ...(extra.reviewOf ? { reviewOf: extra.reviewOf } : {}),
       ...(extra.startedBy ? { startedBy: extra.startedBy } : {}),

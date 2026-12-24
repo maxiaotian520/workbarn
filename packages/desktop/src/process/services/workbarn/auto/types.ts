@@ -1,4 +1,4 @@
-import { CLI_EFFORTS } from '@/common/platformTypes';
+import { autoEfforts } from '@/common/platformTypes';
 import type {
   AutoBrand,
   AutoPendingView,
@@ -144,7 +144,7 @@ export const DEFAULT_SETTINGS: AutoSettings = { maxWorkers: 4, memoryFloorGb: 6,
 export function workerEffort(task: Pick<AutoTask, 'brand' | 'effort' | 'switchedFrom'>): string | undefined {
   if (!task.effort) return undefined;
   if (!task.switchedFrom) return task.effort;
-  return (CLI_EFFORTS[task.brand] as readonly string[]).includes(task.effort) ? task.effort : undefined;
+  return autoEfforts(task.brand).includes(task.effort) ? task.effort : undefined;
 }
 
 /** What the progress card shows of a task. */

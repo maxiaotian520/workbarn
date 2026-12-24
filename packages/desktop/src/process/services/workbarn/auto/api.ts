@@ -1,4 +1,5 @@
 import type { JsonValue } from '@/common/fleet/types';
+import { AUTO_BRANDS } from '@/common/platformTypes';
 import type { AiApiResponse } from '../fleet/aiApi';
 import type { AutoWorkers } from './AutoWorkers';
 import { FINAL_STATES, taskView, type AutoBrand, type AutoTask } from './types';
@@ -23,8 +24,7 @@ type Input = Record<string, JsonValue>;
 const ok = (body: Record<string, unknown>): AiApiResponse => ({ status: 200, body });
 const fail = (status: number, error: string): AiApiResponse => ({ status, body: { error } });
 const text = (value: JsonValue | undefined): string => (typeof value === 'string' ? value : '');
-const brand = (value: JsonValue | undefined): AutoBrand | undefined =>
-  value === 'claude' || value === 'codex' ? value : undefined;
+const brand = (value: JsonValue | undefined): AutoBrand | undefined => AUTO_BRANDS.find((item) => item === value);
 
 const elapsedSeconds = (task: AutoTask, now: number): number | null =>
   task.startedAt ? Math.round(((task.endedAt ?? now) - task.startedAt) / 1000) : null;

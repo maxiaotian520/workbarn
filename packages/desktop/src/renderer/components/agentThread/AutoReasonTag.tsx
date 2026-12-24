@@ -2,6 +2,7 @@ import React from 'react';
 import { Popover, Tag, Typography } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
+import { autoBrandLabel } from '@/common/platformTypes';
 import { autoNoteOf, useLatestAutoDecision, type AutoNote, type LatestAutoDecision } from './autoAgent';
 
 /** One part of a conversation as the Auto tag lists it. */
@@ -21,7 +22,7 @@ export function latestDecisionText(decision: LatestAutoDecision, t: TFunction): 
     const why = !decision.reason ? 'noAnswer' : /timed? ?out/i.test(decision.reason) ? 'timeout' : 'error';
     return t('conversation.auto.latest.fallback', { why: t(`conversation.auto.why.${why}`) });
   }
-  const choice = [decision.backend, decision.model, decision.effort].filter(Boolean).join(' · ');
+  const choice = [autoBrandLabel(decision.backend), decision.model, decision.effort].filter(Boolean).join(' · ');
   const reason = autoReasonText({ workbarn_auto_reason: decision.reason, workbarn_auto_rule: decision.ruleHit }, t);
   return t('conversation.auto.latest.chose', { choice, reason });
 }

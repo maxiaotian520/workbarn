@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { CliEngine } from '@/common/platformTypes';
+import { AUTO_BRANDS, type AutoBrand, type CliEngine } from '@/common/platformTypes';
 import { atomicWrite, readJson } from '../../memory/io';
 
 /** What one CLI brand is good at, as the Auto agent's brain reads it. Editable by the user. */
@@ -22,21 +22,53 @@ export type AutoBrandProfile = {
  */
 export type AutoScenario = {
   when: string;
-  brand: CliEngine;
+  brand: AutoBrand;
   /** Model id, or empty for the brand's image model / current model. */
   model: string;
   effort: string;
   note?: string;
 };
 export type AutoProfiles = {
-  version: 2;
+  version: 3;
   note: string;
-  brands: Record<CliEngine, AutoBrandProfile>;
+  brands: Record<AutoBrand, AutoBrandProfile>;
   /** Scenario → brand, model, effort (user decision 2026-12-11). */
   scenarios: AutoScenario[];
 };
 
 export const AUTO_PROFILES_FILE = 'auto-profiles.json';
+
+/** Gemini's everyday and strongest automatic model (the strength is part of the id; xhigh is never automatic). */
+export const GEMINI_STANDARD_MODEL = 'gemini-4-neon-medium';
+export const GEMINI_STRONG_MODEL = 'gemini-4-neon-high';
+
+/**
+ * What Gemini is given (user request 2026-12-24: work beside Claude and Codex). Measured here that day: it alone
+ * heard the speech in a test video and got every event right; on a web look-up and a table reconciliation it was no
+ * better than the others, so it takes those only as one more parallel worker. Coding benchmarks put it behind.
+ */
+export const GEMINI_SCENARIOS: AutoScenario[] = [
+  {
+    when: 'watching, transcribing, summarising or searching a video or audio recording',
+    brand: 'antigravity',
+    model: GEMINI_STRONG_MODEL,
+    effort: '',
+    note: 'when the recording only shows a bug to fix in code, the code rows apply',
+  },
+  {
+    when: 'questions over very large material read in one go: more than about 300k tokens of documents, records or logs',
+    brand: 'antigravity',
+    model: GEMINI_STRONG_MODEL,
+    effort: '',
+  },
+  {
+    when: 'in a big job split into parallel parts: one of several independent research parts, or a second look at facts another agent found',
+    brand: 'antigravity',
+    model: GEMINI_STANDARD_MODEL,
+    effort: '',
+    note: 'never for parts that write code',
+  },
+];
 
 /**
  * The scenario table the user approved on 2026-12-11. Haiku and the Codex luna models never answer the user (only
@@ -92,6 +124,7 @@ export const DEFAULT_AUTO_SCENARIOS: AutoScenario[] = [
     effort: 'high',
     note: 'not for high-risk changes, which stay on Claude fable',
   },
+  ...GEMINI_SCENARIOS,
 ];
 
 /** Models that never answer the user in Auto (background classification and summaries only). */
@@ -114,7 +147,7 @@ export function scenarioText(scenarios: AutoScenario[] = DEFAULT_AUTO_SCENARIOS)
 }
 
 export const DEFAULT_AUTO_PROFILES: AutoProfiles = {
-  version: 2,
+  version: 3,
   note: 'Brand strengths and the scenario table for the Auto agent. Edit freely; the brain reads this file before every routed message.',
   brands: {
     claude: {
@@ -156,6 +189,29 @@ export const DEFAULT_AUTO_PROFILES: AutoProfiles = {
       },
       imageModel: '',
     },
+    antigravity: {
+      strengths: [
+        'Google Gemini 4 Neon: watches video with its sound and listens to audio directly (events, times, speech)',
+        'very long inputs: keeps track of links across several hundred thousand tokens',
+        'fact questions: seldom states something wrong, says so when it does not know',
+        'an independent third agent for parallel research, and the stand-in when Claude and Codex are out of usage',
+      ],
+      weaknesses: [
+        'writing code, code migrations and terminal work: clearly behind Claude Opus and gpt-6.3-astra',
+        'slow to start (about 20 s before the first word at medium): not for chat, quick questions or progress questions',
+        'its own knowledge ends in March 2026: it must search for anything newer',
+      ],
+      relativeCost: 1.5,
+      // It can draw through its own image sub-agent, but image work stays with Codex.
+      canDrawImages: true,
+      canUseBrowser: true,
+      contextWindow: '1M tokens',
+      tiers: {
+        light: ['gemini-4-neon-low'],
+        standard: [GEMINI_STANDARD_MODEL],
+        strong: [GEMINI_STRONG_MODEL],
+      },
+    },
   },
   scenarios: DEFAULT_AUTO_SCENARIOS,
 };
@@ -171,7 +227,7 @@ const isScenario = (value: unknown): value is AutoScenario => {
     row &&
     typeof row === 'object' &&
     typeof row.when === 'string' &&
-    (row.brand === 'claude' || row.brand === 'codex') &&
+    AUTO_BRANDS.includes(row.brand as AutoBrand) &&
     typeof row.model === 'string' &&
     typeof row.effort === 'string'
   );
@@ -188,8 +244,8 @@ const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON
 /**
  * The brand-strengths and scenario table in `<stateRoot>/routing/auto-profiles.json`. Created with the defaults when
  * missing; a damaged file (or a brand missing from it) falls back to the defaults without overwriting what the user
- * wrote. A version 1 file is upgraded once: it gets the scenario table, and default model tiers it still holds are
- * replaced by the new ones; everything the user edited stays.
+ * wrote. An older file is upgraded once: version 1 gets the scenario table and the new default model tiers, version 2
+ * gets Gemini (its strengths and its scenario rows, after the user's own); everything the user edited stays.
  */
 export function loadAutoProfiles(directory: string): AutoProfiles {
   const file = path.join(directory, AUTO_PROFILES_FILE);
@@ -208,20 +264,23 @@ export function loadAutoProfiles(directory: string): AutoProfiles {
   } catch {
     return DEFAULT_AUTO_PROFILES;
   }
-  const upgrade = stored.version !== 2;
-  const brands = (stored.brands ?? {}) as Partial<Record<CliEngine, unknown>>;
-  const brand = (engine: CliEngine): AutoBrandProfile => {
+  const upgrade = stored.version !== 3;
+  const fromV1 = upgrade && stored.version !== 2;
+  const brands = (stored.brands ?? {}) as Partial<Record<AutoBrand, unknown>>;
+  const brand = (engine: AutoBrand): AutoBrandProfile => {
     const row = brands[engine];
     if (!isProfile(row)) return DEFAULT_AUTO_PROFILES.brands[engine];
-    return upgrade && sameJson(row.tiers, V1_TIERS[engine])
+    return fromV1 && engine !== 'antigravity' && sameJson(row.tiers, V1_TIERS[engine])
       ? { ...row, tiers: DEFAULT_AUTO_PROFILES.brands[engine].tiers }
       : row;
   };
-  const scenarios = Array.isArray(stored.scenarios) ? stored.scenarios.filter(isScenario) : [];
+  const kept = Array.isArray(stored.scenarios) ? stored.scenarios.filter(isScenario) : [];
+  const scenarios =
+    upgrade && kept.length && !kept.some((row) => row.brand === 'antigravity') ? [...kept, ...GEMINI_SCENARIOS] : kept;
   const profiles: AutoProfiles = {
-    version: 2,
+    version: 3,
     note: upgrade || typeof stored.note !== 'string' ? DEFAULT_AUTO_PROFILES.note : stored.note,
-    brands: { claude: brand('claude'), codex: brand('codex') },
+    brands: { claude: brand('claude'), codex: brand('codex'), antigravity: brand('antigravity') },
     scenarios: scenarios.length ? scenarios : DEFAULT_AUTO_SCENARIOS,
   };
   if (upgrade) {
@@ -233,3 +292,22 @@ export function loadAutoProfiles(directory: string): AutoProfiles {
   }
   return profiles;
 }
+
+/** The table for the brands on offer now: rows and strengths of the others would only mislead the brain. */
+export function profilesFor(
+  profiles: AutoProfiles,
+  offered: AutoBrand[]
+): Pick<AutoProfiles, 'scenarios'> & {
+  brands: Partial<Record<AutoBrand, AutoBrandProfile>>;
+} {
+  return {
+    brands: Object.fromEntries(offered.map((brand) => [brand, profiles.brands[brand]])),
+    scenarios: profiles.scenarios.filter((row) => offered.includes(row.brand)),
+  };
+}
+
+/** The Gemini models Auto offers: the ones of its strengths table (the CLI reports no catalog to Workbarn's updater). */
+export const geminiModels = (profiles: AutoProfiles): string[] => {
+  const { light, standard, strong } = profiles.brands.antigravity.tiers;
+  return [...new Set([...(light ?? []), ...(standard ?? []), ...(strong ?? [])])];
+};

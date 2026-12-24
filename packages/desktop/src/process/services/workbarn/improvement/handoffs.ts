@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import type { AutoBrand } from '@/common/platformTypes';
 
 /**
  * Requests to improve Workbarn itself that agents in other modules (apps, Messages, project chats) hand over to
@@ -123,7 +124,7 @@ export type ChosenAgent = { assistant: Row; permission: string; engine: string; 
  */
 export async function chooseAgent(
   backend: HandoffDeps['backend'],
-  engine: 'claude' | 'codex',
+  engine: AutoBrand,
   strict = false
 ): Promise<ChosenAgent> {
   const assistants = rows(await backend('GET', '/api/assistants')).filter(

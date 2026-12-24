@@ -1,4 +1,4 @@
-import type { CliEngine, CliUsageState } from '@/common/platformTypes';
+import { AUTO_BRANDS, type AutoBrand, type CliUsage, type CliUsageState } from '@/common/platformTypes';
 import { codexMainModel } from './codexPolicy';
 
 /** A follow-up this short counts as "carry on" when a busy agent is judged (parallelJudge). */
@@ -109,37 +109,67 @@ export function isProgressCheck(text: string): boolean {
 }
 
 /**
- * The light setting for a progress question: Claude's standard model (sonnet), Codex's main model; low effort. A value
- * the session does not offer is skipped when it is applied, so the current one stays.
+ * The light setting for a progress question: Claude's standard model (sonnet), Codex's main model; low effort. Gemini
+ * takes its lightest offered model. A value the session does not offer is skipped when it is applied, so the current
+ * one stays.
  */
 export function progressSettings(
-  brand: CliEngine,
+  brand: AutoBrand,
   catalog: Array<{ value: string; efforts?: string[] }>
 ): { model?: string; effort?: string } {
+  if (brand === 'antigravity') return { model: catalog[0]?.value };
   const offered = catalog.map((choice) => choice.value);
   const model = brand === 'claude' ? 'sonnet' : codexMainModel(offered);
   const efforts = (model ? catalog.find((choice) => choice.value === model)?.efforts : undefined) ?? [];
   return { model, effort: !efforts.length || efforts.includes('low') ? 'low' : undefined };
 }
 
-/** The highest share of any usage window of a CLI, or undefined when unknown (not signed in, never read). */
-export function usedPercent(usage: CliUsageState | null | undefined, brand: CliEngine): number | undefined {
-  const windows = usage?.[brand]?.windows ?? [];
+/** The usage card of a brand. */
+export const brandUsage = (usage: CliUsageState | null | undefined, brand: AutoBrand): CliUsage | undefined =>
+  brand === 'antigravity' ? usage?.gemini : usage?.[brand];
+
+/**
+ * The highest share of any usage window of a CLI, or undefined when unknown (not signed in, never read). The Gemini
+ * login also reports the limits of the other makers' models it resells (`window`); those say nothing about Gemini.
+ */
+export function usedPercent(usage: CliUsageState | null | undefined, brand: AutoBrand): number | undefined {
+  const windows = (brandUsage(usage, brand)?.windows ?? []).filter(
+    (window) => brand !== 'antigravity' || window.kind !== 'window'
+  );
   if (!windows.length) return undefined;
   return Math.max(...windows.map((window) => window.usedPercent));
 }
 
-export const otherBrand = (brand: CliEngine): CliEngine => (brand === 'claude' ? 'codex' : 'claude');
+/**
+ * Whether Gemini can take work: signed in through the Antigravity CLI. The old Gemini CLI, read when that one is not
+ * installed, shows no limits here (`limitsInteractiveOnly`) and is not an agent Auto uses.
+ */
+export const geminiReady = (usage: CliUsageState | null | undefined): boolean =>
+  usage?.gemini?.loggedIn === true && !usage.gemini.limitsInteractiveOnly;
 
-export const asBrand = (backend: string): CliEngine | undefined =>
-  backend === 'claude' || backend === 'codex' ? backend : undefined;
+/** Who takes over from a brand that is out of usage, best first. Gemini comes last: it is the weakest at code. */
+const STAND_INS: Record<AutoBrand, readonly AutoBrand[]> = {
+  claude: ['codex', 'antigravity'],
+  codex: ['claude', 'antigravity'],
+  antigravity: ['claude', 'codex'],
+};
+
+/** The first stand-in of `brand` that has room (unknown usage counts as room), or undefined. */
+export const standInFor = (brand: AutoBrand, usage: CliUsageState | null | undefined): AutoBrand | undefined =>
+  STAND_INS[brand].find((other) => {
+    if (other === 'antigravity' && !geminiReady(usage)) return false;
+    const used = usedPercent(usage, other);
+    return used === undefined || used < AUTO_QUOTA_PERCENT;
+  });
+
+export const asBrand = (backend: string): AutoBrand | undefined => AUTO_BRANDS.find((brand) => brand === backend);
 
 /**
  * The dispatcher of a big job (mode "parallel"): Claude's strongest model (Opus) when offered, high effort when the
  * model offers it. Codex uses its main model under the temporary Codex rule (gpt-6.1-sol).
  */
 export function dispatcherSettings(
-  brand: CliEngine,
+  brand: Exclude<AutoBrand, 'antigravity'>,
   catalog: Array<{ value: string; efforts?: string[] }>
 ): { model?: string; effort?: string } {
   const offered = catalog.map((choice) => choice.value);

@@ -19,6 +19,8 @@ const NAMES: Record<UsageEngine, string> = {
   gemini: 'Gemini (Antigravity)',
   cursor: CURSOR_DISPLAY_NAME,
 };
+/** Without the Antigravity CLI the card shows the older Gemini CLI, the one whose limits cannot be read. */
+const cardName = (usage: CliUsage): string => (usage.limitsInteractiveOnly ? 'Gemini CLI' : NAMES[usage.engine]);
 const GEMINI_LOGIN_COMMAND = 'agy login';
 const CURSOR_LOGIN_COMMAND = 'cursor-agent login';
 
@@ -100,7 +102,7 @@ function UsageCard({
       data-testid={'usage-card-' + usage.engine}
       title={
         <Space>
-          <Typography.Text bold>{title ?? NAMES[usage.engine]}</Typography.Text>
+          <Typography.Text bold>{title ?? cardName(usage)}</Typography.Text>
           <Tag color={usage.loggedIn ? 'green' : 'gray'}>
             {usage.loggedIn ? t('settings.usage.loggedIn') : t('settings.usage.loggedOut')}
           </Tag>

@@ -24,6 +24,7 @@ import {
 import {
   DEFAULT_AUTO_PROFILES,
   DEFAULT_AUTO_SCENARIOS,
+  GEMINI_SCENARIOS,
   loadAutoProfiles,
   scenarioText,
 } from '@/process/services/workbarn/updates/routing/autoProfiles';
@@ -682,12 +683,12 @@ describe('TaskRouter.autoRoute', () => {
     v1.brands.codex.tiers = { light: ['x'], standard: ['y'], strong: ['z'] };
     fs.writeFileSync(file, JSON.stringify(v1));
     const loaded = loadAutoProfiles(routing);
-    expect(loaded.version).toBe(2);
+    expect(loaded.version).toBe(3);
     expect(loaded.scenarios).toEqual(DEFAULT_AUTO_SCENARIOS);
     expect(loaded.brands.claude.tiers.strong).toEqual(['opus', 'fable']);
     expect(loaded.brands.claude.strengths).toEqual(['only poetry']);
     expect(loaded.brands.codex.tiers).toEqual({ light: ['x'], standard: ['y'], strong: ['z'] });
-    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ version: 2, scenarios: DEFAULT_AUTO_SCENARIOS });
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ version: 3, scenarios: DEFAULT_AUTO_SCENARIOS });
     // A user's own scenario table is kept as written.
     const mine = {
       ...loaded,
@@ -696,11 +697,177 @@ describe('TaskRouter.autoRoute', () => {
     fs.writeFileSync(file, JSON.stringify(mine));
     expect(loadAutoProfiles(routing).scenarios).toEqual(mine.scenarios);
   });
+  it('upgrades a version 2 file once: adds Gemini after the user’s own rows and keeps the rest', () => {
+    const routing = path.join(dir, 'routing');
+    fs.mkdirSync(routing, { recursive: true });
+    const file = path.join(routing, 'auto-profiles.json');
+    const { antigravity: _gemini, ...two } = JSON.parse(
+      JSON.stringify(DEFAULT_AUTO_PROFILES.brands)
+    ) as typeof DEFAULT_AUTO_PROFILES.brands;
+    const own = { when: 'poems', brand: 'codex', model: 'gpt-6.1-sol', effort: 'low' };
+    two.claude.strengths = ['only poetry'];
+    // Tiers equal to the version 1 defaults were the user's choice in version 2: they stay.
+    two.claude.tiers = { light: ['haiku'], standard: ['sonnet'], strong: ['opus'] };
+    fs.writeFileSync(file, JSON.stringify({ version: 2, note: 'mine', brands: two, scenarios: [own] }));
+    const loaded = loadAutoProfiles(routing);
+    expect(loaded.version).toBe(3);
+    expect(loaded.scenarios).toEqual([own, ...GEMINI_SCENARIOS]);
+    expect(loaded.brands.claude).toEqual(two.claude);
+    expect(loaded.brands.antigravity).toEqual(DEFAULT_AUTO_PROFILES.brands.antigravity);
+    // Rows removed afterwards stay removed.
+    fs.writeFileSync(file, JSON.stringify({ ...loaded, scenarios: [own] }));
+    expect(loadAutoProfiles(routing).scenarios).toEqual([own]);
+  });
   it('falls back to the default table when the file is damaged', () => {
     const routing = path.join(dir, 'routing');
     fs.mkdirSync(routing, { recursive: true });
     fs.writeFileSync(path.join(routing, 'auto-profiles.json'), '{ not json');
     expect(loadAutoProfiles(routing)).toEqual(DEFAULT_AUTO_PROFILES);
+  });
+});
+
+describe('TaskRouter: Gemini beside Claude and Codex', () => {
+  const ask = (overrides: Partial<AutoRouteRequest> = {}): AutoRouteRequest => ({
+    rootId: 'root-1',
+    backend: 'claude',
+    model: 'opus',
+    effort: 'high',
+    text: 'What happens in this recording, and when?',
+    hasImage: false,
+    ...overrides,
+  });
+  type Shares = { claude?: number; codex?: number; gemini?: number; resold?: number };
+  const usage =
+    ({ claude = 10, codex = 10, gemini = 10, resold = 0 }: Shares = {}, geminiCard: Record<string, unknown> = {}) =>
+    async () =>
+      ({
+        claude: { loggedIn: true, windows: [{ kind: 'week', usedPercent: claude }] },
+        codex: { loggedIn: true, windows: [{ kind: 'week', usedPercent: codex }] },
+        gemini: {
+          loggedIn: true,
+          windows: [
+            { kind: 'week', usedPercent: gemini },
+            { kind: 'window', usedPercent: resold },
+          ],
+          ...geminiCard,
+        },
+      }) as unknown as CliUsageState;
+  const seen = (call = 0) =>
+    JSON.parse((run.mock.calls[call][3] as { input: string }).input) as {
+      candidates: Array<{ brand: string; models: Array<{ value: string }>; efforts: string[] }>;
+      profiles: Record<string, unknown>;
+      scenarios: Array<{ brand: string }>;
+      attachments?: string;
+    };
+  const answer = (value: Record<string, unknown>) => {
+    run = vi.fn(async () => brainReply({ effort: '', mode: 'answer', reason: '看视频', ...value }));
+  };
+  beforeEach(() => answer({ brand: 'antigravity', model: 'gemini-4-neon-high' }));
+
+  it('offers Gemini to the brain while it is signed in, and tells it about an attached recording', async () => {
+    const decision = await router().autoRoute(ask({ hasMedia: true }), usage());
+    expect(decision).toMatchObject({ backend: 'antigravity', model: 'gemini-4-neon-high', ruleHit: null });
+    expect(decision.effort).toBeUndefined();
+    expect(seen().candidates.map((row) => row.brand)).toEqual(['claude', 'codex', 'antigravity']);
+    expect(seen().candidates[2]).toEqual({
+      brand: 'antigravity',
+      models: [{ value: 'gemini-4-neon-low' }, { value: 'gemini-4-neon-medium' }, { value: 'gemini-4-neon-high' }],
+      efforts: [],
+    });
+    expect(seen().scenarios.some((row) => row.brand === 'antigravity')).toBe(true);
+    expect(seen().attachments).toBe('video or audio file');
+  });
+  it.each([
+    ['usage is unknown', undefined],
+    ['it is signed out', usage({}, { loggedIn: false })],
+    ['only the old Gemini CLI is there', usage({}, { limitsInteractiveOnly: true })],
+    ['it is out of usage', usage({ gemini: 95 })],
+  ])('leaves Gemini out of the candidates, strengths and table when %s', async (_why, read) => {
+    answer({ brand: 'codex', model: '' });
+    await router().autoRoute(ask(), read);
+    expect(seen().candidates.map((row) => row.brand)).toEqual(['claude', 'codex']);
+    expect(Object.keys(seen().profiles)).toEqual(['claude', 'codex']);
+    expect(seen().scenarios.some((row) => row.brand === 'antigravity')).toBe(false);
+    expect(seen().attachments).toBeUndefined();
+  });
+  it('keeps Gemini a candidate for its own conversation when its usage could not be read', async () => {
+    await router().autoRoute(ask({ backend: 'antigravity' }));
+    expect(seen().candidates.map((row) => row.brand)).toContain('antigravity');
+  });
+  it('ignores the limits of other makers’ models in the Gemini login', () => {
+    const state = {
+      gemini: {
+        windows: [
+          { kind: 'week', usedPercent: 20 },
+          { kind: 'window', usedPercent: 99 },
+        ],
+      },
+    };
+    expect(usedPercent(state as unknown as CliUsageState, 'antigravity')).toBe(20);
+  });
+  it('starts on the everyday Gemini model when the brain names none it offers', async () => {
+    answer({ brand: 'antigravity', model: 'gemini-4-neon-xhigh', effort: 'high' });
+    expect(await router().autoRoute(ask(), usage())).toMatchObject({
+      backend: 'antigravity',
+      model: 'gemini-4-neon-medium',
+    });
+  });
+  it('turns to Gemini only when both Claude and Codex are out of usage', async () => {
+    expect(await router().autoRoute(ask(), usage({ claude: 95 }))).toMatchObject({
+      backend: 'codex',
+      ruleHit: 'quota',
+    });
+    expect(await router().autoRoute(ask(), usage({ claude: 95, codex: 97 }))).toMatchObject({
+      backend: 'antigravity',
+      model: 'gemini-4-neon-medium',
+      ruleHit: 'quota',
+      reason: 'claude usage at 95% → Gemini',
+    });
+    expect(await router().autoRoute(ask({ backend: 'antigravity' }), usage({ gemini: 95 }))).toMatchObject({
+      backend: 'claude',
+      ruleHit: 'quota',
+    });
+    expect(run).not.toHaveBeenCalled();
+  });
+  it('lets Claude lead a big job the brain wanted to give to Gemini', async () => {
+    answer({ brand: 'antigravity', model: 'gemini-4-neon-high', mode: 'parallel' });
+    const decision = await router().autoRoute(ask(), usage());
+    expect(decision).toMatchObject({ backend: 'claude', effort: 'high', parallel: true });
+    expect(decision.model ?? '').not.toContain('gemini');
+  });
+  it('does not take a few words with a recording for a follow-up', async () => {
+    await router().autoRoute(ask({ text: '看一下', hasMedia: true }), usage());
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+  it('answers a progress question in a Gemini conversation with its lightest model', async () => {
+    const decision = await router().autoRoute(ask({ backend: 'antigravity', text: '做完了吗' }), usage());
+    expect(decision).toMatchObject({ backend: 'antigravity', model: 'gemini-4-neon-low', ruleHit: 'progress' });
+    expect(decision.effort).toBeUndefined();
+  });
+  it('may give a message sent while the agent is busy to Gemini', async () => {
+    run = vi.fn(async () =>
+      brainReply({
+        mode: 'parallel',
+        changesFiles: false,
+        title: '查资料',
+        brand: 'antigravity',
+        model: '',
+        effort: 'high',
+        reason: '另一件事',
+      })
+    );
+    const busy = {
+      rootId: 'root-1',
+      running: 'refactor the mail module',
+      text: 'look up the opening hours of the city museum',
+      backend: 'claude',
+      midTurn: true,
+      git: true,
+    };
+    const judged = await router().judgeParallel(busy, usage());
+    expect(judged.task).toMatchObject({ brand: 'antigravity', kind: 'other' });
+    expect(judged.task?.effort).toBeUndefined();
+    expect(seen().candidates.map((row) => row.brand)).toEqual(['claude', 'codex', 'antigravity']);
   });
 });
 
