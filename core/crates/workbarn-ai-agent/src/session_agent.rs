@@ -153,6 +153,9 @@ impl SessionRuntime {
             *g = Some(s);
         }
     }
+    fn status(&self) -> Option<ConversationStatus> {
+        self.status.lock().ok().and_then(|g| *g)
+    }
     fn set_session_id(&self, id: String) {
         if let Ok(mut g) = self.session_id.lock() {
             *g = Some(id);
@@ -1302,7 +1305,7 @@ impl IAgentTask for SessionAgentTask {
     }
 
     fn status(&self) -> Option<ConversationStatus> {
-        self.runtime.status.lock().ok().and_then(|g| *g)
+        self.runtime.status()
     }
 
     fn last_activity_at(&self) -> TimestampMs {
@@ -1354,8 +1357,16 @@ impl IAgentTask for SessionAgentTask {
         let _ = self.runtime.tx.send(AgentStreamEvent::Start(StartEventData {
             session_id: self.runtime.session_id(),
         }));
+        let was_running = self.runtime.status() == Some(ConversationStatus::Running);
         self.runtime.set_status(ConversationStatus::Running);
-        match self.backend.dispatch(cmd).await {
+        let dispatched = self.backend.dispatch(cmd).await;
+        // No turn started, so no turn-end event will ever clear `Running`: without
+        // this the conversation reads as busy forever and refuses the next message.
+        // A send that failed INTO a running turn leaves that turn's status alone.
+        if dispatched.is_err() && !was_running {
+            self.runtime.set_status(ConversationStatus::Finished);
+        }
+        match dispatched {
             Ok(_receipt) => Ok(()),
             // Dead resume anchor surfaced at DISPATCH time (codex rejected the
             // thread/resume → bound-thread poison, ELECTRON-3Q0): the stored anchor
@@ -6498,6 +6509,47 @@ mod persist_tests {
             row.session_id.is_none(),
             "a dispatch-time dead session must clear the resume anchor — the replay/next send opens Fresh"
         );
+    }
+
+    /// A CLI that cannot be started (e.g. os error 206) fails the dispatch itself, so
+    /// no turn-end event follows. The conversation must not stay "running" forever.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_failed_dispatch_does_not_leave_the_conversation_running() {
+        for (before, after) in [
+            (None, ConversationStatus::Finished),
+            (Some(ConversationStatus::Finished), ConversationStatus::Finished),
+            // The message was refused, but the turn it was aimed at is still going.
+            (Some(ConversationStatus::Running), ConversationStatus::Running),
+        ] {
+            let task = SessionAgentTask::new(
+                AgentType::Acp,
+                "conv-1".into(),
+                "user-1".into(),
+                "/w".into(),
+                Arc::new(DeadSessionBackend) as Arc<dyn SessionBackend>,
+                None,
+            );
+            if let Some(status) = before {
+                task.runtime.set_status(status);
+            }
+            crate::agent_task::IAgentTask::send_message(
+                task.as_ref(),
+                SendMessageData {
+                    content: "hi".into(),
+                    msg_id: "m1".into(),
+                    turn_id: None,
+                    files: Vec::new(),
+                    inject_skills: Vec::new(),
+                },
+            )
+            .await
+            .expect_err("dispatch fails");
+            assert_eq!(
+                crate::agent_task::IAgentTask::status(task.as_ref()),
+                Some(after),
+                "status before the send: {before:?}"
+            );
+        }
     }
 
     // A backend that advertises per-model reasoning efforts (claude `supportedEffortLevels`),
