@@ -114,6 +114,37 @@ describe('Paseo connector', () => {
     expect(text('user_message_chunk')).toBe('Hello|From the computer');
   });
 
+  it('gives what was said while Paseo had the conversation closed as new messages, once', async () => {
+    const row = entrance.chat('c1', 'Existing');
+    entrance.say(row, 'user', 'Hello');
+    entrance.say(row, 'assistant', 'Hi');
+    const reopen = async (): Promise<void> => {
+      child.stdin.end();
+      await new Promise((resolve) => child.once('exit', resolve));
+      updates = [];
+      start();
+      await call('session/load', { sessionId: 'c1', cwd: folder, mcpServers: [] });
+    };
+    await call('session/load', { sessionId: 'c1', cwd: folder, mcpServers: [] });
+    entrance.say(row, 'assistant', 'Still open');
+    await vi.waitFor(() => expect(text('agent_message_chunk')).toBe('Hi|Still open'));
+    child.stdin.end();
+    await new Promise((resolve) => child.once('exit', resolve));
+    // A program that does not have the conversation open.
+    start();
+    entrance.say(row, 'user', 'While closed');
+    entrance.say(row, 'assistant', 'Done');
+    await reopen();
+    // The history is what Paseo knows already; it ignores that part.
+    expect([text('user_message_chunk'), text('agent_message_chunk')]).toEqual(['Hello', 'Hi|Still open']);
+    await vi.waitFor(() => expect(text('agent_message_chunk')).toBe('Hi|Still open|Done'));
+    expect(text('user_message_chunk')).toBe('Hello|While closed');
+    await reopen();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(text('agent_message_chunk')).toBe('Hi|Still open|Done');
+    expect(text('user_message_chunk')).toBe('Hello|While closed');
+  });
+
   it('stops the agent and says so when Workbarn is closed or busy', async () => {
     entrance.chat('c1', 'Existing');
     await call('session/load', { sessionId: 'c1', cwd: folder, mcpServers: [] });

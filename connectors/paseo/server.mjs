@@ -94,6 +94,31 @@ const remember = (id, value) => {
   fs.writeFileSync(stateFile(id), JSON.stringify(value));
 };
 
+/**
+ * What Paseo has been given of a conversation: message id → length of the text. Paseo keeps its own copy and shows that
+ * once it has closed this program after an idle hour; whatever was said meanwhile must then be given as new messages.
+ */
+const GIVEN_MAX = 500;
+const givenFile = (id) => path.join(STATE_DIR, 'given', `${id}.json`);
+const recallGiven = (id) => {
+  try {
+    return JSON.parse(fs.readFileSync(givenFile(id), 'utf8'));
+  } catch {
+    return null;
+  }
+};
+const rememberGiven = (id, sent, questions) => {
+  if (!STATE_DIR) return;
+  const given = Object.fromEntries([...sent].slice(-GIVEN_MAX).map(([message, text]) => [message, text.length]));
+  try {
+    fs.mkdirSync(path.dirname(givenFile(id)), { recursive: true });
+    fs.writeFileSync(givenFile(id), JSON.stringify({ given, questions }));
+  } catch (error) {
+    // Only the next opening suffers: it repeats or misses a message.
+    console.error('[workbarn] could not remember what was given:', error.message);
+  }
+};
+
 /** While a reply is being written its hidden ending may be half there. */
 const visible = (text) => text.replace(/<!--(?:(?!-->)[\s\S])*$/, '').replace(/<!?-?$/, '');
 
@@ -108,9 +133,14 @@ class Session {
     this.turn = null;
     this.closed = false;
     this.wake = null;
+    this.backlog = null;
   }
 
-  /** The first look at a conversation: its latest messages, oldest first. */
+  /**
+   * The first look at a conversation: its latest messages, oldest first. When Paseo had it open before, only what it was
+   * given then counts as history (Paseo ignores history it has a copy of); the rest waits in `backlog` until the
+   * conversation is open and follows as new messages.
+   */
   async replay() {
     let view = await workbarn('GET', `/conversations/${this.conversation}`);
     const pages = [view.messages];
@@ -121,25 +151,38 @@ class Session {
       older = earlier.older;
     }
     view = { ...view, messages: pages.flat() };
-    this.show(view, true);
-    return view;
+    const known = recallGiven(this.id);
+    if (!known) {
+      this.show(view, true);
+      return;
+    }
+    const old = view.messages
+      .filter((message) => known.given[message.id] !== undefined)
+      .map((message) => ({ ...message, given: known.given[message.id] }));
+    this.questions = known.questions;
+    this.show({ ...view, messages: old, activity: '', ask: [], approvals: [] }, true);
+    this.backlog = view;
   }
 
   /** Tells Paseo what it has not been told yet. `everything`: also the user's own messages. */
   show(view, everything = false) {
+    let changed = false;
     for (const message of view.messages) {
       const before = this.sent.get(message.id);
-      const text = message.role === 'notice' ? `⚠ ${message.text}` : visible(message.text);
+      const full = message.role === 'notice' ? `⚠ ${message.text}` : visible(message.text);
+      const text = message.given === undefined ? full : full.slice(0, message.given);
       if (!text || text === before) continue;
       const mine = message.role === 'user';
       if (mine && this.turn && !everything && text === this.turn.text) {
         this.sent.set(message.id, text);
+        changed = true;
         continue;
       }
       // A reply grows while it is written; one that was rewritten is given again as a message of its own.
       const grows = before !== undefined && text.startsWith(before);
       if (before !== undefined && !grows && view.state === 'running') continue;
       this.sent.set(message.id, text);
+      changed = true;
       update(this.id, {
         sessionUpdate: mine ? 'user_message_chunk' : 'agent_message_chunk',
         messageId: before === undefined || grows ? message.id : `${message.id}-${text.length}`,
@@ -166,7 +209,12 @@ class Session {
         messageId: `ask-${view.messages.at(-1)?.id ?? randomUUID()}`,
         content: { type: 'text', text: `**等你回答，直接回复即可：**\n\n${questions}` },
       });
-    this.questions = questions;
+    // A history look at an earlier state has no questions of its own; the ones asked then stay remembered.
+    if (questions !== this.questions && !(everything && !questions)) {
+      this.questions = questions;
+      changed = true;
+    }
+    if (changed) rememberGiven(this.id, this.sent, this.questions);
     // An agent may use the same id again later, so an approval that is gone is forgotten.
     const open = new Set(view.approvals.map((approval) => approval.id));
     for (const id of this.asked) if (!open.has(id)) this.asked.delete(id);
@@ -244,6 +292,8 @@ class Session {
   async follow() {
     if (this.following) return;
     this.following = true;
+    if (this.backlog) this.show(this.backlog);
+    this.backlog = null;
     while (!this.closed) {
       let busy = Boolean(this.turn);
       try {
@@ -292,7 +342,9 @@ class Session {
     try {
       if (this.conversation) {
         // What was said before this message belongs to earlier turns.
-        if (!this.following) this.show(await workbarn('GET', `/conversations/${this.conversation}`));
+        if (!this.following) this.show(this.backlog ?? (await workbarn('GET', `/conversations/${this.conversation}`)));
+        this.backlog = null;
+        this.turn.answered = false;
         await workbarn('POST', `/conversations/${this.conversation}/messages`, { text });
       } else {
         const created = await workbarn('POST', '/conversations', { workspace: this.cwd, agent: this.agent, text });
