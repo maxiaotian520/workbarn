@@ -61,6 +61,30 @@ describe('startWebHost', () => {
     vi.doUnmock('../src/static-server.js');
   });
 
+  test('Serves this computer only, even when remote access is asked for', async () => {
+    const startStaticServer = vi.fn().mockResolvedValue({ port: 33000, url: '', localUrl: '', stop: vi.fn() });
+    vi.doMock('../src/backend-launcher.js', () => ({
+      startBackend: vi.fn().mockResolvedValue({ port: 55555, stop: vi.fn() }),
+    }));
+    vi.doMock('../src/static-server.js', () => ({ startStaticServer }));
+    vi.resetModules();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { startWebHost } = await import('../src/index.js');
+
+    await startWebHost({
+      app: { version: '1.0.0', isPackaged: false, resourcesPath: '/app', userDataPath: '/tmp/test-data' },
+      staticDir: '/tmp/static',
+      backend: { kind: 'ownBackend', resolveBackend: () => '/bin/backend' },
+      allowRemote: true,
+    });
+
+    expect(startStaticServer).toHaveBeenCalledWith(expect.objectContaining({ allowRemote: false }));
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+    vi.doUnmock('../src/backend-launcher.js');
+    vi.doUnmock('../src/static-server.js');
+  });
+
   test.todo('Backend port conflict: throws and does not leak resources');
   test.todo('Static-server port conflict: cleans up backend before throwing');
   test.todo('Stop cleanup: stops static-server then backend in sequence');

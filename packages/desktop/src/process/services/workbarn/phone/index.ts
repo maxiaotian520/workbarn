@@ -1,0 +1,136 @@
+/**
+ * @license
+ * Copyright 2026 The Workbarn Authors
+ * SPDX-License-Identifier: MIT
+ */
+
+import { networkInterfaces } from 'node:os';
+import type { PhoneDevice, PhonePairing, PhoneRemoteProblem, PhoneRemoteStatus } from '@/common/types/phoneRemote';
+import { PhoneAccess } from './access';
+import { PhoneConversations, type PhoneConversationDeps } from './conversations';
+import { PhoneServer } from './server';
+import { isTailscaleAddress, tailscaleAddress } from './tailscale';
+
+export const PHONE_PORT = 25818;
+/** How often the address is looked at again: Tailscale may start after Workbarn, or change its address. */
+const WATCH_MS = 20_000;
+
+export type PhoneRemoteDeps = PhoneConversationDeps & {
+  /** Where paired phones are remembered (hashes only). */
+  devicesFile: string;
+  staticDir: string;
+  language: () => string;
+  enabled: { get: () => Promise<boolean>; set: (value: boolean) => Promise<void> };
+  onPaired: (device: PhoneDevice) => void;
+  /** Replaced in tests. */
+  address?: () => string;
+  port?: number;
+};
+
+/**
+ * 手机遥控 (phone remote): serves a small page to paired phones on the user's Tailscale network, to follow
+ * conversations, write to them, stop them and answer their requests. Off until the user switches it on. It listens on
+ * the Tailscale address only, never on the local network or the internet.
+ */
+export class PhoneRemoteService {
+  private readonly access: PhoneAccess;
+  private readonly conversations: PhoneConversations;
+  private server: PhoneServer | null = null;
+  private url = '';
+  private host = '';
+  private problem: PhoneRemoteProblem | undefined;
+  private enabled = false;
+  private timer: NodeJS.Timeout | null = null;
+  /** Starts and stops run one after another. */
+  private queue: Promise<void> = Promise.resolve();
+
+  constructor(private readonly deps: PhoneRemoteDeps) {
+    this.access = new PhoneAccess(deps.devicesFile);
+    this.conversations = new PhoneConversations(deps);
+  }
+
+  async start(): Promise<void> {
+    this.enabled = await this.deps.enabled.get();
+    if (!this.enabled) return;
+    this.watch();
+    await this.sync();
+  }
+
+  async stop(): Promise<void> {
+    this.enabled = false;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    this.access.cancelPairing();
+    await this.sync();
+  }
+
+  async setEnabled(value: boolean): Promise<PhoneRemoteStatus> {
+    await this.deps.enabled.set(value);
+    if (value) {
+      this.enabled = true;
+      this.watch();
+      await this.sync();
+    } else await this.stop();
+    return this.status();
+  }
+
+  status(): PhoneRemoteStatus {
+    return {
+      enabled: this.enabled,
+      url: this.url,
+      ...(this.enabled && this.problem ? { problem: this.problem } : {}),
+      devices: this.access.list(),
+    };
+  }
+
+  /** The code travels after `#`, which a browser never sends to a server or writes to its log. */
+  pairing(): PhonePairing {
+    if (!this.url) throw new Error('The phone page is not running.');
+    const { code, expiresAt } = this.access.startPairing();
+    return { url: `${this.url}/#pair=${code}`, expiresAt };
+  }
+
+  revoke(id: string): PhoneRemoteStatus {
+    this.access.revoke(id);
+    return this.status();
+  }
+
+  private watch(): void {
+    if (this.timer) return;
+    this.timer = setInterval(() => void this.sync(), WATCH_MS);
+    this.timer.unref?.();
+  }
+
+  /** Brings the server in line with the switch and the current Tailscale address. */
+  private sync(): Promise<void> {
+    this.queue = this.queue.then(() => this.syncNow());
+    return this.queue;
+  }
+
+  private async syncNow(): Promise<void> {
+    const host = this.enabled ? (this.deps.address?.() ?? tailscaleAddress(networkInterfaces())) : '';
+    if (this.server && host === this.host) return;
+    if (this.server) await this.server.close();
+    this.server = null;
+    this.url = '';
+    this.host = '';
+    this.problem = this.enabled && !host ? 'noTailscale' : undefined;
+    if (!host) return;
+    const server = new PhoneServer({
+      access: this.access,
+      conversations: this.conversations,
+      staticDir: this.deps.staticDir,
+      allowPeer: (address) => isTailscaleAddress(address) || address === host,
+      language: this.deps.language,
+      onPaired: this.deps.onPaired,
+    });
+    try {
+      this.url = await server.listen(host, this.deps.port ?? PHONE_PORT);
+      this.server = server;
+      this.host = host;
+    } catch (error) {
+      this.problem = (error as NodeJS.ErrnoException).code === 'EADDRINUSE' ? 'portBusy' : 'failed';
+      console.warn('[PhoneRemote] Could not start:', error);
+    }
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "settings": {
+    "title": "手機遙控",
+    "description": "用手機瀏覽器查看對話進度、傳送訊息、停止、核准操作。AI 仍在這台電腦上工作，所以電腦要開著、不能睡眠。",
+    "enable": "允許手機遙控",
+    "address": "手機存取位址",
+    "setup": "第一次使用：手機裝好 Tailscale，加入和這台電腦相同的網路；再點「配對新手機」，用手機相機掃碼。",
+    "pair": "配對新手機",
+    "pairHint": "QR Code 只能用一次，{{time}} 前有效。不要傳給別人：掃了它的手機可以指揮這台電腦上的 AI。",
+    "devices": "已配對的手機",
+    "noDevices": "還沒有配對手機",
+    "lastSeen": "上次使用：{{time}}",
+    "remove": "移除",
+    "failed": "操作沒有成功，請重試",
+    "problem": {
+      "noTailscale": "找不到 Tailscale。請在這台電腦上開啟並連線 Tailscale，連上後會自動開始。",
+      "portBusy": "連接埠被其他程式占用，手機暫時連不上。",
+      "failed": "手機遙控無法啟動，會自動重試。"
+    },
+    "pairedTitle": "新手機已配對",
+    "pairedBody": "{{name}} 現在可以遙控 Workbarn。如果不是你本人操作，請立刻在設定裡移除它。"
+  },
+  "conversations": "對話",
+  "empty": "還沒有對話",
+  "untitled": "未命名對話",
+  "back": "返回",
+  "older": "載入更早的訊息",
+  "placeholder": "傳送訊息…",
+  "send": "傳送",
+  "stop": "停止",
+  "working": "正在處理…",
+  "state": {
+    "approval": "等你核准",
+    "running": "進行中",
+    "waiting": "等你回答"
+  },
+  "approvalTitle": "需要你核准",
+  "submit": "提交",
+  "dismiss": "不回答",
+  "ownAnswer": "也可以在下面直接打字回答",
+  "answerHeading": "【回答】",
+  "separator": "、",
+  "onComputer": "這裡是一塊互動內容，請在電腦上查看。",
+  "pairTitle": "這支手機還沒有配對",
+  "pairHelp": "在電腦上開啟 Workbarn 的「設定 → 遠端連線 → 手機遙控」，點「配對新手機」，再用手機相機掃 QR Code。",
+  "pairing": "正在配對…",
+  "unpair": "解除配對",
+  "unpairConfirm": "解除後，這支手機要重新掃碼才能使用。",
+  "confirm": "確定",
+  "cancel": "取消",
+  "offline": "連不上電腦。請確認電腦開著，手機上的 Tailscale 已連線。",
+  "retry": "重試",
+  "error": {
+    "pairingExpired": "QR Code 已失效，請在電腦上重新產生。",
+    "tooManyDevices": "配對的手機太多了，請先在電腦上移除一支。",
+    "busy": "AI 正在忙，請稍後再傳。",
+    "gone": "這個請求已經處理過了。",
+    "generic": "沒有成功，請重試。"
+  }
+}

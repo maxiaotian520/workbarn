@@ -1,0 +1,60 @@
+{
+  "settings": {
+    "title": "Telefonla kontrol",
+    "description": "Telefonunuzun tarayıcısından konuşmaları izleyin, mesaj gönderin, yapay zekâyı durdurun ve işlemlerini onaylayın. Yapay zekâ bu bilgisayarda çalışır; bilgisayar açık ve uyanık kalmalıdır.",
+    "enable": "Telefonla kontrole izin ver",
+    "address": "Telefon için adres",
+    "setup": "İlk kullanım: Telefona Tailscale kurun ve bu bilgisayarla aynı ağa katılın. Sonra \"Telefon eşle\"yi seçip kodu telefonun kamerasıyla tarayın.",
+    "pair": "Telefon eşle",
+    "pairHint": "Kod bir kez ve {{time}} saatine kadar geçerlidir. Paylaşmayın: Kodu tarayan telefon bu bilgisayardaki yapay zekâyı yönetebilir.",
+    "devices": "Eşlenmiş telefonlar",
+    "noDevices": "Henüz eşlenmiş telefon yok",
+    "lastSeen": "Son kullanım: {{time}}",
+    "remove": "Kaldır",
+    "failed": "Olmadı. Lütfen yeniden deneyin.",
+    "problem": {
+      "noTailscale": "Tailscale bulunamadı. Bu bilgisayarda açıp bağlayın; telefonla kontrol kendiliğinden başlar.",
+      "portBusy": "Bağlantı noktasını başka bir program kullanıyor; telefonlar şu anda bağlanamaz.",
+      "failed": "Telefonla kontrol başlatılamadı. Kendiliğinden yeniden denenecek."
+    },
+    "pairedTitle": "Yeni telefon eşlendi",
+    "pairedBody": "{{name}} artık Workbarn'ı kontrol edebilir. Bunu siz yapmadıysanız hemen Ayarlar'dan kaldırın."
+  },
+  "conversations": "Konuşmalar",
+  "empty": "Henüz konuşma yok",
+  "untitled": "Adsız konuşma",
+  "back": "Geri",
+  "older": "Önceki mesajları yükle",
+  "placeholder": "Mesaj…",
+  "send": "Gönder",
+  "stop": "Durdur",
+  "working": "Çalışıyor…",
+  "state": {
+    "approval": "Onay bekliyor",
+    "running": "Çalışıyor",
+    "waiting": "Sizi bekliyor"
+  },
+  "approvalTitle": "Onayınız gerekiyor",
+  "submit": "Gönder",
+  "dismiss": "Yanıtlama",
+  "ownAnswer": "Yanıtınızı aşağıya da yazabilirsiniz",
+  "answerHeading": "[Yanıt]",
+  "separator": ", ",
+  "onComputer": "Bu etkileşimli bir içerik. Lütfen bilgisayarda görüntüleyin.",
+  "pairTitle": "Bu telefon eşlenmemiş",
+  "pairHelp": "Bilgisayarda Workbarn'ın \"Ayarlar → Uzak Bağlantı → Telefonla kontrol\" bölümünü açın, \"Telefon eşle\"yi seçin ve kodu telefonun kamerasıyla tarayın.",
+  "pairing": "Eşleniyor…",
+  "unpair": "Eşlemeyi kaldır",
+  "unpairConfirm": "Bu telefonun yeniden kullanılabilmesi için yeni bir kod taraması gerekir.",
+  "confirm": "Tamam",
+  "cancel": "İptal",
+  "offline": "Bilgisayara ulaşılamıyor. Açık olduğunu ve telefonda Tailscale'in bağlı olduğunu kontrol edin.",
+  "retry": "Yeniden dene",
+  "error": {
+    "pairingExpired": "Kod artık geçerli değil. Bilgisayarda yeni bir kod oluşturun.",
+    "tooManyDevices": "Çok fazla telefon eşlenmiş. Önce bilgisayarda birini kaldırın.",
+    "busy": "Yapay zekâ meşgul. Lütfen daha sonra gönderin.",
+    "gone": "Bu istek zaten işlendi.",
+    "generic": "Olmadı. Lütfen yeniden deneyin."
+  }
+}

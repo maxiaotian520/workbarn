@@ -246,6 +246,8 @@ export default defineConfig(({ mode }) => {
         rollupOptions: {
           input: {
             index: resolve(rendererRoot, 'index.html'),
+            // The phone remote's page (served to paired phones, see process/services/workbarn/phone).
+            phone: resolve(rendererRoot, 'phone.html'),
           },
           external: ['node:crypto', 'crypto'],
           onwarn(warning, warn) {

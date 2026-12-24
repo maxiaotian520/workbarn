@@ -84,6 +84,8 @@ export interface IConfigStorageRefer {
   'deskAssistant.position'?: { x: number; y: number };
   // Desk assistant: the panel size the user dragged it to (interface pixels); absent: the normal size.
   'deskAssistant.panelSize'?: { width: number; height: number };
+  // Phone remote (a page for paired phones on the user's Tailscale network): off unless switched on. Default false.
+  'phoneRemote.enabled'?: boolean;
   // Screen ask (hold Alt to mark part of the screen and ask an agent): on unless switched off. Default true.
   'screenAsk.enabled'?: boolean;
   // Screen ask: how long Alt must be held, in milliseconds. Default 1000.

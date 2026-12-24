@@ -234,6 +234,7 @@ export type PlatformAction =
   | 'deskAssistantOpen'
   | 'deskAssistantWindow'
   | 'deskAssistantSend'
+  | 'phoneRemote'
   | 'screenAskStart'
   | 'screenAskShot'
   | 'screenAskReady'

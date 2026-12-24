@@ -46,6 +46,7 @@ import {
   notifyDeskInboxChanged,
   notifyRemindersDue,
 } from '@process/deskAssistant';
+import { PhoneRemoteService } from '@process/services/workbarn/phone';
 import { handleScreenAskRequest, initScreenAsk, SCREEN_ASK_ACTIONS } from '@process/screenAsk';
 
 let mainWindowRef: BrowserWindow | null = null;
@@ -174,6 +175,34 @@ export function initApplicationBridge(): void {
     },
     t: (key, options) => String(i18n.t(key, options)),
   });
+  // 手机遥控 (phone remote): a page for paired phones; off until the user switches it on in Settings.
+  const phoneRemote = new PhoneRemoteService({
+    devicesFile: path.join(
+      process.env.WORKBARN_TEST_STATE_ROOT || path.join(root, 'data', 'platform'),
+      'phone-devices.json'
+    ),
+    staticDir: path.join(app.getAppPath(), 'out', 'renderer'),
+    backendPort: () => (globalThis as typeof globalThis & { __backendPort?: number }).__backendPort ?? 0,
+    projectName: (workspace) => service.knowledge.store.find(workspace)?.name ?? '',
+    prepare: (endpoint, body) => service.knowledge.prepare('POST', endpoint, body),
+    task: (conversationId) => taskLoop()?.status(conversationId) ?? null,
+    stopFollowing: (conversationId) => void taskLoop()?.stopFollowing(conversationId),
+    t: (key, options) => String(i18n.t(key, options)),
+    language: () => i18n.language || 'zh-CN',
+    enabled: {
+      get: async () => (await ProcessConfig.get('phoneRemote.enabled')) === true,
+      set: async (value) => void (await ProcessConfig.set('phoneRemote.enabled', value)),
+    },
+    // Whoever holds a paired phone can direct the agents, so a new one is always announced on the computer.
+    onPaired: (device) =>
+      void showNotification({
+        title: i18n.t('phone.settings.pairedTitle'),
+        body: i18n.t('phone.settings.pairedBody', { name: device.name }),
+        route: '/settings/webui',
+        whileFocused: true,
+      }),
+  });
+  app.once('will-quit', () => void phoneRemote.stop());
   // 截图问 AI (screen ask): the marked images are kept beside the desk assistant's state.
   initScreenAsk({
     imageFolder: path.join(process.env.WORKBARN_TEST_STATE_ROOT || path.join(root, 'data', 'platform'), 'screen-ask'),
@@ -196,6 +225,7 @@ export function initApplicationBridge(): void {
       console.warn('[Workbarn] Conversation upgrade skipped:', error);
     }
     service.knowledge.startArchiveWorker();
+    void phoneRemote.start().catch((error: unknown) => console.warn('[PhoneRemote] Failed to start:', error));
     // Microphone: a mute an earlier run lifted for a recording and could not put back is restored now, and nothing
     // stays unmuted after Workbarn quits.
     void service.speech.mic.restoreLeftover();
@@ -260,6 +290,21 @@ export function initApplicationBridge(): void {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Invalid module request.');
     // 桌面小助手: its state, its window, and opening the main window on one of its items.
     if (DESK_ACTIONS.has(action)) return handleDeskRequest(action, payload, event.sender);
+    // 手机遥控: its switch, the pairing code and the list of paired phones.
+    if (action === 'phoneRemote') {
+      switch (payload.op) {
+        case 'status':
+          return phoneRemote.status();
+        case 'enable':
+          return phoneRemote.setEnabled(payload.enabled === true);
+        case 'pair':
+          return phoneRemote.pairing();
+        case 'revoke':
+          return phoneRemote.revoke(String(payload.id ?? ''));
+        default:
+          throw new Error('Unknown phone remote request.');
+      }
+    }
     // 截图问 AI: the selection overlays, the answer bubbles and the settings.
     if (SCREEN_ASK_ACTIONS.has(action)) return handleScreenAskRequest(action, payload, event.sender);
     // 任务管家: the task state beside a send box, and "the user pressed stop" (no automatic follow-up then).

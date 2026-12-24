@@ -1,0 +1,60 @@
+{
+  "settings": {
+    "title": "Controle pelo celular",
+    "description": "Acompanhe conversas, envie mensagens, pare a IA e aprove ações pelo navegador do celular. A IA continua trabalhando neste computador, que precisa ficar ligado e sem suspender.",
+    "enable": "Permitir controle pelo celular",
+    "address": "Endereço para o celular",
+    "setup": "Na primeira vez: instale o Tailscale no celular e entre na mesma rede deste computador. Depois escolha \"Parear celular\" e leia o código com a câmera.",
+    "pair": "Parear celular",
+    "pairHint": "O código funciona uma vez, até {{time}}. Não o compartilhe: o celular que o ler poderá comandar a IA neste computador.",
+    "devices": "Celulares pareados",
+    "noDevices": "Nenhum celular pareado ainda",
+    "lastSeen": "Último uso: {{time}}",
+    "remove": "Remover",
+    "failed": "Não deu certo. Tente novamente.",
+    "problem": {
+      "noTailscale": "O Tailscale não foi encontrado. Abra e conecte-o neste computador; o controle começará sozinho.",
+      "portBusy": "Outro programa está usando a porta, então os celulares não conseguem conectar agora.",
+      "failed": "Não foi possível iniciar o controle pelo celular. Uma nova tentativa será feita automaticamente."
+    },
+    "pairedTitle": "Novo celular pareado",
+    "pairedBody": "{{name}} agora pode controlar o Workbarn. Se não foi você, remova-o imediatamente nas Configurações."
+  },
+  "conversations": "Conversas",
+  "empty": "Nenhuma conversa ainda",
+  "untitled": "Conversa sem título",
+  "back": "Voltar",
+  "older": "Carregar mensagens anteriores",
+  "placeholder": "Mensagem…",
+  "send": "Enviar",
+  "stop": "Parar",
+  "working": "Trabalhando…",
+  "state": {
+    "approval": "Aguarda aprovação",
+    "running": "Em andamento",
+    "waiting": "Aguarda você"
+  },
+  "approvalTitle": "Sua aprovação é necessária",
+  "submit": "Enviar",
+  "dismiss": "Não responder",
+  "ownAnswer": "Ou digite sua resposta abaixo",
+  "answerHeading": "[Resposta]",
+  "separator": ", ",
+  "onComputer": "Este é um conteúdo interativo. Veja-o no computador.",
+  "pairTitle": "Este celular não está pareado",
+  "pairHelp": "No computador, abra \"Configurações → Remoto → Controle pelo celular\" no Workbarn, escolha \"Parear celular\" e leia o código com a câmera.",
+  "pairing": "Pareando…",
+  "unpair": "Desparear",
+  "unpairConfirm": "Este celular precisará ler um novo código para voltar a ser usado.",
+  "confirm": "OK",
+  "cancel": "Cancelar",
+  "offline": "Não foi possível acessar o computador. Verifique se ele está ligado e se o Tailscale está conectado no celular.",
+  "retry": "Tentar novamente",
+  "error": {
+    "pairingExpired": "O código não é mais válido. Crie outro no computador.",
+    "tooManyDevices": "Há celulares demais pareados. Remova um no computador primeiro.",
+    "busy": "A IA está ocupada. Envie mais tarde.",
+    "gone": "Esta solicitação já foi tratada.",
+    "generic": "Não deu certo. Tente novamente."
+  }
+}
