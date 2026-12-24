@@ -11,17 +11,17 @@ import { matchSourcesToDisplays, physicalSize, thumbnailSizeFor } from './geomet
 import { announceShot, overlayPageReady, resetOverlays, showOverlay, warmOverlays } from './overlayWindows';
 
 /**
- * One screen ask session: from the moment Alt was held (or `screenAskStart`) until the user asks, cancels, or
+ * One screen ask session: from the moment Alt was tapped twice (or `screenAskStart`) until the user asks, cancels, or
  * leaves it alone for ten minutes. The screenshots of all displays are taken first, before any overlay is shown,
- * and kept in memory for this session only. Taking them needs more than half a second, so it already starts while
- * Alt is still being held (`captureEarly`); when Alt is let go too soon those pictures are dropped unused.
+ * and kept in memory for this session only. Taking them needs more than half a second, so it already starts at
+ * the first tap (`captureEarly`); when no second tap follows those pictures are dropped unused.
  */
 
 /** A session nobody touches for this long ends by itself. */
 export const SESSION_IDLE_MS = 10 * 60_000;
 /** An overlay that got its shot but never says it drew it: the session is given up (the next Alt works again). */
 export const SHOT_READY_TIMEOUT_MS = 8_000;
-/** Screenshots taken while Alt was still being held are used up to this age, then dropped. */
+/** Screenshots taken at the first tap of Alt are used up to this age, then dropped. */
 export const EARLY_SHOT_MAX_AGE_MS = 1_500;
 
 type Shot = { image: NativeImage; display: Display };
@@ -43,8 +43,6 @@ type EarlyShots = { layout: string; shots: Promise<Map<string, Shot>>; timer: No
 
 let session: Session | null = null;
 let starting = false;
-/** The session being started was cancelled before its screenshots were there. */
-let startCancelled = false;
 let early: EarlyShots | null = null;
 
 /** The id of the session under way, or ''. */
@@ -88,7 +86,7 @@ function dropEarly(): void {
   early = null;
 }
 
-/** Alt alone is being held: the screenshots are taken now, so they are there when it was held long enough. */
+/** Alt was tapped once: the screenshots are taken now, so they are there (sooner) when the second tap follows. */
 export function captureEarly(): void {
   if (session || starting) return;
   dropEarly();
@@ -120,8 +118,8 @@ function touch(current: Session): void {
 
 /**
  * Starts a session: screenshots first, then the overlays are told. Returns the session id, or null when a session
- * is already under way (holding Alt again then does nothing) or nothing could be captured. `useEarly`: Alt was held,
- * so the screenshots taken during the hold are the ones to show.
+ * is already under way (tapping Alt again then does nothing) or nothing could be captured. `useEarly`: Alt was
+ * tapped twice, so the screenshots taken at the first tap are the ones to show.
  */
 export async function startSession(
   remembered: () => Promise<{ mode: ScreenAskMode; lastAgent: string }>,
@@ -129,7 +127,6 @@ export async function startSession(
 ): Promise<string | null> {
   if (session || starting) return null;
   starting = true;
-  startCancelled = false;
   try {
     const displays = screen.getAllDisplays();
     const pointer = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
@@ -137,7 +134,6 @@ export async function startSession(
     const shots = (useEarly ? await takeEarly(displays) : null) ?? (await captureDisplays(displays));
     if (!shots.size) return null;
     const { mode, lastAgent } = await remembered();
-    if (startCancelled) return null;
     const current: Session = {
       id: randomUUID(),
       shots,
@@ -206,12 +202,6 @@ export function sessionReady(displayId: string, sessionId: string): void {
 
 /** Whether this id is the session under way. */
 export const isCurrentSession = (sessionId: string): boolean => Boolean(session && session.id === sessionId);
-
-/** Ends the session under way, or the one still being started. */
-export function cancelSession(): void {
-  if (starting) startCancelled = true;
-  if (session) endSession();
-}
 
 /** Ends the session under way: overlays reset and hide (they stay warm a minute), the screenshots are dropped. */
 export function endSession(): void {

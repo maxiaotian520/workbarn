@@ -693,6 +693,7 @@
     "stepModels": "模型：更新 CLI 并刷新模型列表",
     "stepRules": "规则和技能检查",
     "stepRouting": "模型分配检验：汇总一周的每日报告",
+    "stepCleanup": "清理项目垃圾：超过 1 个月的中间产物和不重要的文档",
     "stepBugs": "错误扫描：类型检查、测试、日志",
     "statusPending": "等待中",
     "statusRunning": "进行中",

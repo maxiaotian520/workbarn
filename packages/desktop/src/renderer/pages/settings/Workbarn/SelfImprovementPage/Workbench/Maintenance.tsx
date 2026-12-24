@@ -12,6 +12,7 @@ const STEP_LABEL: Record<MaintenanceStep['id'], string> = {
   models: 'update.workbench.stepModels',
   rules: 'update.workbench.stepRules',
   routing: 'update.workbench.stepRouting',
+  cleanup: 'update.workbench.stepCleanup',
   bugs: 'update.workbench.stepBugs',
 };
 const STEP_STATUS: Record<MaintenanceStep['status'], { label: string; color: string }> = {

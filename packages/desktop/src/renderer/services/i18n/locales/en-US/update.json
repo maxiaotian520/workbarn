@@ -693,6 +693,7 @@
     "stepModels": "Models: update CLIs and refresh model lists",
     "stepRules": "Rules and skills review",
     "stepRouting": "Model allocation audit: roll up the week's daily reports",
+    "stepCleanup": "Project clean-up: old leftovers and unimportant files",
     "stepBugs": "Bug scan: typecheck, tests, logs",
     "statusPending": "Waiting",
     "statusRunning": "Running",

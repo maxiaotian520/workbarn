@@ -7,7 +7,7 @@ import styles from './ScreenAsk.module.css';
 
 /**
  * The small bar at the top centre of the overlay: 方块 (drag a rectangle), 自定义 (draw a loop) and 取消, with a
- * one-line hint for the current mode below it, and how to leave when Alt was held by mistake.
+ * one-line hint for the current mode below it, and how to leave when it was opened by mistake.
  */
 const ModeToolbar: React.FC<{
   mode: ScreenAskMode;

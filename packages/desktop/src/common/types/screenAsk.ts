@@ -5,7 +5,7 @@
  */
 
 /**
- * 截图问 AI (screen ask): hold Alt alone for a moment anywhere on the desktop, mark part of the frozen screen with a
+ * 截图问 AI (screen ask): tap Alt twice anywhere on the desktop, mark part of the frozen screen with a
  * rectangle or a freehand loop, ask an agent about it, and read the answer floating beside the spot.
  *
  * This file is the contract between the main process (`process/screenAsk/`: key watcher, capture, windows) and the
@@ -94,12 +94,6 @@ export type ScreenAskAnswerOp =
 
 /** `screenAskSettings` → and `screenAskSettingsSet` payload. */
 export type ScreenAskSettings = {
-  /** Holding Alt alone starts a screen ask. Default true. */
+  /** Tapping Alt twice starts a screen ask. Default true. */
   enabled: boolean;
-  /** How long Alt must be held, in milliseconds (300–3000). Default 500. */
-  holdMs: number;
 };
-
-export const SCREEN_ASK_DEFAULT_HOLD_MS = 500;
-export const SCREEN_ASK_MIN_HOLD_MS = 300;
-export const SCREEN_ASK_MAX_HOLD_MS = 3000;

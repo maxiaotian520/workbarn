@@ -247,6 +247,24 @@ describe('reply reminders for chats', () => {
     expect(h.insights.state().reminders).toEqual([]);
   });
 
+  it('ends a chat’s reminder once the user read the chat on the phone, and starts again with a new message', async () => {
+    h = harness({ now: '2026-11-20T12:00:00Z', startDelayMs: 10 * 24 * HOUR });
+    h.chats.push(chat('1@c.us', 'Dan', false, '2026-11-20T10:00:00Z'));
+    await h.inbox.check();
+    await h.insights.tick();
+    expect(h.insights.state().reminders).toHaveLength(1);
+
+    h.chats[0] = { ...h.chats[0], unread: 0 };
+    await h.inbox.check();
+    await h.insights.tick();
+    expect(h.insights.state().reminders).toEqual([]);
+
+    h.chats[0] = chat('1@c.us', 'Dan', false, '2026-11-20T12:30:00Z', 'w2');
+    await h.inbox.check();
+    await h.insights.tick();
+    expect(h.insights.state().reminders.map((item) => item.from)).toEqual(['Dan']);
+  });
+
   it('keeps a dismissed chat quiet until the other person writes again, and drops a chat that is gone', async () => {
     h = harness({ now: '2026-11-20T12:00:00Z', startDelayMs: 10 * 24 * HOUR });
     h.chats.push(
@@ -339,11 +357,22 @@ describe('reply state from the mail service', () => {
     const dir = fs.mkdtempSync(path.join(process.cwd(), 'reports', 'inbox-reply-'));
     let conversation: Array<{ from: string; sentDateTime: string; isDraft?: boolean }> = [];
     let gone = false;
+    let sent: Array<{ to: string; subject: string; sentDateTime: string }> = [];
     const callTool = vi.fn(async (_connection: MailConnection, tool: string, args: Record<string, unknown>) => {
       if (tool === 'get-mail-message') {
         if (gone) throw new Error('ErrorItemNotFound: The specified object was not found in the store.');
         expect(args).toEqual({ messageId: 'm1', select: 'conversationId' });
         return JSON.stringify({ conversationId: "conv'1" });
+      }
+      if (tool === 'list-mail-folder-messages') {
+        expect(args.mailFolderId).toBe('sentitems');
+        return JSON.stringify({
+          value: sent.map((item) => ({
+            subject: item.subject,
+            sentDateTime: item.sentDateTime,
+            toRecipients: [{ emailAddress: { address: item.to } }],
+          })),
+        });
       }
       expect(tool).toBe('list-mail-messages');
       expect(args.filter).toBe("conversationId eq 'conv''1'");
@@ -371,6 +400,25 @@ describe('reply state from the mail service', () => {
         { from: 'me@company.example', sentDateTime: '2026-11-20T09:00:00Z' },
         { from: 'Me@Company.example', sentDateTime: '2026-11-20T11:00:00Z', isDraft: true },
       ];
+      expect(await service.replyState(mail)).toBe('open');
+      // A new mail to the same person answers it only when it is about the same matter.
+      const guide = { ...mail, subject: 'Re: Guide for our year-end inventory update in Business Central' };
+      sent = [
+        {
+          to: 'bob@y.com',
+          subject: 'Recording of today’s Business Central call',
+          sentDateTime: '2026-11-20T11:00:00Z',
+        },
+        { to: 'eve@y.com', subject: guide.subject, sentDateTime: '2026-11-20T11:00:00Z' },
+        { to: 'bob@y.com', subject: guide.subject, sentDateTime: '2026-11-20T09:00:00Z' },
+      ];
+      expect(await service.replyState(guide)).toBe('open');
+      sent.push({
+        to: 'Bob@y.com',
+        subject: 'Year-end inventory count in Business Central',
+        sentDateTime: '2026-11-20T11:10:00Z',
+      });
+      expect(await service.replyState(guide)).toBe('replied');
       expect(await service.replyState(mail)).toBe('open');
       conversation.push({ from: 'Me@Company.example', sentDateTime: '2026-11-20T11:30:00Z' });
       expect(await service.replyState(mail)).toBe('replied');

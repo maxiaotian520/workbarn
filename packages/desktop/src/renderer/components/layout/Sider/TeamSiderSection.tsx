@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { EditOne, FolderClose, Peoples, Plus, Pushpin, Right } from '@icon-park/react';
+import { Delete, EditOne, FolderClose, Peoples, Plus, Pushpin, Right } from '@icon-park/react';
 import { Input, Message, Modal, Spin, Tooltip } from '@arco-design/web-react';
 import classNames from 'classnames';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -42,7 +42,7 @@ const TeamSiderSection: React.FC<TeamSiderSectionProps> = ({
 }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { teams, mutate: refreshTeams } = useTeamList();
+  const { teams, mutate: refreshTeams, removeTeam } = useTeamList();
   const teamBadgeCounts = useSiderTeamBadges(teams);
   const isTeamRunning = useSiderTeamRunning(teams);
   const { mutate: globalMutate } = useSWRConfig();
@@ -109,8 +109,7 @@ const TeamSiderSection: React.FC<TeamSiderSectionProps> = ({
     [navigate, onSessionClick]
   );
 
-  // Archive-first: teams are archived (not hard-deleted) from the sider. The
-  // backend team list excludes archived rows, so the refresh drops it here;
+  // The backend team list excludes archived rows, so the refresh drops it here;
   // the archive page in Settings picks it up for restore or permanent delete.
   const handleArchiveTeam = useCallback(
     async (team_id: string) => {
@@ -127,6 +126,29 @@ const TeamSiderSection: React.FC<TeamSiderSectionProps> = ({
       }
     },
     [refreshTeams, t]
+  );
+
+  const handleDeleteTeam = useCallback(
+    (team_id: string, name: string) => {
+      Modal.confirm({
+        title: t('update.workbarn.projectTeamRemoveTitle', { name }),
+        content: t('update.workbarn.projectTeamRemoveContent'),
+        okText: t('team.sider.deleteOk'),
+        cancelText: t('team.sider.deleteCancel'),
+        okButtonProps: { status: 'danger' },
+        onOk: async () => {
+          try {
+            await removeTeam(team_id);
+            Message.success(t('team.sider.deleteSuccess'));
+            if (window.location.hash.includes(`/team/${team_id}`)) window.location.hash = '#/';
+          } catch (err) {
+            console.error('Failed to delete team:', err);
+            Message.error(t('update.workbarn.projectTeamRemoveFailed', { error: (err as Error)?.message }));
+          }
+        },
+      });
+    },
+    [removeTeam, t]
   );
 
   return (
@@ -238,6 +260,12 @@ const TeamSiderSection: React.FC<TeamSiderSectionProps> = ({
                   icon: <FolderClose theme='outline' size='14' />,
                   label: t('team.sider.archive'),
                 },
+                {
+                  key: 'delete',
+                  icon: <Delete theme='outline' size='14' />,
+                  label: t('team.sider.delete'),
+                  danger: true,
+                },
               ];
               const teamBadge = teamBadgeCounts.get(team.id) ?? 0;
               const isRunning = isTeamRunning(team.id);
@@ -272,6 +300,8 @@ const TeamSiderSection: React.FC<TeamSiderSectionProps> = ({
                         setRenameVisible(true);
                       } else if (key === 'archive') {
                         void handleArchiveTeam(team.id);
+                      } else if (key === 'delete') {
+                        handleDeleteTeam(team.id, team.name);
                       }
                     }}
                     onClick={() => handleTeamClick(team.id)}

@@ -84,10 +84,8 @@ export interface IConfigStorageRefer {
   'deskAssistant.position'?: { x: number; y: number };
   // Desk assistant: the panel size the user dragged it to (interface pixels); absent: the normal size.
   'deskAssistant.panelSize'?: { width: number; height: number };
-  // Screen ask (hold Alt to mark part of the screen and ask an agent): on unless switched off. Default true.
+  // Screen ask (tap Alt twice to mark part of the screen and ask an agent): on unless switched off. Default true.
   'screenAsk.enabled'?: boolean;
-  // Screen ask: how long Alt must be held, in milliseconds. Default 1000.
-  'screenAsk.holdMs'?: number;
   // Screen ask: the selection mode used last time.
   'screenAsk.mode'?: 'rect' | 'freehand';
   // Screen ask: the agent picked last time (an assistant id, or the Auto id).

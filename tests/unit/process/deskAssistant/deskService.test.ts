@@ -442,7 +442,7 @@ describe('opening an item in the main window', () => {
       .toEqual([1, 0, 0]);
   });
 
-  it('counts opening a finished conversation as having seen it, but keeps one that still waits for an answer', async () => {
+  it('takes a conversation off the list once it is opened, finished or waiting, until it asks again', async () => {
     hooks.ledger = { done: entry('done', { state: 'done' }), ask: entry('ask') };
     conversations = {
       done: { name: 'Done', source: 'workbarn', extra: {} },
@@ -455,6 +455,8 @@ describe('opening an item in the main window', () => {
         { target: { kind: 'conversation', conversationId } },
         hooks.deskSender as never
       );
+    expect(ids(await stateOf())).toEqual([]);
+    hooks.ledger = { ask: entry('ask', { updatedAt: Date.now() + 1000 }) };
     expect(ids(await stateOf())).toEqual(['ask']);
   });
 
@@ -671,7 +673,7 @@ describe('the conversation window beside the panel', () => {
     await windowRequest({ op: 'closeConversation' }, hooks.conversationSender);
     expect(hooks.shown).toBeNull();
     await vi.waitFor(() => expect(pushed()?.openConversationId).toBeUndefined());
-    expect(ids(pushed()!)).toContain('ask');
+    expect(ids(pushed()!)).not.toContain('ask');
   });
 
   it('tells the panel too when the window went away by itself', async () => {
@@ -691,10 +693,14 @@ describe('the conversation window beside the panel', () => {
     expect(ids(await stateOf())).toEqual(['ask', 'other']);
   });
 
-  it('keeps a conversation that still waits for an answer after its window is closed', async () => {
+  it('takes a waiting conversation off the list once its window is closed, also when it asked again meanwhile', async () => {
     await openIn('ask');
-    await windowRequest({ op: 'closeConversation' });
+    hooks.ledger = { ...hooks.ledger, ask: entry('ask', { updatedAt: Date.now() }) };
     expect(ids(await stateOf())).toContain('ask');
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5);
+    await windowRequest({ op: 'closeConversation' });
+    vi.mocked(Date.now).mockRestore();
+    expect(ids(await stateOf())).not.toContain('ask');
   });
 
   it('closes when its conversation is opened in the main window, and stays for another conversation', async () => {
@@ -857,7 +863,7 @@ describe('telling the user', () => {
     expect(ids(await stateOf())).toEqual([]);
   });
 
-  it('counts a finished conversation on screen in Workbarn as seen, but keeps one that waits for an answer', async () => {
+  it('counts a conversation on screen in Workbarn as handled, finished or waiting for an answer', async () => {
     hooks.ledger = {
       done: entry('done', { state: 'done' }),
       ask: entry('ask'),
@@ -877,7 +883,7 @@ describe('telling the user', () => {
       { op: 'onScreen', conversationIds: ['done', 'ask'] },
       main.webContents as never
     );
-    expect(ids(await stateOf())).toEqual(['ask', 'other']);
+    expect(ids(await stateOf())).toEqual(['other']);
   });
 
   it('does not count what is on screen while Workbarn is in the background, until the user comes back', async () => {

@@ -137,7 +137,6 @@ const hooks = vi.hoisted(() => {
     visibleAtCapture: [] as boolean[],
     config: {} as Record<string, unknown>,
     watchers: [] as Array<{
-      holdMs: number;
       onSignal: (signal: string) => void;
       running: boolean;
       focused: string[];
@@ -212,15 +211,13 @@ vi.mock('@process/utils/initStorage', () => ({
     },
   },
 }));
-vi.mock('@process/screenAsk/altHold', async () => {
-  const actual = await vi.importActual<typeof import('@process/screenAsk/altHold')>('@process/screenAsk/altHold');
-  class AltHoldWatcher {
-    holdMs: number;
+vi.mock('@process/screenAsk/altTap', async () => {
+  const actual = await vi.importActual<typeof import('@process/screenAsk/altTap')>('@process/screenAsk/altTap');
+  class AltTapWatcher {
     onSignal: (signal: string) => void;
     running = false;
     focused: string[] = [];
-    constructor(options: { holdMs: number; onSignal: (signal: string) => void }) {
-      this.holdMs = options.holdMs;
+    constructor(options: { onSignal: (signal: string) => void }) {
       this.onSignal = options.onSignal;
       hooks.watchers.push(this);
     }
@@ -230,14 +227,11 @@ vi.mock('@process/screenAsk/altHold', async () => {
     stop(): void {
       this.running = false;
     }
-    setHoldMs(value: number): void {
-      this.holdMs = value;
-    }
     focus(hwnd: string): void {
       this.focused.push(hwnd);
     }
   }
-  return { ...actual, AltHoldWatcher, findAltHoldExe: () => 'D:/app/resources/workbarn/screen-ask-alt-hold.exe' };
+  return { ...actual, AltTapWatcher, findAltTapExe: () => 'D:/app/resources/workbarn/screen-ask-alt-tap.exe' };
 });
 
 type ScreenAsk = typeof import('@process/screenAsk');
@@ -598,22 +592,22 @@ describe('saving the marked part', () => {
 });
 
 describe('the Alt key and the settings', () => {
-  it('starts the watcher at startup; `arm` gets shots and overlays ready and `hold` starts a session once', async () => {
+  it('starts the watcher at startup; `arm` gets shots and overlays ready and `fire` starts a session once', async () => {
     await screenAsk.startScreenAsk();
     const [watcher] = hooks.watchers;
-    expect(watcher).toMatchObject({ running: true, holdMs: 500 });
+    expect(watcher).toMatchObject({ running: true });
     watcher.onSignal('arm');
     expect(overlays()).toHaveLength(2);
     expect(hooks.captures).toBe(1);
     expect(hooks.visibleAtCapture).toEqual([false]);
     await pagesLoaded();
     expect(shotEvents(overlayOn(1))).toHaveLength(0);
-    // The screenshots taken during the hold are used: nothing is captured again.
-    watcher.onSignal('hold');
+    // The screenshots taken at the first tap are used: nothing is captured again.
+    watcher.onSignal('fire');
     await vi.waitFor(() => expect(shotEvents(overlayOn(1))).toHaveLength(1));
     expect(hooks.captures).toBe(1);
-    // Holding Alt again during the session does nothing.
-    watcher.onSignal('hold');
+    // Tapping Alt again during the session does nothing.
+    watcher.onSignal('fire');
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(hooks.captures).toBe(1);
     expect(overlays()).toHaveLength(2);
@@ -625,7 +619,7 @@ describe('the Alt key and the settings', () => {
     const [watcher] = hooks.watchers;
     watcher.onSignal('arm');
     vi.advanceTimersByTime(1_500);
-    watcher.onSignal('hold');
+    watcher.onSignal('fire');
     await vi.waitFor(() => expect(hooks.captures).toBe(2));
     await pagesLoaded();
     const [{ data }] = shotEvents(overlayOn(1)) as Array<{ data: { session: string } }>;
@@ -634,29 +628,8 @@ describe('the Alt key and the settings', () => {
     watcher.onSignal('arm');
     expect(hooks.captures).toBe(3);
     hooks.displays = [{ ...hooks.displays[0], scaleFactor: 2 }, hooks.displays[1]];
-    watcher.onSignal('hold');
+    watcher.onSignal('fire');
     await vi.waitFor(() => expect(hooks.captures).toBe(4));
-  });
-
-  it('ends the session when Escape is pressed with Alt still held, also before the overlay is there', async () => {
-    await screenAsk.startScreenAsk();
-    const [watcher] = hooks.watchers;
-    watcher.onSignal('arm');
-    await pagesLoaded();
-    watcher.onSignal('hold');
-    // Still being started: nothing may appear afterwards.
-    watcher.onSignal('cancel');
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(shotEvents(overlayOn(1))).toHaveLength(0);
-
-    watcher.onSignal('hold');
-    await vi.waitFor(() => expect(shotEvents(overlayOn(1))).toHaveLength(1));
-    const [{ data }] = shotEvents(overlayOn(1)) as Array<{ data: { session: string } }>;
-    await request('screenAskReady', { displayId: '1', session: data.session }, senderOf(overlayOn(1)));
-    expect(overlayOn(1).visible).toBe(true);
-    watcher.onSignal('cancel');
-    expect(overlayOn(1).visible).toBe(false);
-    expect(await request('screenAskStart')).not.toBeNull();
   });
 
   it('never shows the early screenshots when started without the Alt key', async () => {
@@ -692,14 +665,12 @@ describe('the Alt key and the settings', () => {
   });
 
   it('reads and saves the settings, and applies them at once', async () => {
-    expect(await request('screenAskSettings')).toEqual({ enabled: true, holdMs: 500 });
-    hooks.config['screenAsk.holdMs'] = 99999;
-    expect(await request('screenAskSettings')).toEqual({ enabled: true, holdMs: 3000 });
+    // A hold time saved by an earlier version is no setting any more.
+    hooks.config['screenAsk.holdMs'] = 1500;
+    expect(await request('screenAskSettings')).toEqual({ enabled: true });
     await screenAsk.startScreenAsk();
     const [watcher] = hooks.watchers;
-    expect(await request('screenAskSettingsSet', { holdMs: 1500 })).toEqual({ enabled: true, holdMs: 1500 });
-    expect(watcher.holdMs).toBe(1500);
-    expect(await request('screenAskSettingsSet', { enabled: false })).toEqual({ enabled: false, holdMs: 1500 });
+    expect(await request('screenAskSettingsSet', { enabled: false })).toEqual({ enabled: false });
     expect(watcher.running).toBe(false);
     expect(hooks.config['screenAsk.enabled']).toBe(false);
     await request('screenAskSettingsSet', { enabled: true });

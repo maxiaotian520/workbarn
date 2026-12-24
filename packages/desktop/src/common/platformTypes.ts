@@ -662,6 +662,8 @@ export type InboxMessage = {
   preview: string;
   receivedAt: string;
   unread: boolean;
+  /** Chats: the newest message is the user's own, so it is never announced or counted as new. */
+  fromMe?: boolean;
   /** Advertising or bulk mail: Gmail's Promotions / Social tabs, Outlook's "Other" inbox or a List-Unsubscribe header. */
   isAd: boolean;
   /** Opens the message in the provider's web mail. */
@@ -987,7 +989,7 @@ export type RevertPreview = {
   };
 };
 export type RevertResult = { restored: number; deleted: number; beforeRevert: string };
-export type MaintenanceStepId = 'models' | 'rules' | 'routing' | 'bugs';
+export type MaintenanceStepId = 'models' | 'rules' | 'routing' | 'cleanup' | 'bugs';
 export type MaintenanceStep = {
   id: MaintenanceStepId;
   status: 'pending' | 'running' | 'done' | 'failed';

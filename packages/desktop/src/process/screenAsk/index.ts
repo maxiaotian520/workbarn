@@ -8,7 +8,6 @@ import path from 'node:path';
 import { app, clipboard, nativeImage, shell, type BrowserWindow, type WebContents } from 'electron';
 import type { PlatformAction } from '@/common/platformTypes';
 import {
-  SCREEN_ASK_DEFAULT_HOLD_MS,
   type ScreenAskMode,
   type ScreenAskSettings,
   type ScreenAskShot,
@@ -18,7 +17,7 @@ import { showNotification } from '@process/bridge/notificationBridge';
 import { onThemeChanged } from '@process/bridge/themeBridge';
 import i18n from '@process/services/i18n';
 import { ProcessConfig } from '@process/utils/initStorage';
-import { AltHoldWatcher, findAltHoldExe, type AltHoldSignal } from './altHold';
+import { AltTapWatcher, findAltTapExe, type AltTapSignal } from './altTap';
 import {
   answerTicket,
   answerWindowOp,
@@ -29,7 +28,6 @@ import {
 } from './answerWindows';
 import {
   activeSessionId,
-  cancelSession,
   captureEarly,
   endSession,
   isCurrentSession,
@@ -40,7 +38,6 @@ import {
 import { handleToDecimal } from './geometry';
 import { configureOverlays, destroyOverlays, overlayOf, sendToOverlays, warmOverlays } from './overlayWindows';
 import {
-  clampHoldMs,
   decodePng,
   parseAnswerOp,
   parseAskId,
@@ -53,8 +50,8 @@ import {
 import { saveCapture } from './saveCapture';
 
 /**
- * 截图问 AI (screen ask): holding Alt alone for a moment anywhere on the desktop freezes the screen; the user marks
- * part of it, which copies it to the clipboard, and may then ask an agent and read the answer beside the spot, or keep
+ * 截图问 AI (screen ask): tapping Alt twice anywhere on the desktop freezes the screen; the user marks part of it,
+ * which copies it to the clipboard, and may then ask an agent and read the answer beside the spot, or keep
  * the picture in Downloads. This file wires the parts together (key watcher, capture session, overlays, answer
  * bubbles), keeps the settings, and serves the `screenAsk*` requests. The contract with the pages is
  * `common/types/screenAsk.ts`.
@@ -83,7 +80,7 @@ export type ScreenAskDeps = {
 
 let deps: ScreenAskDeps | null = null;
 let mainWindow: BrowserWindow | null = null;
-let watcher: AltHoldWatcher | null = null;
+let watcher: AltTapWatcher | null = null;
 let missingExeWarned = false;
 
 const isValidationRun = (): boolean => process.env.WORKBARN_E2E_TEST === '1';
@@ -96,12 +93,9 @@ function interfaceEntry(): string | undefined {
     : (!app.isPackaged && process.env['ELECTRON_RENDERER_URL']) || undefined;
 }
 
-/** The settings as saved, with defaults and the allowed range applied. */
+/** The settings as saved, with defaults applied. */
 export async function readScreenAskSettings(): Promise<ScreenAskSettings> {
-  const enabled = (await ProcessConfig.get('screenAsk.enabled')) !== false;
-  const saved = await ProcessConfig.get('screenAsk.holdMs');
-  const holdMs = typeof saved === 'number' && Number.isFinite(saved) ? clampHoldMs(saved) : SCREEN_ASK_DEFAULT_HOLD_MS;
-  return { enabled, holdMs };
+  return { enabled: (await ProcessConfig.get('screenAsk.enabled')) !== false };
 }
 
 /** The selection mode and agent used last time. */
@@ -111,36 +105,31 @@ async function remembered(): Promise<{ mode: ScreenAskMode; lastAgent: string }>
   return { mode: mode === 'freehand' ? 'freehand' : 'rect', lastAgent: typeof lastAgent === 'string' ? lastAgent : '' };
 }
 
-function onSignal(signal: AltHoldSignal): void {
+function onSignal(signal: AltTapSignal): void {
   if (signal === 'arm') {
-    // Alt alone is being held: the screenshots and the overlays get ready while the user keeps holding.
+    // Alt was tapped once: the screenshots and the overlays get ready in case the second tap follows.
     if (activeSessionId()) return;
     captureEarly();
     warmOverlays();
-    return;
-  }
-  if (signal === 'cancel') {
-    cancelSession();
     return;
   }
   void startSession(remembered, true).catch((error: unknown) => console.warn('[ScreenAsk] capture failed:', error));
 }
 
 /** Starts the key watcher (Windows, packaged, not in validation runs). */
-function startWatcher(holdMs: number): void {
+function startWatcher(): void {
   if (process.platform !== 'win32' || isValidationRun()) return;
   if (watcher) {
-    watcher.setHoldMs(holdMs);
     watcher.start();
     return;
   }
-  const exe = findAltHoldExe();
+  const exe = findAltTapExe();
   if (!exe) {
-    if (!missingExeWarned) console.warn('[ScreenAsk] The Alt key watcher is not built; holding Alt does nothing.');
+    if (!missingExeWarned) console.warn('[ScreenAsk] The Alt key watcher is not built; tapping Alt does nothing.');
     missingExeWarned = true;
     return;
   }
-  watcher = new AltHoldWatcher({ exe, holdMs, onSignal });
+  watcher = new AltTapWatcher({ exe, onSignal });
   watcher.start();
 }
 
@@ -156,9 +145,8 @@ export async function startScreenAskCapture(): Promise<string | null> {
 
 async function applySettings(patch: Partial<ScreenAskSettings>): Promise<ScreenAskSettings> {
   if (patch.enabled !== undefined) await ProcessConfig.set('screenAsk.enabled', patch.enabled);
-  if (patch.holdMs !== undefined) await ProcessConfig.set('screenAsk.holdMs', patch.holdMs);
   const settings = await readScreenAskSettings();
-  if (settings.enabled) startWatcher(settings.holdMs);
+  if (settings.enabled) startWatcher();
   else stopWatcher();
   return settings;
 }
@@ -314,7 +302,7 @@ export function setScreenAskMainWindow(window: BrowserWindow): void {
 /** Starts the Alt key watcher at startup when the screen ask is switched on. */
 export async function startScreenAsk(): Promise<void> {
   const settings = await readScreenAskSettings();
-  if (settings.enabled) startWatcher(settings.holdMs);
+  if (settings.enabled) startWatcher();
 }
 
 /** Ends everything of the screen ask when Workbarn quits. */

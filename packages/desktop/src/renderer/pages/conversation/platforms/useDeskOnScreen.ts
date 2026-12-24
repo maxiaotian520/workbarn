@@ -1,5 +1,5 @@
 /**
- * Tells the desk assistant which conversations are on screen in the main window, so a finished conversation the
+ * Tells the desk assistant which conversations are on screen in the main window, so a finished or waiting conversation the
  * user is looking at in Workbarn leaves the desk assistant's list (it counts as seen there too).
  *
  * Each chat view reports its conversation while its element is actually visible (a hidden tab or page is not). The

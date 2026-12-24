@@ -314,15 +314,15 @@ function writeDismissed(): void {
 }
 
 /**
- * Takes a conversation's item off the list until its task changes again. `finishedOnly`: opening a conversation
- * counts as having seen a finished task, but one that still waits for the user stays until it is answered.
+ * Takes a conversation's item off the list until its task changes again. Opening it counts as handled, whether it
+ * finished or waits for the user (user, 2026-12-23: whatever was handled in the app leaves by itself).
  */
-function dismiss(conversationId: string, finishedOnly = false): void {
+function dismiss(conversationId: string): void {
   const loop = taskLoop();
   const entry = loop?.status(conversationId);
   if (!entry) return;
   const state = deskTaskState(entry.state);
-  if (state === 'running' || !state || (finishedOnly && state !== 'done')) return;
+  if (state === 'running' || !state) return;
   // Already off the list since its last change: nothing to remember again.
   if ((dismissed[conversationId] ?? 0) >= entry.updatedAt) return;
   dismissed = pruneDismissed({ ...dismissed, [conversationId]: Date.now() }, loop?.list() ?? []);
@@ -337,12 +337,12 @@ function mainWindowInView(): boolean {
 }
 
 /**
- * A finished conversation on screen in the main window while the user looks at it has been seen there: it leaves the
- * list, as when it is opened from the desk assistant. One that waits for the user stays until it is answered.
+ * A finished or waiting conversation on screen in the main window while the user looks at it has been seen there: it
+ * leaves the list, as when it is opened from the desk assistant.
  */
 function dismissSeen(): void {
   if (!onScreen.length || !mainWindowInView()) return;
-  for (const conversationId of onScreen) dismiss(conversationId, true);
+  for (const conversationId of onScreen) dismiss(conversationId);
 }
 
 /** The main window's pages report which conversations they show (see `useDeskOnScreen`). */
@@ -385,7 +385,7 @@ function open(target: DeskOpenTarget): void {
   main.focus();
   if (target.kind !== 'home' && !main.webContents.isDestroyed())
     main.webContents.send(ADAPTER_BRIDGE_EVENT_KEY, JSON.stringify({ name: NAVIGATE_EVENT, data: target }));
-  if (target.kind === 'conversation') dismiss(target.conversationId, true);
+  if (target.kind === 'conversation') dismiss(target.conversationId);
   // The conversation moves to the main window: its small window is not needed any more.
   if (target.kind === 'conversation' && target.conversationId === openConversationId()) closeConversation();
   if (deskWindow()) {
@@ -411,7 +411,7 @@ function pushNow(): void {
 
 /**
  * Shows a conversation in the conversation window, beside the open panel: a new window, or the open one switched to
- * this conversation. Opening a finished conversation there counts as having seen it; it stays listed while it is
+ * this conversation. Opening a conversation there counts as having seen it; it stays listed while it is
  * open (see `isListed`).
  */
 function openConversation(conversationId: string): void {
@@ -422,7 +422,7 @@ function openConversation(conversationId: string): void {
     project: metaCache.get(conversationId)?.project,
     onClosed: pushNow,
   });
-  dismiss(conversationId, true);
+  dismiss(conversationId);
   pushNow();
 }
 
@@ -431,6 +431,9 @@ function openConversation(conversationId: string): void {
  * hidden and empty, so the next click shows a conversation at once.
  */
 function closeConversation(): void {
+  // What was answered while it was open there has been seen too.
+  const open = openConversationId();
+  if (open) dismiss(open);
   // `onClosed` tells the panel.
   dismissConversation();
 }
@@ -613,7 +616,7 @@ export function destroyDeskAssistant(): void {
 export function setDeskAssistantMainWindow(window: BrowserWindow): void {
   mainWindow = window;
   onScreen = [];
-  // Coming back to Workbarn: a finished conversation on its screen is seen now.
+  // Coming back to Workbarn: a conversation on its screen is seen now.
   window.on('focus', () => {
     if (mainWindow === window) dismissSeen();
   });
@@ -653,13 +656,13 @@ export function initDeskAssistant(dependencies: DeskAssistantDeps): void {
       const entry = taskLoop()?.status(turn.conversationId);
       if (entry) replies.set(turn.conversationId, { at: entry.updatedAt, snippet: snippetOf(turn.reply) });
     }
-    // A conversation that finishes while the user watches it in the main window is seen already.
+    // A conversation that finishes or asks something while the user watches it in the main window is seen already.
     dismissSeen();
     schedule();
   });
-  // Opening a finished conversation from its Windows notification counts as having seen it.
+  // Opening a conversation from its Windows notification counts as having seen it.
   onNotificationClick(({ conversation_id }) => {
-    if (conversation_id) dismiss(conversation_id, true);
+    if (conversation_id) dismiss(conversation_id);
   });
   // The window is not one of the bridge's windows (it would get every chat stream): the theme is passed on by hand.
   onThemeChanged((theme) => sendToDeskWindow(THEME_EVENT, theme));

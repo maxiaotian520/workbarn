@@ -17,7 +17,7 @@
     "copying": "正在复制…",
     "copied": "已复制，可直接粘贴",
     "copyFailed": "没能复制，请重新框选",
-    "done": "完成（Esc）",
+    "done": "完成（回车）",
     "save": "保存到下载",
     "saveTooltip": "把这块截图保存到「下载」文件夹",
     "saved": "截图已保存到「下载」",
@@ -35,9 +35,7 @@
     "noAgents": "没有可用的 agent，请先在 Workbarn 里设置。"
   },
   "settings": {
-    "enable": "截图问 AI：只按住 Alt 键一会儿就截图提问",
-    "enableDescription": "按住 Alt → 选方块或自定义区域 → 自动复制，可直接粘贴；也可以接着提问（回答浮在旁边），或点「保存到下载」存成文件。误触按 Esc 取消",
-    "hold": "按住时长",
-    "seconds": "{{count}} 秒"
+    "enable": "截图问 AI：连按两下 Alt 键就截图提问",
+    "enableDescription": "连按两下 Alt → 选方块或自定义区域 → 自动复制，可直接粘贴，按回车关闭；也可以接着提问（回答浮在旁边），或点「保存到下载」存成文件。误触按 Esc 取消"
   }
 }

@@ -223,7 +223,40 @@ describe('screen ask selection page', () => {
     expect(screen.queryByTestId('screen-ask-shot')).toBeNull();
   });
 
-  it('closes with 完成, and says when copying failed', async () => {
+  it('closes with Enter when no question is typed, once the copy is on the clipboard', async () => {
+    let copyDone = (): void => {};
+    copyAnswer = () => new Promise<null>((resolve) => (copyDone = () => resolve(null)));
+    await mount();
+    drag([200, 100], [400, 250]);
+    fireEvent.keyDown(screen.getByTestId('screen-ask-question'), { key: 'Enter', keyCode: 13 });
+    await act(async () => {});
+    // Still being copied: leaving now could lose the picture.
+    expect(calls('screenAskCancel')).toHaveLength(0);
+    await act(async () => copyDone());
+    await waitFor(() => expect(calls('screenAskCancel')).toEqual([{ session: 's1' }]));
+    expect(calls('screenAskCopy')).toHaveLength(1);
+    expect(calls('screenAskSubmit')).toHaveLength(0);
+    expect(screen.queryByTestId('screen-ask-shot')).toBeNull();
+  });
+
+  it('takes Enter outside the question too, but not before something is marked or with a question typed', async () => {
+    await mount();
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await act(async () => {});
+    expect(calls('screenAskCancel')).toHaveLength(0);
+    drag([200, 100], [400, 250]);
+    const question = screen.getByTestId('screen-ask-question');
+    fireEvent.change(question, { target: { value: 'Keep me' } });
+    question.blur();
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await act(async () => {});
+    expect(calls('screenAskCancel')).toHaveLength(0);
+    fireEvent.change(question, { target: { value: '' } });
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await waitFor(() => expect(calls('screenAskCancel')).toEqual([{ session: 's1' }]));
+  });
+
+  it('says when copying failed; 完成 copies again and closes only when that worked', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     copyAnswer = () => {
       throw new Error('busy');
@@ -231,9 +264,14 @@ describe('screen ask selection page', () => {
     await mount();
     drag([200, 100], [400, 250]);
     await waitFor(() => expect(screen.getByTestId('screen-ask-copy-state').getAttribute('data-state')).toBe('failed'));
-    warn.mockRestore();
     fireEvent.click(screen.getByTestId('screen-ask-done'));
-    expect(calls('screenAskCancel')).toEqual([{ session: 's1' }]);
+    await waitFor(() => expect(calls('screenAskCopy')).toHaveLength(2));
+    await waitFor(() => expect(screen.getByTestId('screen-ask-copy-state').getAttribute('data-state')).toBe('failed'));
+    expect(calls('screenAskCancel')).toHaveLength(0);
+    warn.mockRestore();
+    copyAnswer = () => null;
+    fireEvent.click(screen.getByTestId('screen-ask-done'));
+    await waitFor(() => expect(calls('screenAskCancel')).toEqual([{ session: 's1' }]));
   });
 
   it('right-click drops the selection, and with nothing marked ends the screen ask', async () => {

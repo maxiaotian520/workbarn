@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TTeam } from '@/common/types/team/teamTypes';
@@ -11,6 +11,7 @@ const fixtures = vi.hoisted(() => ({
   removeTeam: vi.fn(),
   navigate: vi.fn(),
   globalMutate: vi.fn(),
+  confirm: vi.fn(),
 }));
 
 const teams: TTeam[] = [
@@ -57,14 +58,33 @@ vi.mock('@renderer/components/layout/Sider/useSiderTeamRunning', () => ({
 vi.mock('@renderer/components/layout/Sider/SiderItem', async () => {
   const ReactModule = await vi.importActual<typeof import('react')>('react');
   return {
-    default: ({ icon, name, pinned }: { icon: React.ReactNode; name: string; pinned?: boolean }) =>
+    default: ({
+      icon,
+      name,
+      pinned,
+      menuItems = [],
+      onMenuAction,
+    }: {
+      icon: React.ReactNode;
+      name: string;
+      pinned?: boolean;
+      menuItems?: Array<{ key: string }>;
+      onMenuAction?: (key: string) => void;
+    }) =>
       ReactModule.createElement(
         'div',
         {
           'data-testid': `sider-item-${name}`,
           'data-pinned': String(Boolean(pinned)),
         },
-        icon
+        icon,
+        menuItems.map((item) =>
+          ReactModule.createElement('span', {
+            key: item.key,
+            'data-testid': `menu-${name}-${item.key}`,
+            onClick: () => onMenuAction?.(item.key),
+          })
+        )
       ),
   };
 });
@@ -86,7 +106,7 @@ vi.mock('@/common', () => ({
 vi.mock('@arco-design/web-react', async () => {
   const ReactModule = await vi.importActual<typeof import('react')>('react');
   const Modal = ({ children }: { children?: React.ReactNode }) => ReactModule.createElement('div', null, children);
-  Modal.confirm = vi.fn();
+  Modal.confirm = fixtures.confirm;
 
   return {
     Input: () => null,
@@ -107,6 +127,7 @@ vi.mock('@icon-park/react', async () => {
     };
 
   return {
+    Delete: icon('Delete'),
     FolderClose: icon('FolderClose'),
     EditOne: icon('EditOne'),
     Peoples: icon('Peoples'),
@@ -175,5 +196,18 @@ describe('TeamSiderSection running state', () => {
 
     expect(screen.getByTestId('collapsed-team-icon-idle-team')).toHaveAttribute('data-mock-icon', 'Peoples');
     expect(screen.queryByTestId('collapsed-team-spinner-idle-team')).not.toBeInTheDocument();
+  });
+
+  it('deletes a team only after confirmation', async () => {
+    fixtures.removeTeam.mockResolvedValue(undefined);
+    localStorage.setItem('team-section-expanded', 'true');
+    renderSection(false);
+
+    fireEvent.click(screen.getByTestId('menu-Idle team-delete'));
+    expect(fixtures.confirm).toHaveBeenCalledOnce();
+    expect(fixtures.removeTeam).not.toHaveBeenCalled();
+
+    await fixtures.confirm.mock.calls[0][0].onOk();
+    await waitFor(() => expect(fixtures.removeTeam).toHaveBeenCalledExactlyOnceWith('idle-team'));
   });
 });

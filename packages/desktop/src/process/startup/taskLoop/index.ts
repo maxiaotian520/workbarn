@@ -68,6 +68,7 @@ export class TaskLoopService {
     this.ledger = keep;
     this.write();
     this.connect();
+    void this.settleSuperseded().catch((error) => console.warn('[TaskLoop] settling old parts failed:', error));
     for (const entry of later) this.schedule(entry.conversationId, entry.resumeAt ?? now, RESUME_MESSAGE);
     for (const entry of resume) await this.deliver(entry.conversationId, RESUME_MESSAGE);
   }
@@ -132,6 +133,7 @@ export class TaskLoopService {
         ? { ...entry!, turnOpen: true, sentAt: undefined, updatedAt: now }
         : userRequest(entry, conversationId, now);
       this.write();
+      await this.settleSuperseded();
       return;
     }
     if (name === 'turn.completed' && entry) await this.finishTurn(conversationId);
@@ -165,6 +167,8 @@ export class TaskLoopService {
     });
     this.ledger[conversationId] = decision.entry;
     this.write();
+    // Also here: a new part is listed in its thread only shortly after its first message.
+    await this.settleSuperseded();
     this.emitChange({ conversationId, name: conversation.name ?? '', reply: stripTaskMarker(reply) });
     if (decision.notify)
       this.notify(decision.notify, conversationId, conversation.name ?? '', (text || notice).slice(0, 160));
@@ -190,6 +194,22 @@ export class TaskLoopService {
     const root = await this.getConversation(rootId);
     const parts = root?.extra?.workbarn_thread_parts;
     return Array.isArray(parts) && parts.length > 0 && parts[parts.length - 1] !== conversationId;
+  }
+
+  /**
+   * A part that waits for the user is answered once the user goes on in a newer part of the same thread (another agent,
+   * or a message edited and sent again): it stops waiting, so it is not listed next to the part that took over.
+   */
+  private async settleSuperseded(): Promise<void> {
+    const waiting = Object.values(this.ledger).filter((entry) => entry.state === 'waiting_user');
+    await Promise.all(
+      waiting.map(async (entry) => {
+        const conversation = await this.getConversation(entry.conversationId);
+        if (!conversation || !(await this.isSuperseded(entry.conversationId, conversation))) return;
+        // The user may have written into this part while it was looked up.
+        if (this.ledger[entry.conversationId] === entry) this.leave(entry.conversationId);
+      })
+    );
   }
 
   /** Stops following a conversation that another agent continues; nothing is reported. */

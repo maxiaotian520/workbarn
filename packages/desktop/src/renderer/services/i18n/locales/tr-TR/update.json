@@ -693,6 +693,7 @@
     "stepModels": "Modeller: CLI’ları güncelle ve model listelerini yenile",
     "stepRules": "Kural ve beceri incelemesi",
     "stepRouting": "Model atama denetimi: haftanın günlük raporlarını özetle",
+    "stepCleanup": "Proje temizliği: eski ara çıktılar ve önemsiz dosyalar",
     "stepBugs": "Hata taraması: tür denetimi, testler, günlükler",
     "statusPending": "Bekliyor",
     "statusRunning": "Çalışıyor",

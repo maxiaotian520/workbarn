@@ -249,6 +249,29 @@ export const subjectKey = (subject: string): string =>
     .trim()
     .toLowerCase();
 
+const SUBJECT_FILLER = new Set(['and', 'are', 'for', 'from', 'our', 'the', 'this', 'with', 'you', 'your']);
+/** The words that say what a subject is about; Chinese, written without spaces, counts by pairs of characters. */
+const subjectWords = (subject: string): Set<string> => {
+  const words = new Set<string>();
+  for (const part of subjectKey(subject).match(/\p{Script=Han}+|[^\P{L}\p{Script=Han}]+|\p{N}+/gu) ?? []) {
+    if (/\p{Script=Han}/u.test(part)) for (let i = 0; i + 1 < part.length; i++) words.add(part.slice(i, i + 2));
+    else if (part.length >= 3 && !SUBJECT_FILLER.has(part)) words.add(part);
+  }
+  return words;
+};
+
+/**
+ * Whether two subjects are about the same thing: equal without their prefixes, or sharing at least three words that
+ * make up 60 % of the shorter one (an answer sent as a new mail, with a slightly different subject).
+ */
+export function sameMatter(one: string, other: string): boolean {
+  if (subjectKey(one) === subjectKey(other)) return true;
+  const a = subjectWords(one);
+  const b = subjectWords(other);
+  const shared = [...a].filter((word) => b.has(word)).length;
+  return shared >= 3 && shared >= 0.6 * Math.min(a.size, b.size);
+}
+
 /** Rows of `gmail_search` (blocks of `id:` / `date:` / `from:` / `subject:` / `snippet:` lines). */
 export function parseGmailSearch(
   output: string,
@@ -533,6 +556,18 @@ export function parseDraftId(output: string, provider: InboxProvider): string {
 /** A row of the inbox proper: neither advertising nor a routine notice (chat rows have no category). */
 const isMain = (row: InboxMessage): boolean => !row.isAd && row.category !== 'routine';
 
+/**
+ * Whether a row is something another person sent the user: not the user's own chat message, not mail from one of the
+ * user's own mailboxes (`own`, lower case), and not a Teams system event (which has no author).
+ */
+const isIncoming = (row: InboxMessage, own: ReadonlySet<string>): boolean => {
+  if (row.fromMe) return false;
+  if (row.provider === 'teams') return row.from !== '';
+  return isChatProvider(row.provider) || !own.has(senderKey(row.from));
+};
+const ownAddresses = (accounts: InboxAccount[]): Set<string> =>
+  new Set(accounts.map((account) => account.email.toLowerCase()));
+
 export class MailInboxService {
   /** Called after the list was saved (new mail, a message read or moved here): the desk assistant follows. */
   onSaved: (() => void) | null = null;
@@ -632,11 +667,13 @@ export class MailInboxService {
     const seen = stored.seenAt ? Date.parse(stored.seenAt) : Number.NEGATIVE_INFINITY;
     const ruled = this.applyRules(stored.messages, stored);
     const messages = this.deps.annotate ? this.deps.annotate(ruled) : ruled;
+    const own = ownAddresses(stored.accounts);
     return {
       accounts: stored.accounts,
       messages,
       // Routine notices are set aside like ads: they count neither as new nor in the badge.
-      newCount: messages.filter((row) => isMain(row) && Date.parse(row.receivedAt) > seen).length,
+      newCount: messages.filter((row) => isMain(row) && isIncoming(row, own) && Date.parse(row.receivedAt) > seen)
+        .length,
       unreadCount: messages.filter((row) => isMain(row) && row.unread).length,
       seenAt: stored.seenAt,
       checking: this.checking !== null,
@@ -954,8 +991,13 @@ export class MailInboxService {
     if (left.length) this.deps.onLeft?.(left);
     if (this.deps.prefetch) void this.prefetch();
     if (fresh.length) {
-      const newest = fresh.toSorted((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt))[0];
-      this.deps.notify(fresh.length, newest);
+      // Only what someone else sent and the user has not read yet (in any app) is announced; the user's own messages
+      // still reach `onFresh`, where they end the reply reminder of their chat.
+      const own = ownAddresses(accounts);
+      const news = fresh
+        .filter((row) => row.unread && isIncoming(row, own))
+        .toSorted((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
+      if (news.length) this.deps.notify(news.length, news[0]);
       this.deps.onFresh?.(fresh);
     }
     return this.view(stored);
@@ -1002,8 +1044,8 @@ export class MailInboxService {
 
   /**
    * Whether the mailbox owner has answered a mail since it arrived. Outlook: a newer message from the owner in the
-   * same conversation. Gmail (its search shows no thread id): a newer mail from the owner to that sender under the
-   * same subject. Read-only; `gone` means the mail itself no longer exists under this id (deleted or moved).
+   * same conversation, or a newer mail from the owner to that sender about the same matter (see `sameMatter`).
+   * Gmail (its search shows no thread id): only the latter. Read-only; `gone` means the mail itself no longer exists under this id (deleted or moved).
    */
   async replyState(mail: { key: string; from: string; subject: string; since: string }): Promise<ReplyState> {
     const { box, id } = this.mailbox(mail.key, findMailboxes(await this.deps.connections()));
@@ -1016,9 +1058,8 @@ export class MailInboxService {
         query: `from:me to:${sender} after:${Math.floor(since / 1000)}`,
         max_results: 25,
       });
-      const wanted = subjectKey(mail.subject);
       return parseGmailSearch(output, box, new Set()).some(
-        (row) => subjectKey(row.subject) === wanted && Date.parse(row.receivedAt) > since
+        (row) => sameMatter(row.subject, mail.subject) && Date.parse(row.receivedAt) > since
       )
         ? 'replied'
         : 'open';
@@ -1045,14 +1086,40 @@ export class MailInboxService {
     });
     const owner = box.email.toLowerCase();
     const messages = record(JSON.parse(output)).value;
-    return (Array.isArray(messages) ? messages.map(record) : []).some(
+    const answered = (Array.isArray(messages) ? messages.map(record) : []).some(
       (item) =>
         item.isDraft !== true &&
         text(record(record(item.from).emailAddress).address).toLowerCase() === owner &&
         Date.parse(text(item.sentDateTime)) > since
-    )
-      ? 'replied'
-      : 'open';
+    );
+    return answered || (await this.answeredAnew(box, mail)) ? 'replied' : 'open';
+  }
+
+  /** Outlook: whether the owner wrote to the sender about the same matter in a new mail instead of a reply. */
+  private async answeredAnew(box: Mailbox, mail: { from: string; subject: string; since: string }): Promise<boolean> {
+    const sender = senderKey(mail.from);
+    if (!sender.includes('@')) return false;
+    try {
+      const output = await this.deps.callTool(box.connection, 'list-mail-folder-messages', {
+        mailFolderId: 'sentitems',
+        top: 50,
+        orderby: 'sentDateTime desc',
+        filter: `sentDateTime gt ${iso(mail.since)}`,
+        select: 'id,subject,toRecipients,sentDateTime',
+      });
+      const sent = record(JSON.parse(output)).value;
+      return (Array.isArray(sent) ? sent.map(record) : []).some(
+        (item) =>
+          Date.parse(text(item.sentDateTime)) > Date.parse(mail.since) &&
+          sameMatter(text(item.subject), mail.subject) &&
+          (Array.isArray(item.toRecipients) ? item.toRecipients : []).some(
+            (to) => text(record(record(to).emailAddress).address).toLowerCase() === sender
+          )
+      );
+    } catch {
+      // The conversation itself was read; without the sent mail the reminder simply stays until the next check.
+      return false;
+    }
   }
 
   private mailbox(key: string, boxes: Mailbox[]): { box: Mailbox; id: string } {

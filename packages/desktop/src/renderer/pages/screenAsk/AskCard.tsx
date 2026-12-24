@@ -18,8 +18,8 @@ const COPY_TEXT = {
 
 /**
  * The small card beside the marked part: what to ask about it, which agent answers (Auto first, as in the chat's
- * agent switcher) and 发送. Enter sends, Shift+Enter starts a new line. The top row says that
- * the marked part is on the clipboard already; 完成 closes with that. 保存到下载 needs no question: it keeps the
+ * agent switcher) and 发送. Enter sends, Shift+Enter starts a new line. The top row says that the marked part is on
+ * the clipboard already; 完成, or Enter while no question is typed, closes with that. 保存到下载 needs no question: it keeps the
  * marked part as a picture in the Downloads folder.
  */
 const AskCard = forwardRef<
@@ -82,7 +82,9 @@ const AskCard = forwardRef<
           onPressEnter={(event) => {
             if (event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
-            if (!empty && !sending && !saving) onSend();
+            if (sending || saving) return;
+            if (empty) onDone();
+            else onSend();
           }}
           data-testid='screen-ask-question'
         />

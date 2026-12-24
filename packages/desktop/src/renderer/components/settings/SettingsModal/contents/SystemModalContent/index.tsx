@@ -383,7 +383,7 @@ const SystemModalContent: React.FC = () => {
             description: t('desk.settings.enableDescription'),
             component: <DeskAssistantSwitch />,
           },
-          // 截图问 AI: hold Alt alone anywhere on the desktop (a desktop-app feature, like the desk assistant).
+          // 截图问 AI: tap Alt twice anywhere on the desktop (a desktop-app feature, like the desk assistant).
           {
             key: 'screenAsk',
             label: t('screenAsk.settings.enable'),

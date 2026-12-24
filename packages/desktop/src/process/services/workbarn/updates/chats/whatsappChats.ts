@@ -39,6 +39,7 @@ export function parseWhatsAppChats(output: string, accountId: string): { phone: 
       receivedAt: iso(last.at),
       // The phone's own unread count; a chat whose newest message is the user's own is read.
       unread: !fromMe && Number(chat.unread) > 0,
+      ...(fromMe ? { fromMe: true } : {}),
       isAd: false,
       link: null,
       version: text(last.id),

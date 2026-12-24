@@ -38,7 +38,8 @@ export async function structuredCli(
   output: string,
   cache: string,
   model?: string,
-  effort?: string
+  effort?: string,
+  timeout = 45 * 60 * 1000
 ): Promise<unknown> {
   ({ model, effort } = executionSelection(engine, { model, effort }));
   const environment = { ...cliEnvironment(cache), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
@@ -69,7 +70,7 @@ export async function structuredCli(
         '-',
       ],
       workspace,
-      { input: prompt, timeout: 45 * 60 * 1000, env: environment, log: output + '.log' }
+      { input: prompt, timeout, env: environment, log: output + '.log' }
     );
     return JSON.parse(fs.readFileSync(output, 'utf8'));
   }
@@ -94,7 +95,7 @@ export async function structuredCli(
       ...(effort ? ['--effort', effort] : []),
     ],
     workspace,
-    { input: prompt, timeout: 45 * 60 * 1000, env: environment, log: output + '.log' }
+    { input: prompt, timeout, env: environment, log: output + '.log' }
   );
   const result = object(JSON.parse(raw));
   if (result.is_error) throw new Error(String(result.result || 'Claude planning failed.'));

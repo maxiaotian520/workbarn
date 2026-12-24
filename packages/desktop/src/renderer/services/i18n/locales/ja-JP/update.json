@@ -693,6 +693,7 @@
     "stepModels": "モデル：CLI を更新しモデル一覧を更新",
     "stepRules": "ルールとスキルの確認",
     "stepRouting": "モデル割り当ての検査：1 週間の日次レポートをまとめる",
+    "stepCleanup": "プロジェクトの整理：古い中間ファイルと不要な文書",
     "stepBugs": "バグスキャン：型チェック、テスト、ログ",
     "statusPending": "待機中",
     "statusRunning": "実行中",

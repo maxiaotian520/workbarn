@@ -17,7 +17,7 @@
     "copying": "Copying…",
     "copied": "Copied — ready to paste",
     "copyFailed": "Could not copy. Mark the area again",
-    "done": "Done (Esc)",
+    "done": "Done (Enter)",
     "save": "Save to Downloads",
     "saveTooltip": "Save this area to your Downloads folder",
     "saved": "Screenshot saved to Downloads",
@@ -35,9 +35,7 @@
     "noAgents": "No agent is available. Set one up in Workbarn first."
   },
   "settings": {
-    "enable": "Ask AI about the screen: hold Alt alone for a moment to capture and ask",
-    "enableDescription": "Hold Alt → mark a rectangle or a freehand area → it is copied, ready to paste. You can then ask about it (the answer floats beside it) or click Save to Downloads to keep a file. Press Esc to cancel.",
-    "hold": "Hold for",
-    "seconds": "{{count}} s"
+    "enable": "Ask AI about the screen: press Alt twice to capture and ask",
+    "enableDescription": "Press Alt twice → mark a rectangle or a freehand area → it is copied, ready to paste; press Enter to close. You can then ask about it (the answer floats beside it) or click Save to Downloads to keep a file. Press Esc to cancel."
   }
 }

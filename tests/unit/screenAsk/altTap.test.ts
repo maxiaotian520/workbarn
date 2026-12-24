@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AltHoldWatcher, findAltHoldExe, parseAltHoldLine, type AltHoldSignal } from '@process/screenAsk/altHold';
+import { AltTapWatcher, findAltTapExe, parseAltTapLine, type AltTapSignal } from '@process/screenAsk/altTap';
 
 /** A stand-in for the watcher process: its output is written by the test, its input is read back. */
 class FakeChild extends EventEmitter {
@@ -12,7 +12,7 @@ class FakeChild extends EventEmitter {
   exitCode: number | null = null;
   killed = false;
   written = '';
-  constructor(public args: string[]) {
+  constructor() {
     super();
     this.stdin.on('data', (chunk: Buffer) => {
       this.written += chunk.toString();
@@ -30,17 +30,16 @@ class FakeChild extends EventEmitter {
 }
 
 let children: FakeChild[];
-let signals: AltHoldSignal[];
+let signals: AltTapSignal[];
 let now: number;
 
-const create = (holdMs = 1000): AltHoldWatcher =>
-  new AltHoldWatcher({
-    exe: 'D:/x/screen-ask-alt-hold.exe',
-    holdMs,
+const create = (): AltTapWatcher =>
+  new AltTapWatcher({
+    exe: 'D:/x/screen-ask-alt-tap.exe',
     onSignal: (signal) => signals.push(signal),
     now: () => now,
-    spawn: (_exe, args) => {
-      const child = new FakeChild(args);
+    spawn: () => {
+      const child = new FakeChild();
       children.push(child);
       return child as unknown as ChildProcessWithoutNullStreams;
     },
@@ -64,41 +63,39 @@ afterEach(() => {
 });
 
 describe('reading the watcher', () => {
-  it('knows only `arm` and `hold`', () => {
-    expect(parseAltHoldLine('arm')).toBe('arm');
-    expect(parseAltHoldLine('hold\r')).toBe('hold');
-    expect(parseAltHoldLine(' hold ')).toBe('hold');
-    expect(parseAltHoldLine('cancel')).toBe('cancel');
-    expect(parseAltHoldLine('holder')).toBeNull();
-    expect(parseAltHoldLine('')).toBeNull();
+  it('knows only `arm` and `fire`', () => {
+    expect(parseAltTapLine('arm')).toBe('arm');
+    expect(parseAltTapLine('fire\r')).toBe('fire');
+    expect(parseAltTapLine(' fire ')).toBe('fire');
+    expect(parseAltTapLine('hold')).toBeNull();
+    expect(parseAltTapLine('fired')).toBeNull();
+    expect(parseAltTapLine('')).toBeNull();
   });
 
   it('finds no watcher where none is packaged', () => {
-    expect(findAltHoldExe(undefined)).toBeNull();
-    expect(findAltHoldExe('Z:/nowhere/resources')).toBeNull();
+    expect(findAltTapExe(undefined)).toBeNull();
+    expect(findAltTapExe('Z:/nowhere/resources')).toBeNull();
   });
 
-  it('starts the watcher with the hold time and passes on its signals, also split across chunks', async () => {
-    const watcher = create(1200);
+  it('passes on the watcher’s signals, also split across chunks', async () => {
+    const watcher = create();
     watcher.start();
     expect(children).toHaveLength(1);
-    expect(children[0].args).toEqual(['--hold-ms', '1200']);
     children[0].stdout.write('ar');
-    children[0].stdout.write('m\r\nnoise\nhold\n');
+    children[0].stdout.write('m\r\nnoise\nfire\n');
     await flush();
-    expect(signals).toEqual(['arm', 'hold']);
+    expect(signals).toEqual(['arm', 'fire']);
     watcher.stop();
   });
 
-  it('sends hold time changes and focus requests', async () => {
+  it('sends focus requests', async () => {
     const watcher = create();
     watcher.start();
-    watcher.setHoldMs(1500);
     watcher.focus('132456');
     watcher.focus('0');
     watcher.focus('12; rm');
     await flush();
-    expect(children[0].written).toBe('hold-ms 1500\nfocus 132456\n');
+    expect(children[0].written).toBe('focus 132456\n');
     watcher.stop();
   });
 });
@@ -136,9 +133,8 @@ describe('restarting the watcher', () => {
   it('starts it again when it could not be started at all', () => {
     vi.useFakeTimers();
     let attempts = 0;
-    const watcher = new AltHoldWatcher({
+    const watcher = new AltTapWatcher({
       exe: 'missing.exe',
-      holdMs: 1000,
       onSignal: () => {},
       now: () => now,
       spawn: () => {
@@ -176,7 +172,7 @@ describe('restarting the watcher', () => {
     const first = children[0];
     first.die();
     vi.advanceTimersByTime(2_000);
-    first.stdout.write('hold\n');
+    first.stdout.write('fire\n');
     vi.useRealTimers();
     await flush();
     expect(signals).toEqual([]);

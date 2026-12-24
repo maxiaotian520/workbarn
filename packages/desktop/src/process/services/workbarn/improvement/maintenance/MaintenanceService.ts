@@ -80,10 +80,11 @@ export type MaintenanceDeps = {
   routing?: { weekly: (scratch: string) => Promise<{ findings: MaintenanceFinding[]; notes: string[] }> };
   /** Monthly skill review: its last run is noted next to the weekly rules review. */
   skillReview?: { weekly: () => { findings: MaintenanceFinding[]; notes: string[] } };
+  /** Removes old leftovers of projects and conversations (step runs only when given); `folder` takes its report. */
+  cleanup?: { weekly: (folder: string) => Promise<{ notes: string[]; error?: string }> };
 };
 
-const STEPS: MaintenanceStepId[] = ['models', 'rules', 'bugs'];
-const ROUTING_STEPS: MaintenanceStepId[] = ['models', 'rules', 'routing', 'bugs'];
+const STEPS: MaintenanceStepId[] = ['models', 'rules', 'routing', 'cleanup', 'bugs'];
 /** Scheduled runs wait for the app and its backend to settle after a start. */
 const STARTUP_GRACE = 5 * 60_000;
 
@@ -409,7 +410,9 @@ export class MaintenanceService {
       trigger,
       status: 'running',
       startedAt: now.toISOString(),
-      steps: (this.deps.routing ? ROUTING_STEPS : STEPS).map((step) => ({ id: step, status: 'pending' })),
+      steps: STEPS.filter(
+        (step) => (step !== 'routing' || this.deps.routing) && (step !== 'cleanup' || this.deps.cleanup)
+      ).map((step) => ({ id: step, status: 'pending' })),
       findings: [],
       modelsAdded: [],
     };
@@ -422,6 +425,7 @@ export class MaintenanceService {
       models: (step) => this.models(report, step),
       rules: (step) => this.rules(report, step),
       routing: (step) => this.routing(report, step),
+      cleanup: (step) => this.cleanup(report, step),
       bugs: (step) => this.bugs(report, step),
     };
     // Sequential on purpose: the machine is low on memory.
@@ -522,6 +526,13 @@ export class MaintenanceService {
     const result = await this.deps.routing.weekly(path.dirname(this.scratch(report, 'routing.json')));
     report.findings.push(...result.findings);
     step.notes = result.notes;
+  }
+  /** Project clean-up: leftovers older than a month go to the trash folder, listed in `cleanup.md`. */
+  private async cleanup(report: MaintenanceReport, step: MaintenanceStep): Promise<void> {
+    if (!this.deps.cleanup) return;
+    const result = await this.deps.cleanup.weekly(path.dirname(this.scratch(report, 'cleanup.md')));
+    step.notes = result.notes;
+    if (result.error) step.error = result.error;
   }
   /** Step 3: typecheck, tests and a read-only review of last week's errors and changes. */
   private async bugs(report: MaintenanceReport, step: MaintenanceStep): Promise<void> {

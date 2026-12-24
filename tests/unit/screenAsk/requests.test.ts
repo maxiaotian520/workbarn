@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  clampHoldMs,
   decodePng,
   parseAnswerOp,
   parseAskId,
@@ -69,13 +68,9 @@ describe('screen ask request checks', () => {
     expect(() => parseAnswerOp({ op: 'ready' })).toThrow();
   });
 
-  it('reads settings patches and keeps the hold time in range', () => {
+  it('reads settings patches', () => {
     expect(parseSettingsPatch({})).toEqual({});
     expect(parseSettingsPatch({ enabled: false })).toEqual({ enabled: false });
-    expect(parseSettingsPatch({ holdMs: 100 })).toEqual({ holdMs: 300 });
-    expect(parseSettingsPatch({ holdMs: 9999, enabled: true })).toEqual({ holdMs: 3000, enabled: true });
     expect(() => parseSettingsPatch({ enabled: 'yes' })).toThrow();
-    expect(() => parseSettingsPatch({ holdMs: 'long' })).toThrow();
-    expect(clampHoldMs(1234.6)).toBe(1235);
   });
 });

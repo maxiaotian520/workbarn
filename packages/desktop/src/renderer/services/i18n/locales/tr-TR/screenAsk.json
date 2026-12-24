@@ -17,7 +17,7 @@
     "copying": "Kopyalanıyor…",
     "copied": "Kopyalandı, yapıştırabilirsiniz",
     "copyFailed": "Kopyalanamadı. Alanı yeniden işaretleyin",
-    "done": "Bitti (Esc)",
+    "done": "Bitti (Enter)",
     "save": "İndirilenlere kaydet",
     "saveTooltip": "Bu alanı İndirilenler klasörüne kaydet",
     "saved": "Ekran görüntüsü İndirilenler klasörüne kaydedildi",
@@ -35,9 +35,7 @@
     "noAgents": "Kullanılabilir ajan yok. Önce Workbarn'da bir ajan ayarlayın."
   },
   "settings": {
-    "enable": "Ekran hakkında yapay zekâya sor: yalnızca Alt tuşunu bir süre basılı tutarak ekran görüntüsüyle sorun",
-    "enableDescription": "Alt’ı basılı tutun → dikdörtgen veya serbest bir alan işaretleyin → alan kopyalanır, hemen yapıştırabilirsiniz. Ardından soru sorabilir (yanıt yanında belirir) veya “İndirilenlere kaydet” ile dosya olarak saklayabilirsiniz. Esc iptal eder",
-    "hold": "Basılı tutma",
-    "seconds": "{{count}} sn"
+    "enable": "Ekran hakkında yapay zekâya sor: Alt tuşuna art arda iki kez basarak ekran görüntüsüyle sorun",
+    "enableDescription": "Alt’a art arda iki kez basın → dikdörtgen veya serbest bir alan işaretleyin → alan kopyalanır, hemen yapıştırabilirsiniz; Enter kapatır. Ardından soru sorabilir (yanıt yanında belirir) veya “İndirilenlere kaydet” ile dosya olarak saklayabilirsiniz. Esc iptal eder"
   }
 }

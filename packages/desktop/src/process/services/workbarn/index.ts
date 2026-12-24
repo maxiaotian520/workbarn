@@ -8,6 +8,8 @@ import { CategoryStore } from './improvement/categories';
 import { LibraryCatalogService } from './library/LibraryCatalog';
 import { CheckpointService, releaseChoice } from './improvement/checkpoints';
 import { backendRequest, bunPath, MaintenanceService } from './improvement/maintenance/MaintenanceService';
+import { BATCH_TIMEOUT, ProjectCleanup } from './improvement/maintenance/cleanup/ProjectCleanup';
+import { cleanupPlaces, cleanupReferences, type ScopeDeps } from './improvement/maintenance/cleanup/scope';
 import { codexMainModel, CODEX_POLICY_TEXT } from './updates/routing/codexPolicy';
 import { SkillReviewService } from './improvement/maintenance/SkillReviewService';
 import { RoutingAuditService } from './improvement/routingAudit/RoutingAuditService';
@@ -264,6 +266,31 @@ export class WorkbarnService {
       queue: (handoff) => void queueHandoff(this.store.root, handoff),
       now: () => new Date(),
     });
+    const scope: ScopeDeps = {
+      root,
+      desktopData: desktop,
+      projects: () => this.knowledge.store.projects(),
+      resolveWorkspace: (project) => this.knowledge.store.resolveWorkspace(project),
+      notesFile: (id) => path.join(root, 'data', 'knowledge', 'projects', id, 'notes.md'),
+      apps: () => this.apps.list(),
+      backend: backendRequest,
+      run: runCommand,
+      now: () => new Date(),
+    };
+    const review = (prompt: string, schema: unknown, workspace: string, output: string, timeout?: number) => {
+      const settings = this.store.read().settings;
+      return structuredCli(
+        settings.engine,
+        prompt,
+        schema,
+        workspace,
+        output,
+        path.join(root, '.updates/cache'),
+        settings.engine === 'codex' ? settings.codexModel : undefined,
+        undefined,
+        timeout
+      );
+    };
     this.maintenance = new MaintenanceService({
       root,
       directory: this.improvement.directory,
@@ -273,18 +300,7 @@ export class WorkbarnService {
       cli: this.cli,
       backend: backendRequest,
       run: runCommand,
-      review: (prompt, schema, workspace, output) => {
-        const settings = this.store.read().settings;
-        return structuredCli(
-          settings.engine,
-          prompt,
-          schema,
-          workspace,
-          output,
-          path.join(root, '.updates/cache'),
-          settings.engine === 'codex' ? settings.codexModel : undefined
-        );
-      },
+      review,
       settings: () => this.store.read().settings,
       now: () => new Date(),
       home: os.homedir(),
@@ -293,6 +309,14 @@ export class WorkbarnService {
       bun: bunPath(),
       routing: this.routingAudit,
       skillReview: this.skillReview,
+      cleanup: new ProjectCleanup({
+        trash: path.join(root, 'data', 'trash', 'project-cleanup'),
+        stateFile: path.join(this.improvement.directory, 'maintenance', 'cleanup-kept.json'),
+        places: () => cleanupPlaces(scope),
+        references: () => cleanupReferences(scope),
+        review: (prompt, schema, output) => review(prompt, schema, root, output, BATCH_TIMEOUT),
+        now: () => new Date(),
+      }),
     });
     this.knowledge.platformCheckpoint = () => ({
       currentRelease: this.store.read().currentRelease,

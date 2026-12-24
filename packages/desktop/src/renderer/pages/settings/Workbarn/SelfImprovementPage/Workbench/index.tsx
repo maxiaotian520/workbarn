@@ -12,7 +12,7 @@ import Directory from './Directory';
 import Maintenance, { useMaintenanceStatus } from './Maintenance';
 import StartPane from './StartPane';
 import { useWorkbenchData } from './useWorkbenchData';
-import { findingRequest, FIX_CATEGORY, linkedTeamIdOf, platformRequest } from './workbenchModel';
+import { findingRequest, FIX_CATEGORY, platformRequest } from './workbenchModel';
 import styles from './Workbench.module.css';
 
 /** What the right column shows. `nonce` remounts the start composer when it is prefilled again. */
@@ -125,9 +125,6 @@ export default function Workbench({
       onOk: async () => {
         try {
           await deleteConversationThread(conversation);
-          // Its teammates (「添加成员」) go with it; the team has no other place where it is shown.
-          const teamId = linkedTeamIdOf(conversation);
-          if (teamId) await ipcBridge.team.remove.invoke({ id: teamId }).catch((): undefined => undefined);
           closeIfOpen(conversation);
           await reloadConversations();
           Message.success(t('conversation.history.deleteSuccess'));

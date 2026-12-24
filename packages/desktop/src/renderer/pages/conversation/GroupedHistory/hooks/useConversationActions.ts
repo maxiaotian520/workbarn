@@ -22,6 +22,8 @@ import { isConversationPinned } from '../utils/groupingHelpers';
 import { deleteConversationThread } from '../utils/deleteConversation';
 
 type UseConversationActionsParams = {
+  /** The listed conversations: batch delete needs each selected one with its later parts and team. */
+  conversations: TChatConversation[];
   batchMode: boolean;
   onSessionClick?: () => void;
   onBatchModeChange?: (value: boolean) => void;
@@ -35,6 +37,7 @@ type UseConversationActionsParams = {
 };
 
 export const useConversationActions = ({
+  conversations,
   batchMode,
   onSessionClick,
   onBatchModeChange,
@@ -122,6 +125,48 @@ export const useConversationActions = ({
       getPopupContainer: () => document.body,
     });
   }, [onBatchModeChange, selectedConversationIds, t, setSelectedConversationIds]);
+
+  const handleBatchDelete = useCallback(() => {
+    const selected = conversations.filter((conversation) => selectedConversationIds.has(conversation.id));
+    if (selected.length === 0) {
+      Message.warning(t('conversation.history.batchNoSelection'));
+      return;
+    }
+
+    Modal.confirm({
+      title: t('conversation.history.batchDelete'),
+      content: t('conversation.history.batchDeleteConfirm', { count: selected.length }),
+      okText: t('conversation.history.confirmDelete'),
+      cancelText: t('common.cancel'),
+      okButtonProps: { status: 'danger' },
+      onOk: async () => {
+        // One after another: each delete also stops its agent, and one that fails must not stop the rest.
+        const failed = new Set<string>();
+        for (const conversation of selected) {
+          try {
+            const deleted = await deleteConversationThread(conversation);
+            if (id && deleted.includes(id)) void navigate('/');
+          } catch (error) {
+            console.error('Failed to delete conversation:', conversation.id, error);
+            failed.add(conversation.id);
+          }
+        }
+        const deletedCount = selected.length - failed.size;
+        if (deletedCount > 0) Message.success(t('conversation.history.batchDeleteSuccess', { count: deletedCount }));
+        if (failed.size > 0) {
+          // The ones that failed stay selected, so the user sees which they are and can try again.
+          Message.error(t('conversation.history.deleteFailed'));
+          setSelectedConversationIds(failed);
+          return;
+        }
+        setSelectedConversationIds(new Set());
+        onBatchModeChange?.(false);
+      },
+      style: { borderRadius: '12px' },
+      alignCenter: true,
+      getPopupContainer: () => document.body,
+    });
+  }, [conversations, id, navigate, onBatchModeChange, selectedConversationIds, setSelectedConversationIds, t]);
 
   const handleEditStart = useCallback((conversation: TChatConversation) => {
     setRenameModalId(conversation.id);
@@ -343,6 +388,7 @@ export const useConversationActions = ({
     dropdownVisibleId,
     handleConversationClick,
     handleBatchArchive,
+    handleBatchDelete,
     handleArchive,
     handleDelete,
     handleEditStart,

@@ -378,4 +378,36 @@ describe('TaskLoopService', () => {
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(sent(posts)).toEqual(['part3']);
   });
+
+  it('takes a part off "waiting for the user" once the user went on in a newer part', async () => {
+    const part = { source: 'workbarn', extra: { workbarn_thread: 'root' }, runtime: { is_processing: false } };
+    const conversations = {
+      root: { source: 'workbarn', extra: { workbarn_thread_parts: ['a', 'b'] as string[] } },
+      a: part,
+      b: part,
+      c: part,
+      alone: { source: 'workbarn', extra: {} },
+    };
+    const now = Date.now();
+    const waiting = (conversationId: string) =>
+      entry({ conversationId, state: 'waiting_user', turnOpen: false, startedAt: now, updatedAt: now });
+    const { port } = await backend(conversations, {
+      c: [{ type: 'text', position: 'left', content: { content: 'ok\n<!--task:done-->' } }],
+    });
+    service = new TaskLoopService(
+      ledgerFile({ a: waiting('a'), b: waiting('b'), alone: waiting('alone') }),
+      port,
+      () => {},
+      50
+    );
+    const states = () => ['a', 'b', 'c', 'alone'].map((id) => service?.status(id)?.state);
+    // Left over from before the start: `b` had already taken over from `a`.
+    await service.start();
+    await expect.poll(states).toEqual(['stopped', 'waiting_user', undefined, 'waiting_user']);
+    // The user goes on in `c`; the thread lists it only after its first message.
+    await service.handleEvent({ name: 'message.userCreated', data: { conversation_id: 'c' } });
+    conversations.root.extra.workbarn_thread_parts.push('c');
+    await service.handleEvent({ name: 'turn.completed', data: { conversation_id: 'c' } });
+    expect(states()).toEqual(['stopped', 'stopped', 'done', 'waiting_user']);
+  });
 });

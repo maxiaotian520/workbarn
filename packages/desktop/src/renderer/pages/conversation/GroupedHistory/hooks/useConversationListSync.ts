@@ -12,6 +12,7 @@ import { addEventListener } from '@/renderer/utils/emitter';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
 import { appTabPath } from '@/renderer/components/layout/Navigation/tabModel';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { linkedTeamIdOf } from '../utils/linkedTeam';
 
 /**
  * Whitelist of message types that indicate content generation is in progress.
@@ -406,12 +407,6 @@ export const isSidebarConversation = (conversation: { extra?: unknown }): boolea
     !extra?.workbarn_improvement &&
     !appDockOf(conversation)
   );
-};
-
-/** The team stored on a conversation by "add members" (see `CONVERSATION_TEAM_KEY`). */
-const linkedTeamIdOf = (conversation: { extra?: unknown }): string | undefined => {
-  const value = (conversation.extra as { workbarn_team_id?: unknown } | undefined)?.workbarn_team_id;
-  return typeof value === 'string' && value ? value : undefined;
 };
 
 /** Teams linked from conversations that live on their own page instead of the sidebar. */

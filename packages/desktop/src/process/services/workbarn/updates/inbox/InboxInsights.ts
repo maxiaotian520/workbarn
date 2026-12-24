@@ -258,8 +258,9 @@ export class InboxInsights {
   }
 
   /**
-   * Reminders for chats between two people whose newest message is the other person's. Only chats whose listing
-   * states both facts for the message now shown are touched; a chat that left the list loses its reminder.
+   * Reminders for chats between two people whose newest message is the other person's and still unread: once the user
+   * read it, in Teams, on the phone or here, the reminder ends (user, 2026-12-23). Only chats whose listing states who
+   * wrote the message now shown are touched; a chat that left the list loses its reminder.
    */
   private syncChats(): boolean {
     const rows = this.deps.inbox.read().messages.filter((row) => isChatProvider(row.provider));
@@ -268,7 +269,7 @@ export class InboxInsights {
     for (const row of rows) {
       const fact = this.deps.inbox.chatFact(row.key);
       if (!fact || fact.version !== (row.version ?? '')) continue;
-      if (fact.direct && !fact.fromMe)
+      if (fact.direct && !fact.fromMe && row.unread)
         changed =
           this.reminders.add({
             key: row.key,
@@ -317,6 +318,10 @@ export class InboxInsights {
     };
     try {
       await step('chats', () => this.syncChats());
+      await step('expired', () => {
+        const oldest = this.deps.now().getTime() - REMINDER_MAX_AGE_MS;
+        return this.reminders.remove((reminder) => Date.parse(reminder.since) < oldest) > 0;
+      });
       await step('replies', async () => {
         let ended = false;
         const asked = new Set<string>();

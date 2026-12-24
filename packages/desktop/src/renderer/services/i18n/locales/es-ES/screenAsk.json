@@ -17,7 +17,7 @@
     "copying": "Copiando…",
     "copied": "Copiado, listo para pegar",
     "copyFailed": "No se pudo copiar. Marca el área otra vez",
-    "done": "Listo (Esc)",
+    "done": "Listo (Intro)",
     "save": "A Descargas",
     "saveTooltip": "Guardar esta área en la carpeta Descargas",
     "saved": "Captura guardada en Descargas",
@@ -35,9 +35,7 @@
     "noAgents": "No hay ningún agente disponible. Configura uno en Workbarn primero."
   },
   "settings": {
-    "enable": "Preguntar a la IA sobre la pantalla: mantén pulsada solo la tecla Alt un momento para capturar y preguntar",
-    "enableDescription": "Mantén Alt → marca un rectángulo o un área libre → se copia y queda listo para pegar. Después puedes preguntar (la respuesta flota al lado) o pulsar «A Descargas» para conservar un archivo. Esc cancela",
-    "hold": "Mantener",
-    "seconds": "{{count}} s"
+    "enable": "Preguntar a la IA sobre la pantalla: pulsa Alt dos veces seguidas para capturar y preguntar",
+    "enableDescription": "Pulsa Alt dos veces → marca un rectángulo o un área libre → se copia y queda listo para pegar; Intro cierra. Después puedes preguntar (la respuesta flota al lado) o pulsar «A Descargas» para conservar un archivo. Esc cancela"
   }
 }

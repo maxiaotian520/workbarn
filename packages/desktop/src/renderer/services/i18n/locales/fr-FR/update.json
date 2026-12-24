@@ -693,6 +693,7 @@
     "stepModels": "Modèles : mettre à jour les CLI et les listes de modèles",
     "stepRules": "Revue des règles et compétences",
     "stepRouting": "Audit de l'attribution des modèles : synthèse des rapports quotidiens de la semaine",
+    "stepCleanup": "Nettoyage des projets : anciens restes et fichiers sans importance",
     "stepBugs": "Recherche de bogues : types, tests, journaux",
     "statusPending": "En attente",
     "statusRunning": "En cours",

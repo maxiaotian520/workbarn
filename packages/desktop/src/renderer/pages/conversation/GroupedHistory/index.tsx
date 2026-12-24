@@ -175,6 +175,7 @@ const WorkspaceGroupedHistory: React.FC<WorkspaceGroupedHistoryProps> = ({
     handleArchive,
     handleDelete,
     handleBatchArchive,
+    handleBatchDelete,
     handleEditStart,
     handleRenameConfirm,
     handleRenameCancel,
@@ -189,6 +190,7 @@ const WorkspaceGroupedHistory: React.FC<WorkspaceGroupedHistoryProps> = ({
     handleArchiveProjectCancel,
     handleArchiveProjectConfirm,
   } = useConversationActions({
+    conversations,
     batchMode,
     onSessionClick,
     onBatchModeChange,
@@ -617,6 +619,16 @@ const WorkspaceGroupedHistory: React.FC<WorkspaceGroupedHistoryProps> = ({
                 onClick={handleBatchArchive}
               >
                 {t('conversation.history.batchArchive')}
+              </Button>
+              <Button
+                className='col-span-2 !w-full !justify-center !min-w-0 !h-30px !px-8px !text-12px whitespace-nowrap'
+                size='mini'
+                type='outline'
+                status='danger'
+                data-testid='sidebar-batch-delete'
+                onClick={handleBatchDelete}
+              >
+                {t('conversation.history.batchDelete')}
               </Button>
             </div>
           </div>

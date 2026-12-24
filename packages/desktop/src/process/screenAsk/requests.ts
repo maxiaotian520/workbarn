@@ -5,8 +5,6 @@
  */
 
 import {
-  SCREEN_ASK_MAX_HOLD_MS,
-  SCREEN_ASK_MIN_HOLD_MS,
   type ScreenAskAnswerOp,
   type ScreenAskCopy,
   type ScreenAskMode,
@@ -134,18 +132,12 @@ export function parseAnswerOp(payload: Payload): ScreenAskAnswerOp {
   }
 }
 
-/** A hold time within the allowed range, in whole milliseconds. */
-export function clampHoldMs(value: number): number {
-  return Math.round(Math.min(Math.max(value, SCREEN_ASK_MIN_HOLD_MS), SCREEN_ASK_MAX_HOLD_MS));
-}
-
-/** `screenAskSettingsSet`: only the fields given; the hold time is brought into its range. */
+/** `screenAskSettingsSet`: only the fields given. */
 export function parseSettingsPatch(payload: Payload): Partial<ScreenAskSettings> {
   const patch: Partial<ScreenAskSettings> = {};
   if ('enabled' in payload && payload.enabled !== undefined) {
     if (typeof payload.enabled !== 'boolean') throw new Error('Invalid screen ask request: enabled must be a boolean.');
     patch.enabled = payload.enabled;
   }
-  if ('holdMs' in payload && payload.holdMs !== undefined) patch.holdMs = clampHoldMs(finite(payload.holdMs, 'holdMs'));
   return patch;
 }

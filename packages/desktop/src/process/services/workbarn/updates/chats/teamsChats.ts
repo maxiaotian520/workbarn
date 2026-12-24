@@ -83,6 +83,7 @@ export function parseTeamsChats(output: string, accountId: string, email: string
         .slice(0, 200),
       receivedAt: at ? new Date(at).toISOString() : new Date(0).toISOString(),
       unread: Boolean(at) && from.id !== me && (!readAt || Date.parse(at) > Date.parse(readAt)),
+      ...(me && from.id === me ? { fromMe: true } : {}),
       isAd: false,
       link: text(chat.webUrl) || null,
       version: text(preview.id),

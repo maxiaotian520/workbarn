@@ -467,6 +467,16 @@ describe('weekly maintenance with the model-allocation audit', () => {
   });
 });
 
+describe('weekly maintenance with the project clean-up', () => {
+  it('runs it before the bug scan and shows its notes and error', async () => {
+    const weekly = vi.fn(async (_folder: string) => ({ notes: ['removed: 2'], error: 'one batch failed' }));
+    const report = await runOnce(deps({ cleanup: { weekly } }));
+    expect(report.steps.map((step) => step.id)).toEqual(['models', 'rules', 'cleanup', 'bugs']);
+    expect(report.steps[2]).toMatchObject({ status: 'failed', notes: ['removed: 2'], error: 'one batch failed' });
+    expect(weekly).toHaveBeenCalledWith(path.join(base, 'improvement', 'maintenance', report.id));
+  });
+});
+
 describe('files a re-check reads', () => {
   let work: string;
   beforeEach(() => {

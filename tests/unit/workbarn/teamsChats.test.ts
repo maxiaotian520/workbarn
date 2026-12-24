@@ -190,6 +190,37 @@ describe('Teams in the Messages service', () => {
     expect(state.messages.filter((row) => row.provider === 'teams')).toHaveLength(2);
   });
 
+  it('announces only what someone else wrote and the user has not read yet', async () => {
+    const chat = (id: string, author: string | null, readAt = '2026-10-29T10:00:00Z') => ({
+      id: '19:one@unq.gbl.spaces',
+      chatType: 'oneOnOne',
+      members: [member('u-me', 'Alex Chen', ME), member('u-j', 'Jordan Kim', 'j@company.example')],
+      viewpoint: { lastMessageReadDateTime: readAt },
+      lastMessagePreview: {
+        id,
+        createdDateTime: '2026-10-29T12:30:00Z',
+        body: { content: 'Hi' },
+        from: author ? { user: { id: author, displayName: author === 'u-me' ? 'Alex Chen' : 'Jordan Kim' } } : null,
+      },
+    });
+    let current = chat('p0', 'u-j');
+    const { service, notify, setNow } = setup(() => JSON.stringify({ value: [current] }));
+    await service.check();
+    setNow('2026-10-29T12:00:00Z');
+    service.markSeen();
+    // The user's own message, a system event, and a message already read in Teams.
+    for (const next of [chat('p1', 'u-me'), chat('p2', null), chat('p3', 'u-j', '2026-10-29T12:30:00Z')]) {
+      current = next;
+      const state = await service.check();
+      expect(notify).not.toHaveBeenCalled();
+      expect(state.newCount).toBe(next.lastMessagePreview.id === 'p3' ? 1 : 0);
+    }
+    current = chat('p4', 'u-j');
+    await service.check();
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0]).toEqual([1, expect.objectContaining({ version: 'p4', from: 'Jordan Kim' })]);
+  });
+
   it('reads a chat and sends a reply to it as plain text', async () => {
     const { service, callTool } = setup(() => CHATS);
     const key = 'outlook-work#teams:19:grp@thread.v2';

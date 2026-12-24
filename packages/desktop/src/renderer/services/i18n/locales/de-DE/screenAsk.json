@@ -17,7 +17,7 @@
     "copying": "Wird kopiert…",
     "copied": "Kopiert – kann eingefügt werden",
     "copyFailed": "Kopieren fehlgeschlagen. Bereich erneut markieren",
-    "done": "Fertig (Esc)",
+    "done": "Fertig (Enter)",
     "save": "In Downloads",
     "saveTooltip": "Diesen Bereich im Ordner „Downloads“ speichern",
     "saved": "Screenshot unter „Downloads“ gespeichert",
@@ -35,9 +35,7 @@
     "noAgents": "Kein Agent verfügbar. Richten Sie zuerst einen in Workbarn ein."
   },
   "settings": {
-    "enable": "KI zum Bildschirm fragen: nur Alt kurz gedrückt halten, um einen Ausschnitt zu fragen",
-    "enableDescription": "Alt gedrückt halten → Rechteck oder Freihandbereich markieren → er wird kopiert und kann eingefügt werden. Danach können Sie dazu fragen (die Antwort schwebt daneben) oder ihn mit „In Downloads“ als Datei behalten. Esc bricht ab",
-    "hold": "Haltedauer",
-    "seconds": "{{count}} s"
+    "enable": "KI zum Bildschirm fragen: zweimal kurz Alt drücken, um einen Ausschnitt zu fragen",
+    "enableDescription": "Zweimal kurz Alt drücken → Rechteck oder Freihandbereich markieren → er wird kopiert und kann eingefügt werden, Enter schließt. Danach können Sie dazu fragen (die Antwort schwebt daneben) oder ihn mit „In Downloads“ als Datei behalten. Esc bricht ab"
   }
 }

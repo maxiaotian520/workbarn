@@ -1,5 +1,6 @@
 import type { TChatConversation } from '@/common/config/storage';
 import type { ImprovementCategory, ImprovementInfo, MaintenanceFinding, PlatformAction } from '@/common/platformTypes';
+import { linkedTeamIdOf } from '@/renderer/pages/conversation/GroupedHistory/utils/linkedTeam';
 
 /** Where conversations of an unknown category are listed. */
 export const FALLBACK_CATEGORY = 'other';
@@ -18,12 +19,6 @@ export const categoryLabel = (category: ImprovementCategory, t: (key: string) =>
 
 export const improvementCategoryOf = (row: TChatConversation): string | undefined => {
   const value = (row.extra as { workbarn_improvement?: unknown } | undefined)?.workbarn_improvement;
-  return typeof value === 'string' && value ? value : undefined;
-};
-
-/** The team that gives a conversation its teammates (stored by 「添加成员」). */
-export const linkedTeamIdOf = (row: { extra?: unknown }): string | undefined => {
-  const value = (row.extra as { workbarn_team_id?: unknown } | undefined)?.workbarn_team_id;
   return typeof value === 'string' && value ? value : undefined;
 };
 

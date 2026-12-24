@@ -66,7 +66,7 @@ export function defaultAgent(lastAgent: string, agents: Assistant[]): string {
  * The selection overlay of one display (`#/screen-ask/select?display=<id>`): kept loaded and hidden until the main
  * process has a screenshot for it. It then shows the frozen screen, dimmed; the user marks a rectangle or draws a
  * loop, and the marked part is copied to the clipboard at once. The card beside it then takes a question for an agent,
- * or saves the part to Downloads. Escape leaves at any point; right-click steps back (the card, then everything).
+ * or saves the part to Downloads; Enter without a question closes with the copy. Escape leaves at any point; right-click steps back (the card, then everything).
  */
 const SelectPage: React.FC = () => {
   const { t } = useTranslation();
@@ -90,6 +90,8 @@ const SelectPage: React.FC = () => {
   const drawnSession = useRef('');
   /** The marked part copied last (each one is copied once). */
   const copied = useRef<Selection | null>(null);
+  /** That copy: whether the picture got onto the clipboard. */
+  const copyJob = useRef<Promise<boolean> | null>(null);
 
   const { data: assistants } = useSWR('assistants.list', () => ipcBridge.assistants.list.invoke());
   const agents = useMemo(() => replyAgents(assistants ?? []), [assistants]);
@@ -107,6 +109,7 @@ const SelectPage: React.FC = () => {
     current.current = null;
     drawnSession.current = '';
     copied.current = null;
+    copyJob.current = null;
   }, []);
 
   useEffect(() => {
@@ -171,25 +174,41 @@ const SelectPage: React.FC = () => {
   const ratio = shot && view.width > 0 ? shot.width / view.width : 1;
   const dipPerPx = shot && view.width > 0 ? shot.bounds.width / view.width : 1;
 
+  /** Puts a marked part on the clipboard and shows how that went; whether it got there. */
+  const copyMarked = useCallback(
+    async (marked: Selection): Promise<boolean> => {
+      if (!shot || !image.current) return false;
+      const show = (state: CopyState): void => {
+        if (copied.current === marked) setCopyState(state);
+      };
+      show('copying');
+      try {
+        const imagePng = cropSelection(image.current, marked, ratio, shot.width, shot.height);
+        await screenAskCopy({ session: shot.session, imagePng, mode: marked.mode });
+        show('copied');
+        return true;
+      } catch (error) {
+        console.warn('[ScreenAsk] copy failed:', error);
+        show('failed');
+        return false;
+      }
+    },
+    [ratio, shot]
+  );
+
   // A finished marking goes to the clipboard by itself; the file in Downloads is only written on request.
   useEffect(() => {
-    if (!shot || !selection || drawing || !image.current || copied.current === selection) return;
+    if (!shot || !selection || drawing || copied.current === selection) return;
     copied.current = selection;
-    setCopyState('copying');
-    const finish = (state: CopyState): void => {
-      if (copied.current === selection) setCopyState(state);
-    };
-    const copy = async (source: HTMLImageElement): Promise<void> => {
-      const imagePng = cropSelection(source, selection, ratio, shot.width, shot.height);
-      await screenAskCopy({ session: shot.session, imagePng, mode: selection.mode });
-    };
-    copy(image.current)
-      .then(() => finish('copied'))
-      .catch((error: unknown) => {
-        console.warn('[ScreenAsk] copy failed:', error);
-        finish('failed');
-      });
-  }, [drawing, ratio, selection, shot]);
+    copyJob.current = copyMarked(selection);
+  }, [copyMarked, drawing, selection, shot]);
+
+  /** Enter or 完成: closes once the marked part is on the clipboard; a copy that failed is tried again first. */
+  const finish = useCallback(async (): Promise<void> => {
+    if (!selection || drawing || sending || saving) return;
+    if (copyState === 'failed') copyJob.current = copyMarked(selection);
+    if ((await copyJob.current) && copied.current === selection) cancel();
+  }, [cancel, copyMarked, copyState, drawing, saving, selection, sending]);
 
   const beginDraw = (event: React.MouseEvent): void => {
     if (event.button !== 0 || !shot || sending || saving) return;
@@ -234,7 +253,7 @@ const SelectPage: React.FC = () => {
     };
   }, [drawing]);
 
-  // Keys: Tab / R / F switch the mode, Escape leaves (what was copied stays on the clipboard).
+  // Keys: Tab / R / F switch the mode, Enter finishes, Escape leaves (what was copied stays on the clipboard).
   useEffect(() => {
     if (!shot) return undefined;
     const onKey = (event: KeyboardEvent): void => {
@@ -246,6 +265,11 @@ const SelectPage: React.FC = () => {
         return;
       }
       if (typing() || event.ctrlKey || event.altKey || event.metaKey) return;
+      if (event.key === 'Enter') {
+        // On a focused button Enter presses that button; a typed question is never thrown away.
+        if (document.activeElement === document.body && !question.trim()) void finish();
+        return;
+      }
       if (event.key === 'Tab') {
         event.preventDefault();
         setMode(otherMode);
@@ -254,7 +278,7 @@ const SelectPage: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [cancel, shot]);
+  }, [cancel, finish, question, shot]);
 
   // The mouse's side buttons switch the mode; their usual back / forward never runs here.
   useEffect(() => {
@@ -368,7 +392,7 @@ const SelectPage: React.FC = () => {
               saving={saving}
               onSave={() => void save()}
               copyState={copyState}
-              onDone={cancel}
+              onDone={() => void finish()}
             />
           )}
         </>

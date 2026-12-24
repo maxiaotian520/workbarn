@@ -17,7 +17,7 @@
     "copying": "Copie…",
     "copied": "Copié, prêt à coller",
     "copyFailed": "Copie impossible. Marquez à nouveau la zone",
-    "done": "Terminé (Échap)",
+    "done": "Terminé (Entrée)",
     "save": "Téléchargements",
     "saveTooltip": "Enregistrer cette zone dans le dossier Téléchargements",
     "saved": "Capture enregistrée dans Téléchargements",
@@ -35,9 +35,7 @@
     "noAgents": "Aucun agent disponible. Configurez-en un dans Workbarn d'abord."
   },
   "settings": {
-    "enable": "Demander à l'IA à propos de l'écran : maintenez seulement Alt un instant pour capturer et demander",
-    "enableDescription": "Maintenez Alt → marquez un rectangle ou une zone à main levée → elle est copiée, prête à coller. Vous pouvez ensuite poser une question (la réponse flotte à côté) ou cliquer sur « Téléchargements » pour garder un fichier. Échap annule",
-    "hold": "Maintien",
-    "seconds": "{{count}} s"
+    "enable": "Demander à l'IA à propos de l'écran : appuyez deux fois sur Alt pour capturer et demander",
+    "enableDescription": "Appuyez deux fois sur Alt → marquez un rectangle ou une zone à main levée → elle est copiée, prête à coller ; Entrée ferme. Vous pouvez ensuite poser une question (la réponse flotte à côté) ou cliquer sur « Téléchargements » pour garder un fichier. Échap annule"
   }
 }

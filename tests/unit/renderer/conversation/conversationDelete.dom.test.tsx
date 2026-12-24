@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
+  removeTeam: vi.fn(),
   emit: vi.fn(),
   navigate: vi.fn(),
   routeId: undefined as string | undefined,
@@ -15,7 +16,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, options?: { name?: string }) => (options?.name ? `${key}:${options.name}` : key),
+    t: (key: string, options?: { name?: string; count?: number }) => {
+      const detail = options?.name ?? options?.count;
+      return detail === undefined ? key : `${key}:${detail}`;
+    },
   }),
 }));
 vi.mock('react-router-dom', async () => ({
@@ -29,7 +33,10 @@ vi.mock('@arco-design/web-react', async (original) => ({
   Modal: { confirm: mocks.confirm },
 }));
 vi.mock('@/common', () => ({
-  ipcBridge: { conversation: { remove: { invoke: mocks.remove }, update: { invoke: vi.fn() } } },
+  ipcBridge: {
+    conversation: { remove: { invoke: mocks.remove }, update: { invoke: vi.fn() } },
+    team: { remove: { invoke: mocks.removeTeam } },
+  },
 }));
 vi.mock('@/renderer/utils/emitter', () => ({ emitter: { emit: mocks.emit } }));
 vi.mock('@/renderer/hooks/chat/useSendBoxDraft', () => ({ requestConversationSendBoxPrefill: vi.fn() }));
@@ -66,8 +73,18 @@ const threaded = {
   model: {},
 } as unknown as TChatConversation;
 
+/** A conversation that gained members: its group chat is a team linked from it. */
+const withTeam = {
+  ...threaded,
+  id: 'grouped',
+  name: 'Group',
+  extra: { workbarn_team_id: 'team-1' },
+} as unknown as TChatConversation;
+const plain = { ...threaded, id: 'plain', name: 'Plain', extra: {} } as unknown as TChatConversation;
+
 beforeEach(() => {
   mocks.remove.mockResolvedValue(true);
+  mocks.removeTeam.mockResolvedValue(undefined);
   mocks.routeId = undefined;
 });
 afterEach(() => {
@@ -97,6 +114,26 @@ describe('deleteConversationThread', () => {
     mocks.remove.mockImplementation(async ({ id }: { id: string }) => id !== 'root');
     await expect(deleteConversationThread(threaded)).rejects.toThrow();
     expect(mocks.emit).not.toHaveBeenCalledWith('chat.history.refresh');
+  });
+
+  it('deletes the group chat of a conversation that gained members, before the list reloads', async () => {
+    await deleteConversationThread(withTeam);
+
+    expect(mocks.removeTeam).toHaveBeenCalledExactlyOnceWith({ id: 'team-1' });
+    const refresh = mocks.emit.mock.calls.findIndex(([event]) => event === 'chat.history.refresh');
+    expect(mocks.removeTeam.mock.invocationCallOrder[0]).toBeLessThan(mocks.emit.mock.invocationCallOrder[refresh]);
+  });
+
+  it('counts as deleted when only the group chat could not be removed', async () => {
+    mocks.removeTeam.mockRejectedValue(new Error('Not found'));
+    expect(await deleteConversationThread(withTeam)).toEqual(['grouped']);
+  });
+
+  it('keeps the group chat when the conversation itself cannot be deleted, and asks for none otherwise', async () => {
+    mocks.remove.mockResolvedValueOnce(false);
+    await expect(deleteConversationThread(withTeam)).rejects.toThrow();
+    await deleteConversationThread(plain);
+    expect(mocks.removeTeam).not.toHaveBeenCalled();
   });
 });
 
@@ -140,6 +177,7 @@ describe('sidebar row delete', () => {
   const actions = () =>
     renderHook(() =>
       useConversationActions({
+        conversations: [],
         batchMode: false,
         selectedConversationIds: new Set(),
         setSelectedConversationIds: vi.fn(),
@@ -181,5 +219,70 @@ describe('sidebar row delete', () => {
 
     await waitFor(() => expect(mocks.message.error).toHaveBeenCalledWith('conversation.history.deleteFailed'));
     expect(mocks.navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('sidebar batch delete', () => {
+  const setSelected = vi.fn();
+  const setBatchMode = vi.fn();
+  const batch = (selected: string[]) =>
+    renderHook(() =>
+      useConversationActions({
+        conversations: [threaded, withTeam, plain],
+        batchMode: true,
+        onBatchModeChange: setBatchMode,
+        selectedConversationIds: new Set(selected),
+        setSelectedConversationIds: setSelected,
+        toggleSelectedConversation: vi.fn(),
+        markAsRead: vi.fn(),
+        markManualUnread: vi.fn(),
+        clearManualUnread: vi.fn(),
+        isManualUnread: () => false,
+      })
+    );
+
+  it('asks first with the number selected, and deletes nothing until confirmed', () => {
+    const { result } = batch(['root', 'plain']);
+    act(() => result.current.handleBatchDelete());
+
+    expect(asked()).toMatchObject({
+      title: 'conversation.history.batchDelete',
+      content: 'conversation.history.batchDeleteConfirm:2',
+    });
+    expect(mocks.remove).not.toHaveBeenCalled();
+  });
+
+  it('only warns when nothing is selected', () => {
+    const { result } = batch([]);
+    act(() => result.current.handleBatchDelete());
+
+    expect(mocks.message.warning).toHaveBeenCalledWith('conversation.history.batchNoSelection');
+    expect(mocks.confirm).not.toHaveBeenCalled();
+  });
+
+  it('deletes the selected conversations with their later parts, and nothing else', async () => {
+    mocks.routeId = 'part-2';
+    const { result } = batch(['root', 'plain']);
+    act(() => result.current.handleBatchDelete());
+    await act(() => asked().onOk());
+
+    expect(mocks.remove.mock.calls.map(([payload]) => payload.id)).toEqual(['part-2', 'part-3', 'root', 'plain']);
+    expect(mocks.removeTeam).not.toHaveBeenCalled();
+    expect(mocks.message.success).toHaveBeenCalledWith('conversation.history.batchDeleteSuccess:2');
+    expect(mocks.navigate).toHaveBeenCalledWith('/');
+    expect(setBatchMode).toHaveBeenCalledWith(false);
+  });
+
+  it('goes on after a failure, and leaves the failed one selected', async () => {
+    mocks.remove.mockImplementation(async ({ id }: { id: string }) => id !== 'grouped');
+    const { result } = batch(['root', 'grouped', 'plain']);
+    act(() => result.current.handleBatchDelete());
+    await act(() => asked().onOk());
+
+    expect(mocks.remove).toHaveBeenCalledWith({ id: 'plain' });
+    expect(mocks.message.success).toHaveBeenCalledWith('conversation.history.batchDeleteSuccess:2');
+    expect(mocks.message.error).toHaveBeenCalledWith('conversation.history.deleteFailed');
+    expect(setSelected).toHaveBeenLastCalledWith(new Set(['grouped']));
+    expect(setBatchMode).not.toHaveBeenCalled();
   });
 });

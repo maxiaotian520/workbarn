@@ -1,38 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Select, Switch } from '@arco-design/web-react';
-import { useTranslation } from 'react-i18next';
-import {
-  SCREEN_ASK_DEFAULT_HOLD_MS,
-  SCREEN_ASK_MAX_HOLD_MS,
-  SCREEN_ASK_MIN_HOLD_MS,
-  type ScreenAskSettings,
-} from '@/common/types/screenAsk';
+import { Switch } from '@arco-design/web-react';
+import type { ScreenAskSettings } from '@/common/types/screenAsk';
 import { readScreenAskSettings, writeScreenAskSettings } from '@renderer/pages/screenAsk/screenAskApi';
 
-/** The hold times offered, shortest to longest. */
-export const HOLD_CHOICES: readonly number[] = [
-  SCREEN_ASK_MIN_HOLD_MS,
-  SCREEN_ASK_DEFAULT_HOLD_MS,
-  800,
-  1000,
-  1500,
-  2000,
-  2500,
-  SCREEN_ASK_MAX_HOLD_MS,
-];
-
-const isSettings = (value: unknown): value is ScreenAskSettings => {
-  const row = value as Partial<ScreenAskSettings> | null;
-  return Boolean(row && typeof row.enabled === 'boolean' && typeof row.holdMs === 'number');
-};
+const isSettings = (value: unknown): value is ScreenAskSettings =>
+  typeof (value as Partial<ScreenAskSettings> | null)?.enabled === 'boolean';
 
 /**
- * 「截图问 AI」: on or off, and how long Alt must be held alone. The main process owns the settings; until it has
- * answered both controls show as loading, never a guessed value. A change that is not stored goes back.
+ * 「截图问 AI」 on or off. The main process owns the setting; until it has answered the switch shows as loading, never
+ * a guessed value. A change that is not stored goes back.
  */
 const ScreenAskSwitch: React.FC = () => {
-  const { t } = useTranslation();
-  const [settings, setSettings] = useState<ScreenAskSettings>({ enabled: true, holdMs: SCREEN_ASK_DEFAULT_HOLD_MS });
+  const [enabled, setEnabled] = useState(true);
   const [resolved, setResolved] = useState(false);
 
   useEffect(() => {
@@ -40,7 +19,7 @@ const ScreenAskSwitch: React.FC = () => {
     readScreenAskSettings()
       .then((value) => {
         if (!active) return;
-        if (isSettings(value)) setSettings(value);
+        if (isSettings(value)) setEnabled(value.enabled);
         setResolved(true);
       })
       .catch(() => {
@@ -51,44 +30,23 @@ const ScreenAskSwitch: React.FC = () => {
     };
   }, []);
 
-  const change = useCallback(
-    (patch: Partial<ScreenAskSettings>) => {
-      const before = settings;
-      setSettings({ ...settings, ...patch });
-      writeScreenAskSettings(patch)
-        .then((stored) => {
-          if (isSettings(stored)) setSettings(stored);
-        })
-        .catch(() => setSettings(before));
-    },
-    [settings]
-  );
+  const change = useCallback((next: boolean) => {
+    setEnabled(next);
+    writeScreenAskSettings({ enabled: next })
+      .then((stored) => {
+        if (isSettings(stored)) setEnabled(stored.enabled);
+      })
+      .catch(() => setEnabled(!next));
+  }, []);
 
   return (
-    <div className='flex items-center gap-8px'>
-      <span className='text-12px text-t-secondary'>{t('screenAsk.settings.hold')}</span>
-      <Select
-        size='small'
-        className='w-96px'
-        value={settings.holdMs}
-        disabled={!resolved || !settings.enabled}
-        onChange={(holdMs: number) => change({ holdMs })}
-        options={HOLD_CHOICES.map((ms) => ({
-          value: ms,
-          label: t('screenAsk.settings.seconds', { count: ms / 1000 }),
-        }))}
-        aria-label={t('screenAsk.settings.hold')}
-        data-testid='screen-ask-hold'
-      />
-      <span className='w-4px' />
-      <Switch
-        checked={settings.enabled}
-        loading={!resolved}
-        disabled={!resolved}
-        onChange={(enabled: boolean) => change({ enabled })}
-        data-testid='screen-ask-switch'
-      />
-    </div>
+    <Switch
+      checked={enabled}
+      loading={!resolved}
+      disabled={!resolved}
+      onChange={change}
+      data-testid='screen-ask-switch'
+    />
   );
 };
 
