@@ -100,7 +100,7 @@ describe('MCP hub', () => {
     expect(hub.route('codex', [session]).extra).toEqual([]);
   });
 
-  it('gives every Claude Code and Codex conversation the always-on connections, sharing one copy', async () => {
+  it('gives every Claude Code, Codex and Gemini (agy) conversation the always-on connections, sharing one copy', async () => {
     const { spec, launches } = fakeServer();
     const look = { ...spec, name: 'shape-viewer' };
     const hub = await startHub([{ ...fakeServer().spec, name: 'extra-tools' }], [], [look]);
@@ -116,6 +116,7 @@ describe('MCP hub', () => {
     expect(fs.readFileSync(launches, 'utf8').trim().split('\n')).toHaveLength(1);
     // A conversation that selected the connection itself keeps its own; other agents get nothing extra.
     expect(hub.route('codex', [look]).extra).toEqual([]);
+    expect(hub.route('antigravity', []).extra).toEqual(codex.extra);
     expect(hub.route('gemini', []).extra).toEqual([]);
   });
 

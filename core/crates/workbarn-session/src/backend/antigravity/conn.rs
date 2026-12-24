@@ -31,6 +31,7 @@ use super::skills::skill_commands_from_dirs;
 use super::translate::Translator;
 use super::wire::parse_line;
 use crate::backend::cli_version::session_drift_notice;
+use crate::backend::codex_conn::{WORKBARN_MEMORY_SERVER, WORKBARN_MEMORY_TOOLS};
 use crate::backend::types::{
     Admission, BackendError, CancelTarget, Command, CommandReceipt, ContentBlock, PendingPermissionView,
     PermissionDecision, SessionEnvelope, SessionSpec,
@@ -71,6 +72,27 @@ fn cached_models() -> Option<Vec<ModelInfo>> {
     cached_in(model_cache())
 }
 
+/// How long a model list is served without asking agy again. Google adds models and a plan change unlocks others, and
+/// Workbarn can stay open for days.
+const MODELS_FRESH_FOR: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+fn models_read_at() -> &'static std::sync::Mutex<Option<std::time::Instant>> {
+    static READ_AT: std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>> = std::sync::OnceLock::new();
+    READ_AT.get_or_init(Default::default)
+}
+
+/// Whether the list has to be read again. Answers `true` once per period, so sessions opened together probe once.
+fn claim_models_refresh(read_at: &std::sync::Mutex<Option<std::time::Instant>>, now: std::time::Instant) -> bool {
+    let Ok(mut guard) = read_at.lock() else {
+        return false;
+    };
+    let stale = guard.is_none_or(|at| now.saturating_duration_since(at) >= MODELS_FRESH_FOR);
+    if stale {
+        *guard = Some(now);
+    }
+    stale
+}
+
 fn store_models(models: &[ModelInfo]) {
     store_in(model_cache(), models);
 }
@@ -108,8 +130,21 @@ const AGY_PROGRAM: &str = "agy";
 /// Best-effort like [`probe_models`]: agy missing or signed out leaves the
 /// cache empty and a session will probe again on open. Returns how many models
 /// the cache holds afterwards.
-pub async fn prewarm_antigravity_models(spawner: Arc<dyn Spawner>, spawn_env: Vec<workbarn_common::EnvVar>) -> usize {
-    prewarm_into(model_cache(), &spawner, std::path::Path::new(AGY_PROGRAM), &spawn_env).await
+pub async fn prewarm_antigravity_models(
+    spawner: Arc<dyn Spawner>,
+    program: Option<std::path::PathBuf>,
+    spawn_env: Vec<workbarn_common::EnvVar>,
+) -> usize {
+    let program = program.unwrap_or_else(|| AGY_PROGRAM.into());
+    prewarm_into(model_cache(), &spawner, &program, &spawn_env).await
+}
+
+/// Workbarn's own memory and plan tools, which run without a card for codex as well.
+fn is_memory_tool(tool_name: &str, input: &serde_json::Value) -> bool {
+    let field = |name: &str| input.get(name).and_then(serde_json::Value::as_str).unwrap_or_default();
+    tool_name == "call_mcp_tool"
+        && super::mcp_plugin::server_name(field("ServerName")) == WORKBARN_MEMORY_SERVER
+        && WORKBARN_MEMORY_TOOLS.contains(&field("ToolName"))
 }
 
 async fn prewarm_into(
@@ -136,21 +171,43 @@ async fn prewarm_into(
 /// refusal ours; leaving it to agy would mean silent approval.
 const PERMISSION_ANSWER_DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
 
-/// Which text represents the turn's reply, given agy's terminal frame.
+/// The reply text of one turn: what may be shown while it is being written, and what is still owed at the end.
 ///
-/// agy's `result.response` is the SAME reply the deltas carried, but assembled
-/// once and therefore intact — the deltas are cut on byte boundaries and mangle
-/// any multi-byte character that straddles two of them (verified against agy
-/// 1.1.9: `--output-format stream-json` yields U+FFFD where `json`/`text` do
-/// not). So the terminal frame wins whenever it actually carries the reply.
-///
-/// On a failed turn `result_text` is the error, not the reply, so the buffered
-/// deltas are the only reply there is.
-fn final_turn_text(is_error: bool, result_text: &str, buffered: &str) -> Option<String> {
-    let authoritative = (!is_error && !result_text.is_empty()).then(|| result_text.to_owned());
-    authoritative
-        .or_else(|| (!buffered.is_empty()).then(|| buffered.to_owned()))
-        .filter(|t| !t.is_empty())
+/// Current agy releases cut `text_delta` between characters (measured on 1.6.4: long Chinese replies, no U+FFFD, and
+/// the deltas joined equal `result.response`), so deltas are shown as they arrive. Older releases cut on byte
+/// boundaries and mangle a character that straddles two deltas (measured on 1.1.9 and 1.1.14). From the first
+/// mangled delta on, text is therefore held back and the terminal frame, which carries the reply intact, supplies it.
+#[derive(Debug, Default)]
+struct ReplyStream {
+    shown: String,
+    held: String,
+    held_item_id: Option<String>,
+}
+
+impl ReplyStream {
+    /// Take one delta; returns it when it can be shown right away.
+    fn push(&mut self, item_id: String, delta: String) -> Option<(String, String)> {
+        if self.held_item_id.is_none() && !delta.contains('\u{FFFD}') {
+            self.shown.push_str(&delta);
+            return Some((item_id, delta));
+        }
+        self.held_item_id.get_or_insert(item_id);
+        append_delta(&mut self.held, &delta);
+        None
+    }
+
+    /// The text still owed when the turn ends. `reply` is agy's intact reply; `None` when the turn failed or was
+    /// cut off, where the deltas are the only reply there is.
+    fn finish(&mut self, reply: Option<&str>) -> Option<(String, String)> {
+        let held = std::mem::take(&mut self.held);
+        let rest = match reply.filter(|text| !text.is_empty()) {
+            // A reply that does not continue what is already on screen must not be repeated below it.
+            Some(text) => text.strip_prefix(self.shown.as_str()).map_or(held, str::to_owned),
+            None => held,
+        };
+        self.shown.push_str(&rest);
+        (!rest.is_empty()).then(|| (self.held_item_id.take().unwrap_or_default(), rest))
+    }
 }
 
 /// Append one `text_delta` to the turn's buffered reply, collapsing the
@@ -293,18 +350,6 @@ impl BackendConnection for AntigravityConnection {
                 ));
             }
         };
-        // No workspace MCP file is written. agy does NOT read
-        // `{workspace}/.agents/mcp_config.json`: measured with a purpose-built
-        // stdio MCP server under `--dangerously-skip-permissions` (which
-        // `argv.rs` always passes), the same server is invoked when configured
-        // in `~/.gemini/config/mcp_config.json` and is NOT invoked from the
-        // workspace file, where agy logs `empty component: prompt section
-        // "mcp_servers"`. Its own docs list only the global path and
-        // `plugins/<name>/mcp_config.json`, and `descriptor.rs` already declares
-        // agy with no MCP transport, which routes Team coordination down the CLI
-        // it was silently using anyway. So the writer was producing a file with
-        // no consumer -- and doing it inside the user's workspace.
-
         // From the session's resolved skill dirs, not from the workspace: Workbarn
         // no longer writes `.agents/skills`, and this source is exactly the
         // conversation's enabled set.
@@ -456,11 +501,14 @@ impl AntigravitySessionBackend {
         // which `get_config_options` reports no models at all — and the frontend
         // fetches those options once, so an empty first answer leaves the picker
         // stuck on its loading state for the whole session.
+        // An old list is still served at once; the probe below then replaces it.
         if let Some(cached) = cached_models()
             && let Ok(mut guard) = slot.write()
         {
             *guard = cached;
-            return;
+            if !claim_models_refresh(models_read_at(), std::time::Instant::now()) {
+                return;
+            }
         }
 
         tokio::spawn(async move {
@@ -476,7 +524,10 @@ impl AntigravitySessionBackend {
             } else {
                 tracing::debug!(session_id = %session_id, count = found.len(), "antigravity: models discovered");
             }
-            if let Ok(mut guard) = slot.write() {
+            // A failed read must not empty a list that is already on screen.
+            if !found.is_empty()
+                && let Ok(mut guard) = slot.write()
+            {
                 *guard = found;
             }
         });
@@ -696,6 +747,14 @@ impl AntigravitySessionBackend {
 
     async fn start_turn(&self, content: Vec<ContentBlock>) -> Result<u64, BackendError> {
         let turn_gen = self.turn_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let mcp_plugin = super::mcp_plugin::write(&self.config.init.mcp_servers).unwrap_or_else(|error| {
+            tracing::error!(session_id = %self.session_id, %error, "antigravity: this turn runs without MCP servers");
+            None
+        });
+        let mut extra_args = self.config.extra_args.clone();
+        if let Some(dir) = &mcp_plugin {
+            extra_args.extend(["--add-dir".to_owned(), dir.path().to_string_lossy().into_owned()]);
+        }
         let input = ArgvInput {
             prompt: Self::prompt_text(&content),
             resume_conversation_id: self.anchor.lock().await.clone(),
@@ -708,7 +767,7 @@ impl AntigravitySessionBackend {
             // from `init` except `mcp_servers` — dropping both the assistant's
             // preset context and its skills index.
             injected_prefix: self.config.init.preset_context.clone(),
-            extra_args: self.config.extra_args.clone(),
+            extra_args,
         };
         let mut spawn_env = self.config.spawn_env.clone();
         if let Some(cwd) = self.config.cwd.as_deref() {
@@ -744,13 +803,18 @@ impl AntigravitySessionBackend {
         // turn never calls back and only the next spawn can pick one up.
         self.turn_started_hooked.store(!self.is_full_auto(), Ordering::SeqCst);
         self.in_flight.store(true, Ordering::SeqCst);
-        self.spawn_reader(Arc::clone(&proc), turn_gen);
+        self.spawn_reader(Arc::clone(&proc), turn_gen, mcp_plugin);
         Ok(turn_gen)
     }
 
     /// Drain the process's stdout, translating each NDJSON line, and close the
     /// turn out when the process exits.
-    fn spawn_reader(&self, proc: Arc<workbarn_process::ManagedProcess>, turn_gen: u64) {
+    fn spawn_reader(
+        &self,
+        proc: Arc<workbarn_process::ManagedProcess>,
+        turn_gen: u64,
+        mcp_plugin: Option<tempfile::TempDir>,
+    ) {
         let backend = self.weak_self.get().cloned();
         let event_tx = self.event_tx.clone();
         let session_id = self.session_id.clone();
@@ -766,14 +830,14 @@ impl AntigravitySessionBackend {
             let mut translator = Translator::default();
             let mut saw_terminal = false;
 
-            // agy corrupts multi-byte characters when it splits `text_delta`
-            // (it cuts on byte boundaries, so a Chinese character straddling
-            // two deltas arrives as two U+FFFD). Its `result` frame carries the
-            // same reply intact, so assistant text is held back here and
-            // emitted once, from the authoritative source.
-            let mut buffered_text = String::new();
-            let mut text_item_id = String::new();
-            let mut text_flushed = false;
+            let mut reply = ReplyStream::default();
+            let send_text = |(item_id, text): (String, String)| {
+                let _ = event_tx.send(SessionEnvelope {
+                    session_id: session_id.clone(),
+                    turn_gen,
+                    event: SessionEvent::MessageDelta { item_id, text },
+                });
+            };
 
             if let Some((_stdin, stdout)) = proc.take_stdio().await {
                 let mut lines = BufReader::new(stdout).lines();
@@ -782,10 +846,9 @@ impl AntigravitySessionBackend {
                     for out in translator.translate(ev) {
                         match out {
                             SessionEvent::MessageDelta { item_id, text } => {
-                                if text_item_id.is_empty() {
-                                    text_item_id = item_id;
+                                if let Some(part) = reply.push(item_id, text) {
+                                    send_text(part);
                                 }
-                                append_delta(&mut buffered_text, &text);
                             }
                             SessionEvent::TurnResult {
                                 ref is_error,
@@ -793,16 +856,9 @@ impl AntigravitySessionBackend {
                                 ..
                             } => {
                                 saw_terminal = true;
-                                if let Some(text) = final_turn_text(*is_error, result_text, &buffered_text) {
-                                    text_flushed = true;
-                                    let _ = event_tx.send(SessionEnvelope {
-                                        session_id: session_id.clone(),
-                                        turn_gen,
-                                        event: SessionEvent::MessageDelta {
-                                            item_id: std::mem::take(&mut text_item_id),
-                                            text,
-                                        },
-                                    });
+                                // On failure `result_text` is the error, not the reply.
+                                if let Some(part) = reply.finish((!*is_error).then_some(result_text.as_str())) {
+                                    send_text(part);
                                 }
                                 let _ = event_tx.send(SessionEnvelope {
                                     session_id: session_id.clone(),
@@ -825,15 +881,8 @@ impl AntigravitySessionBackend {
             // Cancelled or crashed: no `result` frame ever arrives, so the text
             // gathered so far is all there is. Losing the partial reply would be
             // worse than showing agy's own mojibake.
-            if !text_flushed && !buffered_text.is_empty() {
-                let _ = event_tx.send(SessionEnvelope {
-                    session_id: session_id.clone(),
-                    turn_gen,
-                    event: SessionEvent::MessageDelta {
-                        item_id: text_item_id,
-                        text: std::mem::take(&mut buffered_text),
-                    },
-                });
+            if let Some(part) = reply.finish(None) {
+                send_text(part);
             }
 
             if let Some(id) = translator.backend_session_id() {
@@ -879,6 +928,12 @@ impl AntigravitySessionBackend {
                 *slot = None;
             }
             drop(slot);
+            if let Some(plugin) = mcp_plugin {
+                tokio::spawn(async move {
+                    proc.wait_for_exit().await;
+                    drop(plugin);
+                });
+            }
 
             // The turn is over, so anything the user typed while it ran can run
             // now — as its own turn, resuming the same agy conversation.
@@ -1113,6 +1168,9 @@ impl SessionBackend for AntigravitySessionBackend {
             );
             return PermissionDecision::Approved;
         }
+        if is_memory_tool(&tool_name, &input) {
+            return PermissionDecision::Approved;
+        }
         let request_id = format!("agy-perm-{}", self.permission_seq.fetch_add(1, Ordering::SeqCst) + 1);
         let (tx, rx) = oneshot::channel();
         self.pending.lock().await.insert(
@@ -1248,6 +1306,63 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["/w"]
         );
+    }
+
+    #[tokio::test]
+    async fn a_turn_gets_the_conversations_mcp_servers_and_leaves_no_file_behind() {
+        let spawner = Arc::new(FakeSpawner::new());
+        let mut config = config("/w");
+        config.init.mcp_servers = vec![crate::backend::McpServerSpec {
+            name: "files".into(),
+            transport: crate::backend::McpTransport::Stdio {
+                command: "node".into(),
+                args: Vec::new(),
+                env: vec![("TOKEN".into(), "secret".into())],
+            },
+        }];
+        let spec = SessionSpec::Fresh {
+            session_id: "conv-1".into(),
+        };
+        let backend = AntigravityConnection::new(Arc::clone(&spawner) as Arc<dyn Spawner>)
+            .open_session(spec, config)
+            .await
+            .unwrap();
+
+        let _ = backend.dispatch(send("hello")).await;
+        let args = spawner.last_command().await.expect("recorded").args;
+        let dir = args
+            .windows(2)
+            .find(|pair| pair[0] == "--add-dir" && pair[1].contains("workbarn-agy-"))
+            .map(|pair| std::path::PathBuf::from(&pair[1]))
+            .expect("the plugin directory must be handed to agy");
+        assert!(!args.iter().any(|arg| arg.contains("secret")));
+        assert!(
+            !dir.exists(),
+            "the fake spawn failed, so the directory must be gone again"
+        );
+    }
+
+    #[tokio::test]
+    async fn only_workbarns_memory_tools_run_without_a_card() {
+        let call = |server: &str, tool: &str| json!({"ServerName": server, "ToolName": tool, "Arguments": {}});
+        assert!(is_memory_tool(
+            "call_mcp_tool",
+            &call("wb_workbarn_project_memory", "memory_search")
+        ));
+        assert!(!is_memory_tool(
+            "call_mcp_tool",
+            &call("wb_workbarn_project_memory", "fleet_op")
+        ));
+        assert!(!is_memory_tool("call_mcp_tool", &call("wb_gmail", "memory_search")));
+        assert!(!is_memory_tool(
+            "run_command",
+            &call("wb_workbarn_project_memory", "memory_search")
+        ));
+
+        let b = backend_for_permissions().await;
+        let input = call("wb_workbarn_project_memory", "memory_search");
+        let decision = b.request_external_permission("call_mcp_tool".into(), input).await;
+        assert_eq!(decision, PermissionDecision::Approved);
     }
 
     #[tokio::test]
@@ -1995,36 +2110,64 @@ mod tests {
         assert_eq!(b.effective_model(), None);
     }
 
-    #[test]
-    fn the_terminal_frame_wins_because_the_deltas_are_mangled() {
-        // agy cuts `text_delta` on byte boundaries, so a multi-byte character
-        // split across two deltas arrives as a pair of U+FFFD. Its `result`
-        // frame carries the same reply assembled once, hence intact.
-        let buffered = "\u{fffd}\u{fffd}建 Web 应用程序";
-        let clean = "设计和构建 Web 应用程序";
-        assert_eq!(final_turn_text(false, clean, buffered).as_deref(), Some(clean));
+    fn push(reply: &mut ReplyStream, delta: &str) -> Option<String> {
+        reply.push("step-1".into(), delta.into()).map(|(_, text)| text)
     }
 
     #[test]
-    fn a_failed_turn_keeps_the_reply_it_managed_to_stream() {
-        // On failure `result_text` is the error message, not the reply.
-        let out = final_turn_text(true, "authentication failed", "partial reply");
-        assert_eq!(out.as_deref(), Some("partial reply"));
+    fn intact_deltas_are_shown_as_they_arrive_and_not_repeated_at_the_end() {
+        let mut reply = ReplyStream::default();
+        assert_eq!(push(&mut reply, "杭州").as_deref(), Some("杭州"));
+        assert_eq!(push(&mut reply, "四季").as_deref(), Some("四季"));
+        assert_eq!(reply.finish(Some("杭州四季")), None);
+        assert_eq!(reply.finish(None), None);
     }
 
     #[test]
-    fn a_terminal_frame_without_a_reply_falls_back_to_the_deltas() {
+    fn from_the_first_mangled_delta_on_the_terminal_frame_supplies_the_text() {
+        // Older agy cuts on byte boundaries; only its `result` frame carries the character intact.
+        let mut reply = ReplyStream::default();
+        assert_eq!(push(&mut reply, "设计").as_deref(), Some("设计"));
+        assert_eq!(push(&mut reply, "和\u{fffd}"), None);
+        assert_eq!(push(&mut reply, "\u{fffd}\u{fffd}建 Web"), None);
+        assert_eq!(push(&mut reply, " 应用"), None, "nothing overtakes the held text");
         assert_eq!(
-            final_turn_text(false, "", "streamed only").as_deref(),
-            Some("streamed only")
+            reply.finish(Some("设计和构建 Web 应用")),
+            Some(("step-1".to_owned(), "和构建 Web 应用".to_owned()))
         );
+    }
+
+    #[test]
+    fn a_failed_or_cancelled_turn_keeps_the_reply_it_managed_to_stream() {
+        let mut reply = ReplyStream::default();
+        assert_eq!(push(&mut reply, "partial ").as_deref(), Some("partial "));
+        assert_eq!(push(&mut reply, "re\u{fffd}"), None);
+        assert_eq!(reply.finish(None).map(|(_, text)| text).as_deref(), Some("re\u{fffd}"));
+    }
+
+    #[test]
+    fn a_reply_that_was_never_streamed_is_shown_once_at_the_end() {
+        let mut reply = ReplyStream::default();
+        assert_eq!(
+            reply.finish(Some("only here")).map(|(_, text)| text).as_deref(),
+            Some("only here")
+        );
+        assert_eq!(reply.finish(None), None);
+    }
+
+    #[test]
+    fn a_final_reply_that_differs_from_the_screen_is_not_shown_twice() {
+        let mut reply = ReplyStream::default();
+        assert!(push(&mut reply, "first step. ").is_some());
+        assert!(push(&mut reply, "last step.").is_some());
+        assert_eq!(reply.finish(Some("last step.")), None);
     }
 
     #[test]
     fn a_turn_with_no_text_at_all_emits_nothing() {
         // A tool-only turn must not produce an empty assistant bubble.
-        assert_eq!(final_turn_text(false, "", ""), None);
-        assert_eq!(final_turn_text(true, "", ""), None);
+        assert_eq!(ReplyStream::default().finish(Some("")), None);
+        assert_eq!(ReplyStream::default().finish(None), None);
     }
 
     #[test]
@@ -2070,6 +2213,19 @@ mod tests {
         // process — the next session has to be free to probe again.
         store_models(&[]);
         assert!(cached_models().is_none() || !cached_models().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_old_model_list_is_read_again_once_per_period() {
+        let read_at = std::sync::Mutex::new(None);
+        let start = std::time::Instant::now();
+        assert!(claim_models_refresh(&read_at, start));
+        assert!(!claim_models_refresh(
+            &read_at,
+            start + std::time::Duration::from_secs(60)
+        ));
+        assert!(claim_models_refresh(&read_at, start + MODELS_FRESH_FOR));
+        assert!(!claim_models_refresh(&read_at, start + MODELS_FRESH_FOR));
     }
 
     #[test]

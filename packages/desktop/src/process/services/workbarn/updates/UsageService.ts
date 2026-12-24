@@ -36,6 +36,8 @@ export const CLAUDE_USAGE_ARGS = [
 const TIMEOUT_MS = 60_000;
 /** Cache key of the Cursor CLI's login (the other keys are `claude`, `codex` and extra-account folders). */
 const CURSOR_KEY = 'cursor';
+/** Cache key of the Antigravity CLI's Google login, which the Gemini card shows. */
+const GEMINI_KEY = 'gemini';
 
 type RpcCall = { method: string; params?: Record<string, unknown> };
 /** An extra login: its CLI, and the variable that points the CLI at its config folder. */
@@ -48,6 +50,8 @@ type Deps = {
   now: () => Date;
   /** Gemini CLI's home: `GEMINI_CLI_HOME` or the user folder, as in the CLI itself; `.gemini` lives inside it. */
   geminiHome: () => string;
+  /** The Antigravity CLI (`agy`), which serves Gemini, or null when it is not installed. */
+  antigravityCli: () => string | null;
   /** Workbarn's launcher of the Cursor CLI, or null when Cursor is not set up here (then it has no card). */
   cursorLauncher: () => string | null;
 };
@@ -221,6 +225,50 @@ export function parseCodexRateLimits(result: unknown): Pick<CliUsage, 'windows' 
   return { windows, credits };
 }
 
+/** The Antigravity CLI where its official installer puts it, or on PATH. */
+export function antigravityPath(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string | null {
+  const windows = process.platform === 'win32';
+  const file = windows ? 'agy.exe' : 'agy';
+  const installed = windows
+    ? path.join(env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'agy', 'bin')
+    : path.join(home, '.local', 'bin');
+  const folders = [installed, ...(env.PATH || '').split(path.delimiter).filter(Boolean)];
+  return folders.map((folder) => path.join(folder, file)).find((candidate) => fs.existsSync(candidate)) ?? null;
+}
+
+/** Account of `agy login --status`, e.g. `Signed in as me@gmail.com (Google OAuth).` */
+export function parseAntigravityAccount(output: string): Pick<CliUsage, 'loggedIn' | 'email' | 'method'> {
+  const match = /signed in as (\S+@\S+?)(?:\s+\(([^)]+)\))?\.?\s*$/im.exec(output);
+  return { loggedIn: Boolean(match), email: match?.[1] ?? null, method: text(match?.[2]) };
+}
+
+/**
+ * Limits of `agy usage --json`. Each model group has a 5-hour and a weekly bucket reporting what REMAINS. The Gemini
+ * group fills the normal session and week rows; other groups (Claude) are labelled with their name.
+ */
+export function parseAntigravityUsage(output: string): CliUsageWindow[] {
+  const groups = record(record(record(JSON.parse(output)).command).data).groups;
+  const windows: CliUsageWindow[] = [];
+  for (const group of (Array.isArray(groups) ? groups : []).map(record)) {
+    const buckets = (Array.isArray(group.buckets) ? group.buckets : []).map(record);
+    for (const bucket of buckets) {
+      if (typeof bucket.remaining_fraction !== 'number') continue;
+      const weekly = bucket.window === 'weekly';
+      const gemini = String(bucket.id ?? '').startsWith('gemini-');
+      windows.push({
+        kind: gemini ? (weekly ? 'week' : 'session') : 'window',
+        label: gemini ? '' : [text(group.name), weekly ? '7 d' : text(bucket.window)].filter(Boolean).join(' · '),
+        minutes: weekly ? 10080 : 300,
+        usedPercent: Math.round((1 - bucket.remaining_fraction) * 1000) / 10,
+        resetsAt: text(bucket.reset_time),
+      });
+    }
+  }
+  // The shorter window first, as on the other cards.
+  const order = (row: CliUsageWindow): number => (row.kind === 'window' ? 2 : 0) + (row.minutes === 300 ? 0 : 1);
+  return windows.toSorted((a, b) => order(a) - order(b));
+}
+
 /** Gemini CLI's `security.auth.selectedType` values (its AuthType enum) shown as the sign-in method. */
 const GEMINI_METHODS: Record<string, string> = {
   'oauth-personal': 'Google',
@@ -344,6 +392,7 @@ export class UsageService {
       rpc: codexAppServerRpc,
       now: () => new Date(),
       geminiHome: () => text(process.env.GEMINI_CLI_HOME) ?? os.homedir(),
+      antigravityCli: () => antigravityPath(),
       cursorLauncher: () => {
         const launcher = path.join(stateRoot, '..', 'cli-home', 'cursor', 'workbarn-cursor-agent.cmd');
         return fs.existsSync(launcher) ? launcher : null;
@@ -358,12 +407,14 @@ export class UsageService {
    */
   async read(force = false): Promise<CliUsageState> {
     const launcher = this.deps.cursorLauncher();
-    const [claude, codex, cursor] = await Promise.all([
+    const agy = this.deps.antigravityCli();
+    const [claude, codex, gemini, cursor] = await Promise.all([
       this.get('claude', () => this.claude(), force),
       this.get('codex', () => this.codex(), force),
+      agy ? this.get(GEMINI_KEY, () => this.antigravity(agy), force) : this.gemini(),
       launcher ? this.get(CURSOR_KEY, () => this.cursor(launcher), force) : undefined,
     ]);
-    return { claude, codex, gemini: this.gemini(), ...(cursor ? { cursor } : {}) };
+    return { claude, codex, gemini, ...(cursor ? { cursor } : {}) };
   }
 
   /** Usage of one extra account: the same CLI calls, pointed at that account's config folder. */
@@ -406,9 +457,11 @@ export class UsageService {
   /** Reads every login whose usage is due, and forgets extra accounts that no longer exist. */
   async refreshDue(accounts: UsageAccount[]): Promise<void> {
     const launcher = this.deps.cursorLauncher();
+    const agy = this.deps.antigravityCli();
     const readers = new Map<string, () => Promise<CliUsage>>([
       ['claude', () => this.claude()],
       ['codex', () => this.codex()],
+      ...(agy ? [[GEMINI_KEY, () => this.antigravity(agy)] as [string, () => Promise<CliUsage>]] : []),
       ...(launcher ? [[CURSOR_KEY, () => this.cursor(launcher)] as [string, () => Promise<CliUsage>]] : []),
       ...accounts.map((account): [string, () => Promise<CliUsage>] => [
         accountKey(account.dir),
@@ -515,7 +568,27 @@ export class UsageService {
     return usage;
   }
 
-  /** Local files only: no process is started and no request is sent. */
+  /** Two local commands of the Antigravity CLI: neither starts a conversation nor uses any quota. */
+  private async antigravity(command: string): Promise<CliUsage> {
+    const usage = blank('gemini', this.deps.now().toISOString());
+    try {
+      fs.mkdirSync(this.scratch, { recursive: true });
+      const options = { timeout: TIMEOUT_MS, env: cliEnv() };
+      // Signed out, `login --status` exits 1.
+      const status = await this.deps.run(command, ['login', '--status'], this.scratch, {
+        ...options,
+        okExitCodes: [1],
+      });
+      Object.assign(usage, parseAntigravityAccount(status));
+      if (!usage.loggedIn) return usage;
+      usage.windows = parseAntigravityUsage(await this.deps.run(command, ['usage', '--json'], this.scratch, options));
+    } catch (error) {
+      usage.error = message(error);
+    }
+    return usage;
+  }
+
+  /** Gemini CLI, used when Antigravity is not installed. Local files only: no process and no request. */
   private gemini(): CliUsage {
     const usage = blank('gemini', this.deps.now().toISOString());
     try {

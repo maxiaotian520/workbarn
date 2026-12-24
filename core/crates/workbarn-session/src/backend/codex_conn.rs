@@ -667,8 +667,8 @@ enum HandshakeMode<'a> {
 /// against `codex mcp add` TOML output). DISTINCT from the ACP wire: codex stdio
 /// Workbarn's project-memory MCP server (attached to every conversation) and the tools that are approved up front.
 /// Only memory and plan tools: anything that acts outside the memory (e.g. fleet tools) still asks.
-const WORKBARN_MEMORY_SERVER: &str = "workbarn_project_memory";
-const WORKBARN_MEMORY_TOOLS: &[&str] = &[
+pub(super) const WORKBARN_MEMORY_SERVER: &str = "workbarn_project_memory";
+pub(super) const WORKBARN_MEMORY_TOOLS: &[&str] = &[
     "memory_search",
     "memory_browse",
     "memory_get_details",

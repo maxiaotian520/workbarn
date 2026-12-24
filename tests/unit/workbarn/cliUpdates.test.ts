@@ -19,6 +19,8 @@ import {
   parseCodexRateLimits,
   cliEnv,
   parseCursorAbout,
+  parseAntigravityAccount,
+  parseAntigravityUsage,
   readGeminiAccount,
   UsageService,
   CLAUDE_USAGE_ARGS,
@@ -497,7 +499,7 @@ describe('CLI usage and accounts', () => {
       throw new Error('Codex app-server timed out.');
     });
     try {
-      const usage = new UsageService(dir, { run, rpc, now: () => now });
+      const usage = new UsageService(dir, { run, rpc, now: () => now, antigravityCli: () => null });
       const first = await usage.read();
       expect(first.claude).toMatchObject({ loggedIn: true, plan: 'max', error: null });
       expect(first.claude.windows).toHaveLength(3);
@@ -524,7 +526,7 @@ describe('CLI usage and accounts', () => {
     const run = vi.fn(async () => JSON.stringify({ loggedIn: false }));
     const rpc = vi.fn(async () => [{ account: null }, {}]);
     try {
-      const state = await new UsageService(dir, { run, rpc }).read();
+      const state = await new UsageService(dir, { run, rpc, antigravityCli: () => null }).read();
       expect(run).toHaveBeenCalledTimes(1);
       expect(state.claude.loggedIn).toBe(false);
       expect(state.codex).toMatchObject({ loggedIn: false, windows: [], error: null });
@@ -548,7 +550,8 @@ describe('usage kept up to date in the background', () => {
     { account: { email: 'c@example.com', type: 'chatgpt' } },
     { rateLimits: { primary: { usedPercent: 5, windowDurationMins: 300 } } },
   ]);
-  const service = (): UsageService => new UsageService(dir, { run, rpc, now: () => new Date(now) });
+  const service = (): UsageService =>
+    new UsageService(dir, { run, rpc, now: () => new Date(now), antigravityCli: () => null });
   const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
   const week = async (usage: UsageService): Promise<number> => (await usage.read()).claude.windows[0].usedPercent;
 
@@ -680,6 +683,66 @@ describe('usage kept up to date in the background', () => {
   });
 });
 
+describe('Antigravity (Gemini) on the usage page', () => {
+  // Captured from agy 1.6.4 (descriptions left out).
+  const usageJson = JSON.stringify({
+    status: 'SUCCESS',
+    command: {
+      name: 'usage',
+      data: {
+        groups: [
+          {
+            name: 'Gemini Models',
+            buckets: [
+              { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.75, reset_time: '2026-12-31T06:58:21Z' },
+              {
+                id: 'gemini-5h',
+                window: '5h',
+                remaining_fraction: 0.9993800520896912,
+                reset_time: '2026-12-24T11:58:21Z',
+              },
+            ],
+          },
+          { name: 'Claude and GPT models', buckets: [{ id: '3p-weekly', window: 'weekly', remaining_fraction: 1 }] },
+        ],
+      },
+    },
+  });
+
+  it('reads the account and turns what remains into what is used', () => {
+    expect(parseAntigravityAccount('Signed in as me@gmail.com (Google OAuth).\n')).toEqual({
+      loggedIn: true,
+      email: 'me@gmail.com',
+      method: 'Google OAuth',
+    });
+    expect(parseAntigravityAccount("Error: not signed in; run 'agy login' to sign in").loggedIn).toBe(false);
+    expect(parseAntigravityUsage(usageJson)).toEqual([
+      { kind: 'session', label: '', minutes: 300, usedPercent: 0.1, resetsAt: '2026-12-24T11:58:21Z' },
+      { kind: 'week', label: '', minutes: 10080, usedPercent: 25, resetsAt: '2026-12-31T06:58:21Z' },
+      { kind: 'window', label: 'Claude and GPT models · 7 d', minutes: 10080, usedPercent: 0, resetsAt: null },
+    ]);
+    expect(parseAntigravityUsage('{}')).toEqual([]);
+  });
+
+  it('asks an installed Antigravity CLI and does not ask for limits while signed out', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workbarn-agy-usage-'));
+    let status = 'Signed in as me@gmail.com (Google OAuth).';
+    const run = vi.fn(async (_command: string, args: string[]) => (args[0] === 'usage' ? usageJson : status));
+    const rpc = vi.fn(async (): Promise<unknown[]> => [{}, {}]);
+    try {
+      const service = new UsageService(dir, { run, rpc, antigravityCli: () => 'agy', cursorLauncher: () => null });
+      expect((await service.read()).gemini).toMatchObject({ loggedIn: true, email: 'me@gmail.com', error: null });
+      expect((await service.read()).gemini?.windows).toHaveLength(3);
+      status = 'not signed in';
+      run.mockClear();
+      expect((await service.read(true)).gemini).toMatchObject({ loggedIn: false, windows: [] });
+      expect(run.mock.calls.filter(([, args]) => args[0] === 'usage')).toHaveLength(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('Gemini CLI account on the usage page', () => {
   const settings = (selectedType: string): string => JSON.stringify({ security: { auth: { selectedType } } });
   const signedIn = { settings: settings('oauth-personal'), accounts: JSON.stringify({ active: 'me@gmail.com' }) };
@@ -727,7 +790,12 @@ describe('Gemini CLI account on the usage page', () => {
     const rpc = vi.fn(async () => [{ account: null }, {}]);
     const readFile = vi.spyOn(fs, 'readFileSync');
     try {
-      const state = await new UsageService(dir, { run, rpc, geminiHome: () => home }).read();
+      const state = await new UsageService(dir, {
+        run,
+        rpc,
+        geminiHome: () => home,
+        antigravityCli: () => null,
+      }).read();
       expect(state.gemini).toMatchObject({ engine: 'gemini', loggedIn: true, email: 'me@gmail.com', method: 'Google' });
       expect(JSON.stringify(state)).not.toContain('secret');
       expect(readFile.mock.calls.some(([file]) => String(file).endsWith('oauth_creds.json'))).toBe(false);
@@ -772,7 +840,13 @@ describe('Cursor (Grok Build) account on the usage page', () => {
     );
     const rpc = vi.fn(async () => [{ account: null }, {}]);
     try {
-      const service = new UsageService(dir, { run, rpc, geminiHome: () => dir, cursorLauncher: () => launcher });
+      const service = new UsageService(dir, {
+        run,
+        rpc,
+        geminiHome: () => dir,
+        antigravityCli: () => null,
+        cursorLauncher: () => launcher,
+      });
       const state = await service.read();
       expect(state.cursor).toMatchObject({ engine: 'cursor', loggedIn: true, plan: 'Ultra', windows: [] });
       expect(JSON.stringify(state)).not.toContain('do-not-show');
@@ -806,13 +880,20 @@ describe('Cursor (Grok Build) account on the usage page', () => {
         run: vi.fn(async () => JSON.stringify({ loggedIn: false })),
         rpc,
         geminiHome: () => dir,
+        antigravityCli: () => null,
       });
       expect((await none.read()).cursor).toBeUndefined();
       const run = vi.fn(async (_command: string, args: string[]) => {
         if (args.includes('about')) throw new Error('boom');
         return JSON.stringify({ loggedIn: false });
       });
-      const failing = new UsageService(dir, { run, rpc, geminiHome: () => dir, cursorLauncher: () => 'x.cmd' });
+      const failing = new UsageService(dir, {
+        run,
+        rpc,
+        geminiHome: () => dir,
+        antigravityCli: () => null,
+        cursorLauncher: () => 'x.cmd',
+      });
       expect((await failing.read(true)).cursor).toMatchObject({ loggedIn: false, error: 'boom' });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

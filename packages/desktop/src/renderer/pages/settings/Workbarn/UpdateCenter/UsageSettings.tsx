@@ -16,11 +16,10 @@ const USAGE_POLL_MS = 60_000;
 const NAMES: Record<UsageEngine, string> = {
   claude: 'Claude Code',
   codex: 'Codex',
-  gemini: 'Gemini CLI',
+  gemini: 'Gemini (Antigravity)',
   cursor: CURSOR_DISPLAY_NAME,
 };
-// Gemini CLI signs in from its own first run (or `/auth` inside it); it has no separate login command.
-const GEMINI_LOGIN_COMMAND = 'gemini';
+const GEMINI_LOGIN_COMMAND = 'agy login';
 const CURSOR_LOGIN_COMMAND = 'cursor-agent login';
 
 const fetchUsage = async (force = false): Promise<CliUsageState | undefined> =>

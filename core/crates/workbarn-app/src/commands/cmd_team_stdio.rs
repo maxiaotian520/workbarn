@@ -22,8 +22,13 @@ use crate::commands::error::{CliBoundaryCode, CliBoundaryError, missing_env, par
 use workbarn_api_types::TeamMcpStdioConfig;
 use workbarn_team::mcp::protocol::{read_frame, write_frame};
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{CallToolResult, Content, ListToolsResult, Tool};
-use rmcp::{schemars, service::ServiceExt, tool, tool_router, transport};
+use rmcp::model::{
+    CallToolResult, ClientJsonRpcMessage, ClientRequest, Content, ErrorCode, ErrorData, ListToolsResult,
+    ServerJsonRpcMessage, Tool,
+};
+use rmcp::transport::async_rw::AsyncRwTransport;
+use rmcp::transport::{self, Transport};
+use rmcp::{RoleServer, schemars, service::ServiceExt, tool, tool_router};
 use serde::Deserialize;
 use tokio::net::TcpStream;
 
@@ -51,7 +56,8 @@ pub async fn run_team_stdio() -> ExitCode {
         slot_id: env.slot_id,
     };
 
-    let transport = transport::io::stdio();
+    let (stdin, stdout) = transport::io::stdio();
+    let transport = ProbeTolerantTransport::new(AsyncRwTransport::new(stdin, stdout));
     match server.serve(transport).await {
         Ok(peer) => {
             if let Err(_e) = peer.waiting().await {
@@ -75,6 +81,63 @@ pub async fn run_team_stdio() -> ExitCode {
             eprintln!("{}", err.stderr_line());
             err.exit_code()
         }
+    }
+}
+
+/// Answers requests that arrive before `initialize` with "method not found".
+///
+/// Clients of the 2026 protocol (agy 1.6.4) first probe with `server/discover` and fall back to `initialize` on that
+/// error. rmcp 1.7 ends the session on any first request but `initialize` or `ping`, which left agy without team tools.
+struct ProbeTolerantTransport<T> {
+    inner: T,
+    initialized: bool,
+}
+
+impl<T> ProbeTolerantTransport<T> {
+    fn new(inner: T) -> Self {
+        Self {
+            inner,
+            initialized: false,
+        }
+    }
+}
+
+impl<T: Transport<RoleServer>> Transport<RoleServer> for ProbeTolerantTransport<T> {
+    type Error = T::Error;
+
+    fn send(
+        &mut self,
+        item: ServerJsonRpcMessage,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send + 'static {
+        self.inner.send(item)
+    }
+
+    async fn receive(&mut self) -> Option<ClientJsonRpcMessage> {
+        loop {
+            let message = self.inner.receive().await?;
+            if self.initialized {
+                return Some(message);
+            }
+            let ClientJsonRpcMessage::Request(request) = &message else {
+                return Some(message);
+            };
+            match &request.request {
+                ClientRequest::InitializeRequest(_) => {
+                    self.initialized = true;
+                    return Some(message);
+                }
+                ClientRequest::PingRequest(_) => return Some(message),
+                _ => {
+                    let error = ErrorData::new(ErrorCode::METHOD_NOT_FOUND, "Method not found", None);
+                    let reply = ServerJsonRpcMessage::error(error, Some(request.id.clone()));
+                    self.inner.send(reply).await.ok()?;
+                }
+            }
+        }
+    }
+
+    fn close(&mut self) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        self.inner.close()
     }
 }
 
@@ -769,6 +832,53 @@ mod tests {
 
     fn first_text(result: &CallToolResult) -> &str {
         result.content[0].as_text().expect("text content").text.as_str()
+    }
+
+    /// The exchange recorded from agy 1.6.4: a `server/discover` probe, then the classic handshake.
+    #[tokio::test]
+    async fn a_probe_before_initialize_does_not_end_the_session() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        let (server_read, server_write) = tokio::io::split(server);
+        let session = tokio::spawn(async move {
+            let service = TeamStdioServer {
+                port: 1,
+                token: "tok".into(),
+                slot_id: "slot-a".into(),
+            };
+            let transport = ProbeTolerantTransport::new(AsyncRwTransport::new(server_read, server_write));
+            service.serve(transport).await.expect("the handshake completes").waiting().await
+        });
+
+        let (client_read, mut client_write) = tokio::io::split(client);
+        let mut replies = BufReader::new(client_read).lines();
+        let mut ask = async |message: serde_json::Value| -> serde_json::Value {
+            client_write.write_all(format!("{message}\n").as_bytes()).await.unwrap();
+            if message.get("id").is_none() {
+                return serde_json::Value::Null;
+            }
+            let line = tokio::time::timeout(std::time::Duration::from_secs(5), replies.next_line()).await;
+            serde_json::from_str(&line.expect("a reply in time").unwrap().expect("an open session")).unwrap()
+        };
+
+        let probe = ask(json!({"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": {"_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28"
+        }}}))
+        .await;
+        assert_eq!(probe["id"], 1);
+        assert_eq!(probe["error"]["code"], -32601);
+
+        let initialized = ask(json!({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "agy", "version": "1"}
+        }}))
+        .await;
+        assert!(initialized["result"]["capabilities"].is_object(), "{initialized}");
+
+        ask(json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).await;
+        let ping = ask(json!({"jsonrpc": "2.0", "id": 3, "method": "ping"})).await;
+        assert!(ping["result"].is_object(), "the session stays open: {ping}");
+        session.abort();
     }
 
     #[test]

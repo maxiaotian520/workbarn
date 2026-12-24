@@ -376,7 +376,8 @@ impl AppServices {
                         value: entry.value.clone(),
                     })
                     .collect();
-                let count = workbarn_session::prewarm_antigravity_models(spawner, env).await;
+                let program = workbarn_ai_agent::session_agent::resolve_session_cli_program("agy", &meta);
+                let count = workbarn_session::prewarm_antigravity_models(spawner, program, env).await;
                 tracing::info!(count, "startup: antigravity model list prewarmed");
             });
         }

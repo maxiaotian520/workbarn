@@ -220,7 +220,7 @@ let hub: McpHub | null = null;
  * Starts Workbarn's MCP hub and publishes its address to WorkbarnCore (inherited env), then starts the user's Claude
  * Code stdio servers in the background so the first conversation finds them running. `data/platform/mcp-hub.json`:
  * `{"exclude": ["name", …]}` keeps servers out of the hub (they then start per conversation as before);
- * `{"always": ["name", …]}` gives every Claude Code and Codex conversation those Settings → Tools connections,
+ * `{"always": ["name", …]}` gives every Claude Code, Codex and Gemini conversation those Settings → Tools connections,
  * whatever the conversation selected (read on each conversation start, so no restart is needed).
  */
 export async function startMcpHub(platformRoot: string): Promise<string | null> {

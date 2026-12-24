@@ -77,9 +77,9 @@ pub fn apply_routes(servers: &mut Vec<McpServerSpec>, response: RouteResponse) {
     }
 }
 
-/// Routes a claude/codex session's stdio MCP servers through the Workbarn hub when one is running.
+/// Routes a claude/codex/antigravity session's stdio MCP servers through the Workbarn hub when one is running.
 pub async fn route_through_hub(servers: &mut Vec<McpServerSpec>, backend: &str, conversation: &str) {
-    if !matches!(backend, "claude" | "codex") {
+    if !matches!(backend, "claude" | "codex" | "antigravity") {
         return;
     }
     let Ok(base) = std::env::var(HUB_ENV) else {

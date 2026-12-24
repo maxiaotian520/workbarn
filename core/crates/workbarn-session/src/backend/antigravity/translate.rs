@@ -167,7 +167,7 @@ impl Translator {
             p.get("ServerName").and_then(|v| v.as_str()),
             p.get("ToolName").and_then(|v| v.as_str()),
         ) {
-            (Some(server), Some(tool)) => format!("{server}/{tool}"),
+            (Some(server), Some(tool)) => format!("{}/{tool}", super::mcp_plugin::server_name(server)),
             (None, Some(tool)) => tool.to_owned(),
             _ => name.to_owned(),
         }
@@ -448,7 +448,7 @@ mod tests {
     fn mcp_calls_are_displayed_as_server_slash_tool() {
         // Otherwise every team step reads as a bare "call_mcp_tool".
         let (_, evs) = tr(&[
-            r#"{"event":"step_update","step_update":{"step_index":6,"state":"ACTIVE","step_type":"tool","tool_name":"call_mcp_tool","tool_info":{"name":"call_mcp_tool","parameters":{"ServerName":"workbarn-team","ToolName":"workbarn_team_ping","Arguments":{}}}}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":6,"state":"ACTIVE","step_type":"tool","tool_name":"call_mcp_tool","tool_info":{"name":"call_mcp_tool","parameters":{"ServerName":"wb_workbarn-team","ToolName":"workbarn_team_ping","Arguments":{}}}}}"#,
         ]);
         match &evs[0] {
             SessionEvent::ToolCall { name, .. } => assert_eq!(name, "workbarn-team/workbarn_team_ping"),

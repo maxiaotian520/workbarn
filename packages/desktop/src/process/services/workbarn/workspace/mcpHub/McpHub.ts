@@ -190,7 +190,7 @@ export class McpHub {
 
   /**
    * Which of a session's stdio servers go through the hub, plus the servers the session gets on top: its
-   * conversation's own extras and the always-on connections (Claude Code and Codex) and, for Claude Code, the user config's own. A session's own server of the
+   * conversation's own extras and the always-on connections (Claude Code, Codex and Gemini's agy) and, for Claude Code, the user config's own. A session's own server of the
    * same name wins.
    */
   route(backend: string, servers: StdioSpec[], conversation = ''): RouteAnswer {
@@ -207,8 +207,9 @@ export class McpHub {
         extra.push({ name: spec.name, url: this.urlFor(this.register(spec)) });
       }
     };
-    if (backend === 'claude' || backend === 'codex') {
-      if (conversation) add(this.options.conversationServers?.(conversation, backend) ?? []);
+    if (['claude', 'codex', 'antigravity'].includes(backend)) {
+      const engine = backend === 'claude' ? 'claude' : 'codex';
+      if (conversation) add(this.options.conversationServers?.(conversation, engine) ?? []);
       add(this.options.alwaysServers?.() ?? []);
     }
     if (backend === 'claude') add(this.options.claudeServers());

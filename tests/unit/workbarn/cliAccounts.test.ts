@@ -202,7 +202,7 @@ describe('usage of an extra account', () => {
     );
     const rpc = vi.fn(async () => [{ account: { type: 'chatgpt', email: 'c2@example.com' } }, {}]);
     try {
-      const usage = new UsageService(dir, { run, rpc });
+      const usage = new UsageService(dir, { run, rpc, antigravityCli: () => null });
       const claude = await usage.readAccount('claude', 'CLAUDE_CONFIG_DIR', 'D:/acc/claude-2');
       expect(claude).toMatchObject({ loggedIn: true, email: 'two@example.com' });
       expect(claude.windows[0]).toMatchObject({ kind: 'session', usedPercent: 100 });

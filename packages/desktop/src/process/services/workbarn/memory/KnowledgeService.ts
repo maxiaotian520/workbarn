@@ -296,7 +296,7 @@ export class KnowledgeService {
     return method === 'POST' && endpoint === '/api/conversations' ? this.withBrowser(prepared) : prepared;
   }
   /**
-   * A new Claude Code / Codex conversation gets the in-app browser's tools, whatever page it is started from and
+   * A new Claude Code / Codex / Gemini (Antigravity) conversation gets the in-app browser's tools, whatever page it is started from and
    * with or without a project folder; without them its agent opens outside browser windows. Not when the user
    * switched the browser connection off in the MCP settings.
    */
@@ -306,7 +306,7 @@ export class KnowledgeService {
     const body = object(input);
     const extra = object(body.extra);
     if (extra.is_health_check === true) return input;
-    if (extra.workbarn_engine !== 'claude' && extra.workbarn_engine !== 'codex') return input;
+    if (!['claude', 'codex', 'antigravity'].includes(String(extra.workbarn_engine))) return input;
     try {
       const port = (globalThis as typeof globalThis & { __backendPort?: number }).__backendPort;
       const response = await fetch(`http://127.0.0.1:${port}/api/mcp/servers`, { signal: AbortSignal.timeout(5000) });
@@ -349,7 +349,7 @@ export class KnowledgeService {
       // Improvement-workbench chats work on the platform with full permissions; they are never forced read-only below
       // (that applies to the older `workbarn_mode: 'self-improve'` chats only) but get platform memory the same way.
       const improvementChat = typeof extra.workbarn_improvement === 'string' && extra.workbarn_improvement.length > 0;
-      // Claude Code has no built-in plan tool here, so its chats always get plan_update (and memory).
+      // Claude Code and agy have no built-in plan tool here, so their chats always get plan_update (and memory).
       const needsMemoryMcp =
         Boolean(autoScope) ||
         mailChat ||
@@ -357,6 +357,7 @@ export class KnowledgeService {
         project.code === true ||
         extra.workbarn_mode === 'self-improve' ||
         extra.workbarn_engine === 'claude' ||
+        extra.workbarn_engine === 'antigravity' ||
         servers.length > 0 ||
         (Array.isArray(extra.selected_mcp_server_ids) && extra.selected_mcp_server_ids.length > 0);
       if (!needsMemoryMcp) return input;

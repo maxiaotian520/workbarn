@@ -17,6 +17,8 @@ base64.workspace = true
 futures-util = { workspace = true }
 serde = { workspace = true }
 serde_json.workspace = true
+# Private per-turn directory for agy's MCP plugin (antigravity/mcp_plugin.rs).
+tempfile.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tokio = { workspace = true }
@@ -37,10 +39,6 @@ test-support = []
 workbarn-session = { path = ".", features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 proptest.workspace = true
-# live_claude_model.rs (#[ignore] LIVE tests): a tempdir-backed FileRegistryStore for
-# constructing a production RealSpawner without touching the real data dir.
-# Workspace-pinned; dev-only (never shipped). (uuid is a normal dep above.)
-tempfile.workspace = true
 # live_claude_model.rs observes the reconcile log line (the only place a session's
 # CONCRETE model is visible) via a capturing Layer. Dev-only.
 tracing-subscriber.workspace = true

@@ -1779,6 +1779,8 @@ pub async fn build_antigravity_instance(
     )
     .await;
     let mut mcp_servers: Vec<McpServerSpec> = neutral.iter().map(session_server_to_spec).collect();
+    // agy starts anew for every turn; servers that stay up in the hub save it their start-up time each turn.
+    crate::workbarn_hub::route_through_hub(&mut mcp_servers, "antigravity", &conversation_id).await;
     if let Some(cfg) = config.team_mcp_stdio_config.as_ref() {
         let mut coordination = vec![team_mcp_server_spec(cfg)];
         coordination.append(&mut mcp_servers);
@@ -1811,10 +1813,8 @@ pub async fn build_antigravity_instance(
         mode,
         init,
         permission_hook_body,
-        // agy is NOT shipped with the app: it is a large native binary the user
-        // installs themselves, so there is no bundled path to resolve and the
-        // backend always spawns the `agy` on PATH.
-        cli_program: None,
+        // The launch path set in Workbarn wins, as for claude/codex; else the `agy` on PATH.
+        cli_program: resolve_session_cli_program("agy", metadata),
         // agy is layer 2, so this carries only the allow-list entries (one
         // `--add-dir` per enabled skill) and never a plugin flag.
         extra_args: skill_delivery.plan.extra_args.clone(),
@@ -2168,8 +2168,9 @@ pub async fn build_session_instance(
     Ok(Some(crate::agent_task::AgentInstance::Session(task)))
 }
 
-fn resolve_session_cli_program(
-    backend_label: &str,
+/// The binary a direct-CLI session runs. `program` is the command name looked up on PATH.
+pub fn resolve_session_cli_program(
+    program: &str,
     metadata: &workbarn_api_types::AgentMetadata,
 ) -> Option<std::path::PathBuf> {
     if metadata.has_command_override {
@@ -2189,7 +2190,7 @@ fn resolve_session_cli_program(
     // nothing on screen explaining why. They are now treated exactly like agy —
     // the user's own install is the one that runs, and a drift from the version
     // this integration was verified against is reported rather than hidden.
-    workbarn_runtime::resolve_command_path(backend_label)
+    workbarn_runtime::resolve_command_path(program)
 }
 
 /// Assemble the direct-CLI spawn env (legacy spawn-surface parity; order
@@ -5076,6 +5077,20 @@ mod build_mapping_tests {
         assert_eq!(
             resolve_session_cli_program("claude", &metadata),
             Some(std::path::PathBuf::from("/custom/claude"))
+        );
+    }
+
+    #[test]
+    fn an_antigravity_launch_path_set_in_workbarn_is_used() {
+        let mut metadata = test_metadata(Some("antigravity"), None);
+        metadata.has_command_override = true;
+        metadata.command = Some("C:/Users/New User/AppData/Local/agy/bin/agy.exe".into());
+
+        assert_eq!(
+            resolve_session_cli_program("agy", &metadata),
+            Some(std::path::PathBuf::from(
+                "C:/Users/New User/AppData/Local/agy/bin/agy.exe"
+            ))
         );
     }
 

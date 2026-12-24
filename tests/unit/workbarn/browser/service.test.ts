@@ -464,10 +464,12 @@ describe('new conversations get the in-app browser', () => {
     expect(names(await create(knowledge, { workbarn_engine: 'codex', workspace: '' }))).toEqual(['workbarn-browser']);
     const workspace = path.join(roots[0], 'repo');
     fs.mkdirSync(workspace);
-    expect(names(await create(knowledge, { workbarn_engine: 'claude', workspace }))).toEqual([
-      'workbarn_project_memory',
-      'workbarn-browser',
-    ]);
+    for (const workbarn_engine of ['claude', 'antigravity']) {
+      expect(names(await create(knowledge, { workbarn_engine, workspace }))).toEqual([
+        'workbarn_project_memory',
+        'workbarn-browser',
+      ]);
+    }
   });
 
   it('replaces the entry a page attached itself (Messages) instead of adding a second one', async () => {
