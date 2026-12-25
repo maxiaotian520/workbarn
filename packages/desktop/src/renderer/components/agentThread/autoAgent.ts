@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { buildEditedInput } from '@renderer/hooks/editResend/editedTurns';
 import { ipcBridge } from '@/common';
+import { AUTO_DISPATCH_NOTE, buildEditedInput } from '@/common/chat/agentHandOff';
 import type { AutoDecision, AutoRouteRequest, AutoRuleHit, AutoSignal } from '@/common/platformTypes';
 import { assistantRuntimeKey, type Assistant } from '@/common/types/agent/assistantTypes';
 import type { ChatFileRef } from '@/common/types/chatFile';
@@ -20,6 +20,7 @@ import type { HandOffSettings } from './NextAgentSettings';
  * agent picked in the switcher turns Auto off again.
  */
 export const AUTO_AGENT_ID = '__workbarn_auto__';
+export { AUTO_DISPATCH_NOTE };
 
 /** What Workbarn stores for Auto: the flag on the root, the latest reason on each part Auto chose. */
 export type AutoExtra = {
@@ -457,20 +458,6 @@ export function autoRequestOf(rootId: string, part: Part, input: string, files: 
     ...(hasMediaFile(files) ? { hasMedia: true } : {}),
   };
 }
-
-/**
- * Hidden note sent with a message Auto judged a big job: the agent answering it acts as dispatcher with the auto_*
- * tools (phase 2). Without those tools it simply does the job itself.
- */
-export const AUTO_DISPATCH_NOTE =
-  'Workbarn Auto: this request is a big job. If the auto_dispatch tools are available, act as the dispatcher: split ' +
-  'it into independent parts (parts that depend on each other go, in order, to the same worker); send each part ' +
-  'with auto_dispatch, choosing brand, model and effort from the scenario table in the auto_dispatch description ' +
-  '(Claude Code for code and reasoning, Codex for images and writing, Gemini for video, audio, very long material and ' +
-  'independent research parts), and a fallbackBrand; follow them with auto_wait / ' +
-  'auto_status; check every result with auto_result, merge code parts with auto_merge (send the cross-brand review ' +
-  'it asks for; ask the user when it needs the user); then answer the user with one summary. Do not change files ' +
-  'yourself. If the tools are not available, do the job yourself.';
 
 /**
  * One message of an Auto conversation, before it is sent: asks for the decision, then either switches the current

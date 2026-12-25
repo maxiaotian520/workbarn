@@ -6,7 +6,14 @@ import readline from 'node:readline';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startEntrance } from './fakeEntrance.mjs';
 
-type Update = { sessionUpdate: string; messageId?: string; title?: string; content?: { text: string } };
+type Option = { id: string; currentValue: string; options: Array<{ value: string; name: string }> };
+type Update = {
+  sessionUpdate: string;
+  messageId?: string;
+  title?: string;
+  content?: { text: string };
+  configOptions?: Option[];
+};
 type Permission = { options: Array<{ optionId: string; name: string; kind: string }>; toolCall: { title: string } };
 
 let folder: string;
@@ -76,7 +83,8 @@ describe('Paseo connector', () => {
   it('creates nothing in Workbarn until the first message, then follows the turn to its end', async () => {
     expect(await call('initialize')).toMatchObject({ protocolVersion: 1, agentCapabilities: { loadSession: true } });
     const { sessionId } = await call<{ sessionId: string }>('session/new', { cwd: folder, mcpServers: [] });
-    await call('session/set_model', { sessionId, modelId: 'codex' });
+    await call('session/set_config_option', { sessionId, configId: 'model', value: 'a-gemini|neon' });
+    await call('session/set_config_option', { sessionId, configId: 'mode', value: 'search' });
     expect(entrance.calls).toEqual([]);
     const turn = prompt(sessionId, 'Do it');
     await vi.waitFor(() => expect(permissions).toHaveLength(1));
@@ -85,7 +93,10 @@ describe('Paseo connector', () => {
     choose('proceed_once');
     expect(await turn).toEqual({ stopReason: 'end_turn' });
     expect(entrance.calls).toEqual([
-      { route: '/conversations', body: { workspace: folder, agent: 'codex', text: 'Do it' } },
+      {
+        route: '/conversations',
+        body: { workspace: folder, agent: 'a-gemini', model: 'neon', effort: 'medium', search: true, text: 'Do it' },
+      },
       { route: '/conversations/made-1/approve', body: { approval: 'call-1', value: 'proceed_once' } },
     ]);
     expect(text('agent_message_chunk')).toBe('Working|, done: proceed_once');
@@ -116,7 +127,10 @@ describe('Paseo connector', () => {
       await vi.waitFor(() => expect(permissions).toHaveLength(asked + 1));
       expect(entrance.calls.findLast((row) => row.route === '/conversations')?.body).toEqual({
         ...place,
-        agent: 'claude',
+        agent: 'auto',
+        model: '',
+        effort: '',
+        search: false,
         text: 'Hi',
       });
       choose('proceed_once');
@@ -176,6 +190,80 @@ describe('Paseo connector', () => {
     choose('proceed_once');
     expect(await turn).toEqual({ stopReason: 'end_turn' });
     expect(text('user_message_chunk')).toBe('Hello|While closed');
+  });
+
+  const values = (options: Option[]) => Object.fromEntries(options.map((row) => [row.id, row.currentValue]));
+  const load = async (): Promise<Option[]> =>
+    (await call<{ configOptions: Option[] }>('session/load', { sessionId: 'c1', cwd: folder, mcpServers: [] }))
+      .configOptions;
+  const set = async (configId: string, value: string): Promise<Option[]> =>
+    (await call<{ configOptions: Option[] }>('session/set_config_option', { sessionId: 'c1', configId, value }))
+      .configOptions;
+  const answered = async (value: string): Promise<unknown> => {
+    const asked = permissions.length;
+    const turn = prompt('c1', value);
+    await vi.waitFor(() => expect(permissions).toHaveLength(asked + 1));
+    choose('proceed_once');
+    await turn;
+    return entrance.calls.findLast((row) => row.route.endsWith('/messages'))?.body;
+  };
+
+  it('offers Auto, every agent and Power Search, and passes on only what was changed', async () => {
+    entrance.chat('c1', 'Existing');
+    const options = await load();
+    expect(options[0].options.map((row) => row.name)).toEqual(['Auto（自动选 AI）', 'Claude · Opus', 'Gemini · Neon']);
+    expect(values(options)).toEqual({ model: 'a-claude|opus', thought_level: 'high', mode: 'normal' });
+    expect(await answered('Plain')).toEqual({ text: 'Plain' });
+    expect(values(await set('mode', 'search')).mode).toBe('search');
+    expect(await answered('Look it up')).toEqual({ text: 'Look it up', search: true });
+    expect(values(await set('model', 'a-gemini|neon'))).toMatchObject({ thought_level: 'medium' });
+    await set('thought_level', 'low');
+    await expect(set('model', 'nobody|x')).rejects.toThrow('没有接受');
+    expect(await answered('You do it')).toEqual({ text: 'You do it', agent: 'a-gemini', model: 'neon', effort: 'low' });
+    // Auto has no effort of its own, and says whom it chose.
+    expect(values(await set('model', 'auto'))).toEqual({ model: 'auto', mode: 'search' });
+    entrance.setups.set('c1', { ...entrance.plain, reason: 'code' });
+    await answered('Anyone');
+    expect(updates.filter((row) => row.title?.startsWith('Auto')).map((row) => row.title)).toEqual([
+      'Auto 选了 Claude · Opus：code',
+    ]);
+  });
+
+  it('keeps an agent chosen at the computer when Paseo restores its own', async () => {
+    entrance.chat('c1', 'Existing');
+    await load();
+    child.stdin.end();
+    await new Promise((resolve) => child.once('exit', resolve));
+    updates = [];
+    start();
+    entrance.setups.set('c1', { ...entrance.plain, agent: 'a-gemini', model: 'neon', effort: 'low' });
+    expect(values(await load()).model).toBe('a-gemini|neon');
+    expect(values(await set('model', 'a-claude|opus')).model).toBe('a-gemini|neon');
+    await vi.waitFor(() => {
+      const told = updates.findLast((row) => row.sessionUpdate === 'config_option_update');
+      expect(told && values(told.configOptions!).model).toBe('a-gemini|neon');
+    });
+    expect(await answered('Go')).toEqual({ text: 'Go' });
+  });
+
+  it('gives a wide table as a list once it is complete', async () => {
+    const row = entrance.chat('c1', 'Existing');
+    await load();
+    row.state = 'running';
+    entrance.say(row, 'assistant', 'Two:\n\n| PC | State | Version |\n|---|---|---|\n| A | on | 1 |', 'reply');
+    await vi.waitFor(() => expect(text('agent_message_chunk')).toBe('Two:'));
+    row.state = 'idle';
+    entrance.say(
+      row,
+      'assistant',
+      'Two:\n\n| PC | State | Version |\n|---|---|---|\n| A | on | 1 |\n| B | off | - |\n\nEnd',
+      'reply'
+    );
+    await vi.waitFor(() =>
+      expect(text('agent_message_chunk').replaceAll('|', '')).toBe(
+        'Two:\n\n- **A**\n  - State：on\n  - Version：1\n- **B**\n  - State：off\n\nEnd'
+      )
+    );
   });
 
   it('stops the agent and says so when Workbarn is closed or busy', async () => {

@@ -14,16 +14,17 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
+import { BASIC_AGENTS, configOptions, defaultChoice, pick, valueOf } from './choices.mjs';
+import { narrow } from './narrow.mjs';
 
 const BUSY_MS = Number(process.env.WORKBARN_BRIDGE_BUSY_MS) || 1500;
 const IDLE_MS = Number(process.env.WORKBARN_BRIDGE_IDLE_MS) || 6000;
 /** Workbarn answers a message at once; an agent that has not begun by then did not start. */
 const START_MS = Number(process.env.WORKBARN_BRIDGE_START_MS) || 90_000;
 const HISTORY_PAGES = 3;
-const AGENTS = [
-  { modelId: 'claude', name: 'Claude Code' },
-  { modelId: 'codex', name: 'Codex' },
-];
+const AGENTS_KEPT_MS = 60_000;
+/** Paseo sets a reopened conversation to what it remembers of it within this time. */
+const REOPEN_MS = 15_000;
 const SESSION_FILE = process.env.WORKBARN_BRIDGE_SESSION ?? '';
 const STATE_DIR = process.env.WORKBARN_BRIDGE_STATE ?? '';
 const GROUPS_DIR = process.env.WORKBARN_BRIDGE_GROUPS ?? '';
@@ -123,24 +124,43 @@ const recallGiven = (id) => {
     return null;
   }
 };
-const rememberGiven = (id, sent, questions) => {
+const rememberGiven = (id, sent, questions, choice) => {
   if (!STATE_DIR) return;
   const given = Object.fromEntries([...sent].slice(-GIVEN_MAX).map(([message, text]) => [message, text.length]));
   try {
     fs.mkdirSync(path.dirname(givenFile(id)), { recursive: true });
-    fs.writeFileSync(givenFile(id), JSON.stringify({ given, questions }));
+    fs.writeFileSync(givenFile(id), JSON.stringify({ given, questions, choice, narrow: true }));
   } catch (error) {
     // Only the next opening suffers: it repeats or misses a message.
     console.error('[workbarn] could not remember what was given:', error.message);
   }
 };
 
+/** The agents Workbarn offers; the last known ones while it is closed. */
+let agentsKept = { at: 0, agents: null };
+async function agentsNow() {
+  if (agentsKept.agents && Date.now() - agentsKept.at < AGENTS_KEPT_MS) return agentsKept.agents;
+  const file = 'agents';
+  const agents = await workbarn('GET', '/agents').catch(() => null);
+  if (agents?.length) {
+    remember(file, agents);
+    agentsKept = { at: Date.now(), agents };
+    return agents;
+  }
+  return agentsKept.agents ?? recall(file) ?? BASIC_AGENTS;
+}
+
 /** While a reply is being written its hidden ending may be half there. */
 const visible = (text) => text.replace(/<!--(?:(?!-->)[\s\S])*$/, '').replace(/<!?-?$/, '');
 
 class Session {
-  constructor(id, cwd, conversation, agent = 'claude') {
-    Object.assign(this, { id, cwd, conversation, agent });
+  constructor(id, cwd, conversation, agents) {
+    Object.assign(this, { id, cwd, conversation, agents });
+    /** Who answers and how. `picked`: what was changed in Paseo; Workbarn learns of it with the next message. */
+    this.choice = defaultChoice(agents);
+    this.picked = new Set();
+    this.reopened = null;
+    this.answeredBy = '';
     /** Message id → the text Paseo has been given. */
     this.sent = new Map();
     this.asked = new Set();
@@ -168,16 +188,77 @@ class Session {
     }
     view = { ...view, messages: pages.flat() };
     const known = recallGiven(this.id);
+    if (known?.choice) this.reopened = { at: Date.now(), choice: known.choice };
     if (!known) {
       this.show(view, true);
       return;
     }
     const old = view.messages
       .filter((message) => known.given[message.id] !== undefined)
-      .map((message) => ({ ...message, given: known.given[message.id] }));
+      .map((message) => {
+        const given = known.given[message.id];
+        // Lengths noted before tables were narrowed: such a message had been given whole.
+        return { ...message, given: known.narrow || given < visible(message.text).length ? given : Infinity };
+      });
     this.questions = known.questions;
     this.show({ ...view, messages: old, activity: '', ask: [], approvals: [] }, true);
     this.backlog = view;
+  }
+
+  options() {
+    return configOptions(this.agents, this.choice);
+  }
+
+  /** What Workbarn has the conversation set to; a pick that was not sent yet stays. */
+  async refresh(tell = true) {
+    if (!this.conversation) return;
+    const setup = await workbarn('GET', `/conversations/${this.conversation}/setup`).catch(() => null);
+    if (!setup || this.closed) return;
+    const { reason, by, ...choice } = setup;
+    // Auto says whom it chose, as the tag in the chat does.
+    if (this.turn && choice.agent === 'auto' && by && `${by}${reason}` !== this.answeredBy) {
+      this.answeredBy = `${by}${reason}`;
+      this.step(`Auto 选了 ${by}${reason ? `：${reason}` : ''}`);
+    }
+    if (this.picked.size || JSON.stringify(choice) === JSON.stringify(this.choice)) return;
+    this.choice = choice;
+    if (tell) this.tellOptions();
+  }
+
+  tellOptions() {
+    update(this.id, { sessionUpdate: 'config_option_update', configOptions: this.options() });
+    this.note();
+  }
+
+  note() {
+    rememberGiven(this.id, this.sent, this.questions, this.choice);
+  }
+
+  step(title) {
+    update(this.id, {
+      sessionUpdate: 'tool_call',
+      toolCallId: `activity-${randomUUID()}`,
+      title,
+      kind: 'other',
+      status: 'completed',
+    });
+  }
+
+  /** A selector was changed in Paseo. */
+  set(option, value) {
+    const now = valueOf(this.choice, option);
+    if (value === now) return;
+    const { reopened } = this;
+    if (reopened && Date.now() - reopened.at < REOPEN_MS && valueOf(reopened.choice, option) === value) {
+      // Not the user: Paseo restores what it remembers, but the conversation was changed at the computer since.
+      setTimeout(() => !this.closed && this.tellOptions(), 500);
+      return;
+    }
+    const next = pick(this.agents, this.choice, option, value);
+    if (!next) throw new BridgeError('invalid');
+    this.choice = next;
+    this.picked.add(option === 'mode' ? 'search' : 'agent');
+    if (this.conversation) this.note();
   }
 
   /** Tells Paseo what it has not been told yet. `everything`: also the user's own messages. */
@@ -185,7 +266,13 @@ class Session {
     let changed = false;
     for (const message of view.messages) {
       const before = this.sent.get(message.id);
-      const full = message.role === 'notice' ? `⚠ ${message.text}` : visible(message.text);
+      const settled = view.state !== 'running' || message !== view.messages.at(-1);
+      const full =
+        message.role === 'notice'
+          ? `⚠ ${message.text}`
+          : message.role === 'assistant'
+            ? narrow(visible(message.text), settled)
+            : visible(message.text);
       const text = message.given === undefined ? full : full.slice(0, message.given);
       if (!text || text === before) continue;
       const mine = message.role === 'user';
@@ -209,14 +296,7 @@ class Session {
       });
       if (!mine && this.turn) this.turn.answered = true;
     }
-    if (view.activity && view.activity !== this.activity)
-      update(this.id, {
-        sessionUpdate: 'tool_call',
-        toolCallId: `activity-${randomUUID()}`,
-        title: view.activity,
-        kind: 'other',
-        status: 'completed',
-      });
+    if (view.activity && view.activity !== this.activity) this.step(view.activity);
     this.activity = view.activity;
     // Questions at the end of a reply are answered with an ordinary message, so the choices are written out.
     const questions = view.ask
@@ -233,7 +313,7 @@ class Session {
       this.questions = questions;
       changed = true;
     }
-    if (changed) rememberGiven(this.id, this.sent, this.questions);
+    if (changed) this.note();
     // An agent may use the same id again later, so an approval that is gone is forgotten.
     const open = new Set(view.approvals.map((approval) => approval.id));
     for (const id of this.asked) if (!open.has(id)) this.asked.delete(id);
@@ -320,6 +400,9 @@ class Session {
         if (this.closed) return;
         busy ||= view.state === 'running' || view.state === 'approval';
         this.show(view);
+        // The computer may have changed who answers; a turn that ended is when that shows.
+        if (this.wasBusy && !busy) void this.refresh();
+        this.wasBusy = busy;
         this.settle(view);
       } catch (error) {
         if (this.turn && error.code === 'notFound') this.finish(null, error);
@@ -348,6 +431,7 @@ class Session {
   finish(stopReason, error) {
     const { turn } = this;
     this.turn = null;
+    if (turn) void this.refresh();
     if (error) turn?.reject(error);
     else turn?.resolve({ stopReason });
   }
@@ -364,11 +448,16 @@ class Session {
         if (!this.following) this.show(this.backlog ?? (await workbarn('GET', `/conversations/${this.conversation}`)));
         this.backlog = null;
         this.turn.answered = false;
-        await workbarn('POST', `/conversations/${this.conversation}/messages`, { text });
+        const { agent, model, effort, search } = this.choice;
+        await workbarn('POST', `/conversations/${this.conversation}/messages`, {
+          text,
+          ...(this.picked.has('agent') ? { agent, model, effort } : {}),
+          ...(this.picked.has('search') ? { search } : {}),
+        });
       } else {
         const created = await workbarn('POST', '/conversations', {
           ...placeOf(this.cwd),
-          agent: this.agent,
+          ...this.choice,
           text,
         });
         this.conversation = created.id;
@@ -378,6 +467,9 @@ class Session {
       this.turn = null;
       throw error;
     }
+    this.picked.clear();
+    this.reopened = null;
+    void this.refresh();
     this.wake?.();
     void this.follow();
     return done;
@@ -396,7 +488,6 @@ class Session {
   }
 }
 
-const models = (current) => ({ availableModels: AGENTS, currentModelId: current });
 const opened = (params) => {
   const session = sessions.get(params.sessionId);
   if (!session) throw new BridgeError('notFound');
@@ -415,11 +506,11 @@ const METHODS = {
     authMethods: [],
   }),
   // Nothing is created in Workbarn yet: Paseo also opens sessions only to look at the agent.
-  'session/new': ({ cwd }) => {
+  'session/new': async ({ cwd }) => {
     const id = `new-${randomUUID()}`;
-    const session = new Session(id, cwd, '');
+    const session = new Session(id, cwd, '', await agentsNow());
     sessions.set(id, session);
-    return { sessionId: id, models: models(session.agent) };
+    return { sessionId: id, configOptions: session.options() };
   },
   'session/list': async ({ cwd }) => {
     const rows = await workbarn('GET', '/conversations');
@@ -436,21 +527,22 @@ const METHODS = {
   },
   'session/load': async ({ sessionId, cwd }) => {
     const known = sessionId.startsWith('new-') ? recall(sessionId) : { conversation: sessionId };
-    const session = new Session(sessionId, cwd, known?.conversation ?? '');
+    const session = new Session(sessionId, cwd, known?.conversation ?? '', await agentsNow());
     sessions.get(sessionId)?.close();
     sessions.set(sessionId, session);
     if (session.conversation) {
       await session.replay();
+      await session.refresh(false);
+      session.note();
       // After the answer to this request, or Paseo would take what follows for history.
       setTimeout(() => void session.follow(), 200);
     }
-    return {};
+    return { configOptions: session.options() };
   },
-  'session/set_model': (params) => {
+  'session/set_config_option': (params) => {
     const session = opened(params);
-    // Only a new conversation can choose; one that exists keeps its agent.
-    if (!session.conversation && AGENTS.some((row) => row.modelId === params.modelId)) session.agent = params.modelId;
-    return {};
+    session.set(params.configId, params.value);
+    return { configOptions: session.options() };
   },
   'session/prompt': (params) => {
     const text = params.prompt

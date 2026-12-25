@@ -6,6 +6,26 @@ export async function startEntrance(sessionFile, workspace) {
   const chats = new Map();
   const calls = [];
   let made = 0;
+  const setups = new Map();
+  const agents = [
+    {
+      id: 'a-claude',
+      name: 'Claude',
+      backend: 'claude',
+      models: [{ id: 'opus', name: 'Opus', efforts: ['low', 'high'] }],
+    },
+    {
+      id: 'a-gemini',
+      name: 'Gemini',
+      backend: 'antigravity',
+      models: [{ id: 'neon', name: 'Neon', efforts: ['low', 'medium'], effort: 'medium' }],
+    },
+  ];
+  const plain = { agent: 'a-claude', model: 'opus', effort: 'high', search: false, by: 'Claude · Opus', reason: '' };
+  const noteSetup = (id, { agent, model, effort, search }) => {
+    const old = setups.get(id) ?? plain;
+    setups.set(id, { ...old, ...(agent ? { agent, model, effort } : {}), ...(search === undefined ? {} : { search }) });
+  };
   const chat = (id, title, messages = []) => {
     const row = { id, title, project: 'Demo', workspace, state: 'idle', updatedAt: 1_700_000_000_000, messages };
     Object.assign(row, { agent: 'Claude Code', older: '', approvals: [], ask: [], activity: '', canSend: true });
@@ -42,6 +62,8 @@ export async function startEntrance(sessionFile, workspace) {
     };
     if (request.headers.authorization !== 'Bearer s3cret') return answer(401, { error: 'unauthorized' });
     if (request.method === 'POST') calls.push({ route: url.pathname, body: value });
+    if (request.method === 'GET' && url.pathname === '/agents') return answer(200, agents);
+    if (request.method === 'GET' && action === 'setup') return answer(200, setups.get(id) ?? plain);
     if (request.method === 'GET')
       return id
         ? chats.has(id)
@@ -53,6 +75,7 @@ export async function startEntrance(sessionFile, workspace) {
           );
     if (!id) {
       const row = chat(`made-${++made}`, value.text);
+      noteSetup(row.id, value);
       work(row, value.text);
       return answer(200, { id: row.id });
     }
@@ -60,6 +83,7 @@ export async function startEntrance(sessionFile, workspace) {
     if (!row) return answer(404, { error: 'notFound' });
     if (action === 'messages') {
       if (row.state !== 'idle') return answer(409, { error: 'busy' });
+      noteSetup(id, value);
       work(row, value.text);
     } else if (action === 'approve') {
       row.approvals = [];
@@ -79,6 +103,8 @@ export async function startEntrance(sessionFile, workspace) {
     chats,
     say,
     calls,
+    setups,
+    plain,
     close: () => new Promise((resolve) => (server.closeAllConnections(), server.close(resolve))),
   };
 }

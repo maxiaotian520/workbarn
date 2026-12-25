@@ -1,22 +1,14 @@
 import { ipcBridge } from '@/common';
 import type { TMessage } from '@/common/chat/chatLib';
+import { buildTranscriptHint, continueWith, HANDOFF_CHARS, SWITCH_INTRO } from '@/common/chat/agentHandOff';
 import { WORKBARN_CONTEXT_END, WORKBARN_CONTEXT_START } from '@/common/platformTypes';
 import type { TChatConversation } from '@/common/config/storage';
 import { assistantRuntimeKey, type Assistant } from '@/common/types/agent/assistantTypes';
-import {
-  addEditedTurn,
-  buildTranscriptHint,
-  isInEditedTurn,
-  readEditedTurns,
-} from '@/renderer/hooks/editResend/editedTurns';
+import { addEditedTurn, isInEditedTurn, readEditedTurns } from '@/renderer/hooks/editResend/editedTurns';
 import { messageText } from '@/renderer/hooks/editResend/useEditResend';
 import { agentLabel } from '@renderer/pages/inbox/AssistantStart';
 
-/** Earlier turns handed to an agent that takes over a conversation. */
-export const HANDOFF_CHARS = 16000;
-export const SWITCH_INTRO =
-  'You are taking over this conversation from another AI agent; the user switched agents but it is the same ' +
-  'conversation. Below is the conversation so far, for context only. Continue from it and answer my message above:';
+export { carriedPermission, HANDOFF_CHARS, SWITCH_INTRO } from '@/common/chat/agentHandOff';
 
 /**
  * A conversation belongs to one agent in the backend. Switching agents continues it in a new backend conversation
@@ -288,70 +280,11 @@ export async function threadPages(parts: Part[]): Promise<TMessage[][]> {
   );
 }
 
-/** The conversation's own place, copied to the next part: its folder and where in Workbarn it belongs. */
-const CARRIED_KEYS = new Set(['workspace', 'is_temporary_workspace', 'custom_workspace']);
-/** Workbarn keys that describe one backend conversation, not the conversation the user sees. */
-const PER_PART_KEYS = new Set([
-  'workbarn_engine',
-  'workbarn_thread',
-  'workbarn_thread_parts',
-  'workbarn_team_id',
-  'workbarn_import',
-  // Auto is a setting of the conversation (its root); the reason belongs to the part Auto chose.
-  'workbarn_auto',
-  'workbarn_auto_reason',
-  'workbarn_auto_rule',
-  // 「强力搜索」 is a setting of the conversation (its root); parts follow it through `workbarn_thread`.
-  'workbarn_strong_search',
-]);
-/** Workbarn's own memory server is attached by Workbarn to every new part; it is not carried. */
-const MEMORY_SERVER = 'workbarn_project_memory';
-
-/**
- * What the next part is created with: the conversation's folder and Workbarn page (Messages, improvement
- * workbench, app dock, Code mode…), the same MCP connections, linked to the root, for the new agent. Everything tied
- * to the previous agent (session, model, mode, team slot, skills snapshot) stays behind.
- */
-export function continuationOf(
+/** What the part answered by `assistant` is created with (see `continueWith`). */
+export const continuationOf = (
   previous: Record<string, unknown> | undefined,
   rootId: string,
   assistant: Assistant,
   model?: string
-): { extra: Record<string, unknown>; mcpIds: string[] } {
-  const source = previous ?? {};
-  const kept = Object.fromEntries(
-    Object.entries(source).filter(
-      ([key]) => CARRIED_KEYS.has(key) || (key.startsWith('workbarn_') && !PER_PART_KEYS.has(key))
-    )
-  );
-  const mcpIds = Array.isArray(source.mcp_server_ids)
-    ? source.mcp_server_ids.filter((id): id is string => typeof id === 'string')
-    : [];
-  const sessionServers = Array.isArray(source.session_mcp_servers)
-    ? source.session_mcp_servers.filter((row) => (row as { name?: unknown } | null)?.name !== MEMORY_SERVER)
-    : [];
-  return {
-    mcpIds,
-    extra: {
-      ...kept,
-      workbarn_thread: rootId,
-      workbarn_engine: assistantRuntimeKey(assistant),
-      ...(mcpIds.length ? { selected_mcp_server_ids: mcpIds } : {}),
-      ...(sessionServers.length ? { selected_session_mcp_servers: sessionServers } : {}),
-      // Shown in the header when the agent does not report its model itself (Codex).
-      ...(model ? { current_model_id: model } : {}),
-    },
-  };
-}
-
-/**
- * The permission the next agent starts with: full auto stays full auto (each agent names it differently, its
- * `yolo_id`); anything else starts with the new agent's own default.
- */
-export function carriedPermission(
-  previousMode: string | undefined,
-  previousYolo: string | undefined,
-  nextYolo: string | undefined
-): string | undefined {
-  return previousMode && previousYolo && previousMode === previousYolo && nextYolo ? nextYolo : undefined;
-}
+): { extra: Record<string, unknown>; mcpIds: string[] } =>
+  continueWith(previous, rootId, assistantRuntimeKey(assistant), model);

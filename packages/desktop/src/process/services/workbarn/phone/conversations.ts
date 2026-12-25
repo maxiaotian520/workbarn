@@ -6,6 +6,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { parseAskBlock, stripTaskMarker, stripWorkbarnContext, type AskBlockQuestion } from '@/common/platformTypes';
 import type {
   PhoneApproval,
@@ -15,8 +16,17 @@ import type {
   PhoneErrorCode,
   PhoneMessage,
 } from '@/common/types/phoneRemote';
-import { chooseAgent } from '@process/services/workbarn/improvement/handoffs';
+import {
+  buildEditedInput,
+  buildTranscriptHint,
+  carriedPermission,
+  continueWith,
+  HANDOFF_CHARS,
+  SWITCH_INTRO,
+} from '@/common/chat/agentHandOff';
 import { isFollowed, type TaskEntry } from '@process/startup/taskLoop';
+import { AUTO_CHOICE, shownSettings, type AgentChoice, type AgentSettings, type PhoneAgent } from './agents';
+import { isAuto, TurnChooser, type Answering, type AutoRouting, type PhoneChoice, type TurnPlan } from './turnChoice';
 
 export class PhoneError extends Error {
   constructor(readonly code: PhoneErrorCode) {
@@ -42,6 +52,8 @@ export type PhoneConversationDeps = {
   /** The user pressed stop: no automatic follow-up until the user writes again. */
   stopFollowing: (conversationId: string) => void;
   t: (key: string, options?: Record<string, unknown>) => string;
+  /** Auto's decisions; without it an Auto conversation goes on with the agent it has. */
+  auto?: AutoRouting;
   /** A conversation was created here instead of by the interface. */
   onCreated?: (body: unknown, response: unknown) => void;
 };
@@ -53,7 +65,7 @@ type Row = {
   status?: string;
   modified_at?: number;
   created_at?: number;
-  assistant?: { name?: string } | null;
+  assistant?: { id?: string; name?: string; backend?: string } | null;
   source?: string | null;
   extra?: Json | null;
   runtime?: {
@@ -74,6 +86,8 @@ type MessageRow = {
 type MessagePage = { items?: MessageRow[]; oldest_cursor?: string | null; has_more_before?: boolean };
 
 const LIST_FETCH = 200;
+/** Messages of each part that an agent taking over is given (the text is cut to HANDOFF_CHARS). */
+const HANDOFF_FETCH = 200;
 const LIST_MAX = 40;
 /** A program on this computer sorts the list into groups, so it is given more of it. */
 const FOLDER_LIST_MAX = 100;
@@ -94,9 +108,33 @@ const isShown = (row: Row): boolean => {
 /** Conversations without a project: those of the Messages assistant, and chats that only have a folder of their own. */
 export type ConversationGroup = 'inbox' | 'general' | '';
 export type FolderConversation = PhoneConversation & { workspace: string; group: ConversationGroup };
+/** What a conversation is set to, and why Auto chose the agent that answers now. */
+export type ConversationSetup = Required<PhoneChoice> & {
+  /** The agent and model answering now, in words. */
+  by: string;
+  reason: string;
+};
+export type NewConversation = {
+  /** Empty: a general chat, or with `group` one of the Messages assistant's. */
+  workspace: string;
+  group?: 'inbox' | '';
+  text: string;
+  choice: PhoneChoice;
+};
 const groupOf = (extra: Json): ConversationGroup =>
   extra.workbarn_inbox === 'all' ? 'inbox' : extra.is_temporary_workspace === true ? 'general' : '';
 const rootOf = (row: Row): string => text(object(row.extra).workbarn_thread) || row.id;
+
+const isAutoThread = (root: Row): boolean => object(root.extra).workbarn_auto === true;
+const answering = (row: Row): Answering => {
+  const extra = object(row.extra);
+  return {
+    backend: row.assistant?.backend || text(extra.backend) || text(extra.workbarn_engine),
+    agentId: row.assistant?.id ?? '',
+    model: text(extra.current_model_id),
+    effort: text(extra.thought_level),
+  };
+};
 
 /** Root first: switching agents continues a conversation in a new part (see renderer `agentThread`). */
 function partIds(root: Row): string[] {
@@ -126,7 +164,33 @@ export function openQuestions(rows: MessageRow[]): AskBlockQuestion[] {
 
 /** What a paired phone can do with conversations, on top of the local backend. Nothing else is reachable. */
 export class PhoneConversations {
-  constructor(private readonly deps: PhoneConversationDeps) {}
+  private readonly chooser: TurnChooser;
+
+  constructor(private readonly deps: PhoneConversationDeps) {
+    this.chooser = new TurnChooser((method, endpoint) => this.backend(method, endpoint), deps.auto);
+  }
+
+  /** The agents and models a message can be sent to. */
+  async agents(): Promise<AgentChoice[]> {
+    return (await this.chooser.agents()).map(({ joined: _joined, yolo: _yolo, ...agent }) => agent);
+  }
+
+  /** What the conversation is set to, for a program that shows it. */
+  async setup(id: string): Promise<ConversationSetup> {
+    const { root, current } = await this.open(id);
+    const extra = object(current.extra);
+    const now = answering(current);
+    const agent = await this.chooser.find(now.agentId || now.backend).catch((): undefined => undefined);
+    const shown = agent ? shownSettings(agent, now.model, now.effort) : { model: now.model, effort: now.effort };
+    return {
+      agent: isAutoThread(root) ? AUTO_CHOICE : (agent?.id ?? now.agentId),
+      model: shown.model ?? '',
+      effort: shown.effort ?? '',
+      search: object(root.extra).workbarn_strong_search === true,
+      by: [agent?.name, agent?.models.find((row) => row.id === shown.model)?.name].filter(Boolean).join(' · '),
+      reason: text(extra.workbarn_auto_reason),
+    };
+  }
 
   async list(): Promise<PhoneConversation[]> {
     return (await this.listWithFolders(LIST_MAX)).map(({ workspace: _workspace, group: _group, ...view }) => view);
@@ -203,13 +267,149 @@ export class PhoneConversations {
     };
   }
 
-  async send(id: string, content: string): Promise<void> {
-    const { current } = await this.open(id);
-    if (current.runtime?.is_processing && !current.runtime.supports_midturn_delivery) throw new PhoneError('busy');
+  /** Sends a message; `choice` changes who answers it and how, from this message on. */
+  async send(id: string, content: string, choice: PhoneChoice = {}): Promise<void> {
+    const { root, current } = await this.open(id);
+    const picks = Boolean(choice.agent || choice.model || choice.effort);
+    if (current.runtime?.is_processing) {
+      // The running turn takes the message in; another agent cannot answer in the middle of it.
+      if (picks || !current.runtime.supports_midturn_delivery) throw new PhoneError('busy');
+      await this.set(root, choice);
+      return this.deliver(current.id, content);
+    }
+    const now = answering(current);
+    const auto = choice.agent ? isAuto(choice) : isAutoThread(root) && !picks;
+    let plan: TurnPlan | null = null;
+    if (auto) plan = await this.chooser.routed(root.id, content, now);
+    else if (picks) {
+      plan = await this.chooser.picked(choice, now);
+      if (!plan) throw new PhoneError('invalid');
+    }
+    await this.set(root, choice, auto);
+    if (plan?.agent) return this.handOff(root, current, plan.agent, plan, content);
     // The agent may not have been started since Workbarn was; a slow or failed start is settled by the send itself.
-    if (!current.runtime?.is_processing)
-      await this.backend('POST', `/api/conversations/${current.id}/runtime/ensure`, {}).catch((): null => null);
-    const endpoint = `/api/conversations/${current.id}/messages`;
+    await this.backend('POST', `/api/conversations/${current.id}/runtime/ensure`, {}).catch((): null => null);
+    if (plan) await this.apply(current.id, plan);
+    return this.deliver(current.id, plan?.note ? buildEditedInput(content, plan.note) : content);
+  }
+
+  /** The switches of the conversation itself, kept on its root. */
+  private async set(root: Row, { search }: PhoneChoice, auto = isAutoThread(root)): Promise<void> {
+    const extra = {
+      ...(auto === isAutoThread(root) ? {} : { workbarn_auto: auto }),
+      ...(search === undefined || search === (object(root.extra).workbarn_strong_search === true)
+        ? {}
+        : { workbarn_strong_search: search }),
+    };
+    if (Object.keys(extra).length) await this.note(root.id, extra);
+  }
+
+  private async note(id: string, extra: Json): Promise<void> {
+    await this.backend('PATCH', `/api/conversations/${id}`, { extra, merge_extra: true });
+  }
+
+  /** Model and effort of the agent answering now, only to values it offers. */
+  private async apply(id: string, { settings, extra }: TurnPlan): Promise<void> {
+    const kept: Json = { ...extra };
+    for (const [category, value, key] of [
+      ['model', settings.model, 'current_model_id'],
+      ['thought_level', settings.effort, 'thought_level'],
+    ] as const) {
+      if (!value) continue;
+      // One after the other: the agent takes one change at a time, and a model can bring its own efforts.
+      const done = await this.option(id, category, value).catch((error: unknown) => {
+        console.warn('[PhoneRemote] The agent did not take a setting:', error);
+        return false;
+      });
+      if (done) kept[key] = value;
+    }
+    if (Object.keys(kept).length) await this.note(id, kept).catch((): null => null);
+  }
+
+  private async option(id: string, category: string, value: string): Promise<boolean> {
+    const runtime = object(await this.backend('POST', `/api/conversations/${id}/runtime/ensure`, {}));
+    const options = (Array.isArray(runtime.config_options) ? runtime.config_options : []).map(object);
+    const option = options.find((row) => row.category === category);
+    const offered = (Array.isArray(option?.options) ? option.options : []).some((row) => object(row).value === value);
+    if (!option || !offered) return false;
+    if (option.current_value !== value)
+      await this.backend('PUT', `/api/conversations/${id}/config-options/${encodeURIComponent(text(option.id))}`, {
+        value,
+      });
+    return true;
+  }
+
+  /**
+   * Another agent goes on with the conversation, as when it is switched in the chat (renderer `useAgentThread`): a new
+   * part that is given what was said so far. Turns the user replaced in the chat are known only there, so they are in it.
+   */
+  private async handOff(root: Row, current: Row, agent: PhoneAgent, plan: TurnPlan, content: string): Promise<void> {
+    const parts = partIds(root);
+    const pages = await Promise.all(
+      parts.map((part) => this.backend('GET', `/api/conversations/${part}/messages?limit=${HANDOFF_FETCH}`))
+    );
+    const turns = pages
+      .flatMap((page) => (page as MessagePage | null)?.items ?? [])
+      .map(phoneMessage)
+      .filter((message) => message !== null && message.role !== 'notice')
+      .toSorted((a, b) => a.createdAt - b.createdAt)
+      .map(({ role, text: said }) => ({
+        role: role === 'user' ? ('user' as const) : ('assistant' as const),
+        text: said,
+      }));
+    const previous = object(current.extra);
+    const { settings } = plan;
+    const { extra, mcpIds } = continueWith(previous, root.id, agent.backend, settings.model);
+    const before = await this.chooser.find(answering(current).agentId);
+    const permission = carriedPermission(text(previous.session_mode) || undefined, before?.yolo, agent.yolo);
+    const id = await this.make(
+      text(root.name),
+      agent,
+      settings,
+      { ...extra, ...plan.extra },
+      {
+        ...(mcpIds.length ? { mcp_ids: mcpIds } : {}),
+        ...(permission ? { permission } : {}),
+      }
+    );
+    await this.note(root.id, { workbarn_thread_parts: [...parts.slice(1), id] });
+    const hidden = buildTranscriptHint(turns, HANDOFF_CHARS, SWITCH_INTRO);
+    await this.start(id, buildEditedInput(content, plan.note ? `${hidden}\n\n${plan.note}` : hidden));
+  }
+
+  /** Creates a backend conversation as the interface does. */
+  private async make(
+    name: string,
+    agent: PhoneAgent,
+    settings: AgentSettings,
+    extra: Json,
+    overrides: Json = {}
+  ): Promise<string> {
+    const chosen = {
+      ...(settings.model ? { model: settings.model } : {}),
+      ...(settings.effort ? { thought_level: settings.effort } : {}),
+      ...overrides,
+    };
+    const body = {
+      name,
+      assistant: { id: agent.id, ...(Object.keys(chosen).length ? { conversation_overrides: chosen } : {}) },
+      extra: { ...extra, ...(settings.model ? { current_model_id: settings.model } : {}) },
+    };
+    const prepared = await this.deps.prepare('/api/conversations', body);
+    const created = object(await this.backend('POST', '/api/conversations', prepared));
+    const id = text(created.id);
+    if (!id) throw new PhoneError('unavailable');
+    this.deps.onCreated?.(prepared, { data: created });
+    return id;
+  }
+
+  private async start(id: string, content: string): Promise<void> {
+    await this.backend('POST', `/api/conversations/${id}/runtime/ensure`, {}).catch((): null => null);
+    await this.deliver(id, content);
+  }
+
+  private async deliver(id: string, content: string): Promise<void> {
+    const endpoint = `/api/conversations/${id}/messages`;
     let body: unknown = { content };
     try {
       body = await this.deps.prepare(endpoint, body);
@@ -220,42 +420,26 @@ export class PhoneConversations {
     await this.backend('POST', endpoint, body);
   }
 
-  /**
-   * Starts a conversation with the user's default permission mode, and sends the first message. Without a folder it is a
-   * general chat, or with `group` one of the Messages assistant's.
-   */
-  async create(
-    workspace: string,
-    agent: 'claude' | 'codex',
-    content: string,
-    group: 'inbox' | '' = ''
-  ): Promise<string> {
+  /** Starts a conversation with the user's default permission mode, and sends the first message. */
+  async create({ workspace, group = '', text: content, choice }: NewConversation): Promise<string> {
     if (workspace) {
       const folder = path.isAbsolute(workspace) ? await fs.stat(workspace).catch((): null => null) : null;
       if (group || !folder?.isDirectory()) throw new PhoneError('invalid');
     }
-    const { assistant } = await chooseAgent(
-      async (method, endpoint, body) => ({ data: await this.backend(method, endpoint, body) }),
-      agent,
-      true
-    ).catch((): never => {
-      throw new PhoneError('unavailable');
+    const auto = isAuto(choice);
+    const decisionId = `auto-start-${randomUUID()}`;
+    const plan = auto ? await this.chooser.routed(decisionId, content) : await this.chooser.picked(choice);
+    if (!plan?.agent) throw new PhoneError(auto ? 'unavailable' : 'invalid');
+    const id = await this.make(content.split('\n')[0].slice(0, 40), plan.agent, plan.settings, {
+      ...(workspace ? { workspace: path.normalize(workspace) } : {}),
+      ...(group ? { workbarn_inbox: 'all' } : {}),
+      workbarn_engine: plan.agent.backend,
+      ...(auto ? { workbarn_auto: true } : {}),
+      ...(choice.search ? { workbarn_strong_search: true } : {}),
+      ...plan.extra,
     });
-    const body = {
-      name: content.split('\n')[0].slice(0, 40),
-      assistant: { id: assistant.id },
-      extra: {
-        ...(workspace ? { workspace: path.normalize(workspace) } : {}),
-        ...(group ? { workbarn_inbox: 'all' } : {}),
-        workbarn_engine: agent,
-      },
-    };
-    const prepared = await this.deps.prepare('/api/conversations', body);
-    const created = object(await this.backend('POST', '/api/conversations', prepared));
-    const id = text(created.id);
-    if (!id) throw new PhoneError('unavailable');
-    this.deps.onCreated?.(prepared, { data: created });
-    await this.send(id, content);
+    if (auto) this.chooser.adopt(decisionId, id);
+    await this.start(id, plan.note ? buildEditedInput(content, plan.note) : content);
     return id;
   }
 
@@ -354,7 +538,7 @@ export class PhoneConversations {
     return text(object(object(latest).content).name).slice(0, 200);
   }
 
-  private async backend(method: 'GET' | 'POST', endpoint: string, body?: unknown): Promise<unknown> {
+  private async backend(method: 'GET' | 'POST' | 'PATCH' | 'PUT', endpoint: string, body?: unknown): Promise<unknown> {
     const response = await fetch(`http://127.0.0.1:${this.deps.backendPort()}${endpoint}`, {
       method,
       ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),

@@ -10,6 +10,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { PHONE_MESSAGE_MAX } from '@/common/types/phoneRemote';
 import { PhoneError, readAnswers, type PhoneConversations } from './conversations';
+import { readChoice } from './turnChoice';
 
 const WATCH_MS = 20_000;
 const BODY_MAX = 128 * 1024;
@@ -145,9 +146,11 @@ export class LocalBridge {
     response.setHeader('cache-control', 'no-store');
     const { conversations } = this.options;
     const url = new URL(request.url ?? '/', this.origin);
-    const match = /^\/conversations(?:\/([\w-]{1,64})(?:\/(messages|stop|approve|answer))?)?$/.exec(url.pathname);
+    if (request.method === 'GET' && url.pathname === '/agents') return conversations.agents();
+    const match = /^\/conversations(?:\/([\w-]{1,64})(?:\/(messages|stop|approve|answer|setup))?)?$/.exec(url.pathname);
     if (!match) throw new PhoneError('notFound');
     const [, id, action] = match;
+    if (request.method === 'GET' && id && action === 'setup') return conversations.setup(id);
     if (request.method === 'GET' && !action)
       return id ? conversations.read(id, url.searchParams.get('before') ?? '') : conversations.listWithFolders();
     if (request.method !== 'POST' || (id && !action)) throw new PhoneError('notFound');
@@ -155,14 +158,13 @@ export class LocalBridge {
     const text = typeof body.text === 'string' ? body.text.trim() : '';
     if ((!id || action === 'messages') && (!text || text.length > PHONE_MESSAGE_MAX)) throw new PhoneError('invalid');
     if (!id) {
-      if (typeof body.workspace !== 'string' || (body.agent !== 'claude' && body.agent !== 'codex'))
-        throw new PhoneError('invalid');
-      return {
-        id: await conversations.create(body.workspace, body.agent, text, body.group === 'inbox' ? 'inbox' : ''),
-      };
+      if (typeof body.workspace !== 'string') throw new PhoneError('invalid');
+      const group = body.group === 'inbox' ? 'inbox' : '';
+      return { id: await conversations.create({ workspace: body.workspace, group, text, choice: readChoice(body) }) };
     }
     const approval = typeof body.approval === 'string' ? body.approval : '';
-    if (action === 'messages') await conversations.send(id, text);
+    if (action === 'messages') await conversations.send(id, text, readChoice(body));
+    else if (action === 'setup') throw new PhoneError('notFound');
     else if (action === 'stop') await conversations.stop(id);
     else if (!approval) throw new PhoneError('invalid');
     else if (action === 'approve') {

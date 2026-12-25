@@ -1,4 +1,4 @@
-import { WORKBARN_CONTEXT_END, WORKBARN_CONTEXT_START } from '@/common/platformTypes';
+export { buildEditedInput, buildTranscriptHint } from '@/common/chat/agentHandOff';
 
 /**
  * A turn replaced by "edit and re-run": every message created in [from, until) is hidden
@@ -53,31 +53,3 @@ export const GROUP_EDIT_HINT =
 export const GROUP_EDIT_RESET_INTRO =
   'The user edited one of their earlier messages and re-sent it, so your context was reset: everything after that ' +
   'message is discarded. Below is your conversation with the user BEFORE the edited message, for context only:';
-
-/**
- * The visible text plus a hidden block for the CLI. The block uses the project-memory markers,
- * so the chat shows only `text` while the agent still receives the instructions.
- */
-export const buildEditedInput = (text: string, hidden: string): string =>
-  `${text}\n\n${WORKBARN_CONTEXT_START}\n${hidden}\n${WORKBARN_CONTEXT_END}`;
-
-const RERUN_INTRO =
-  'The user is re-running an edited request in a new conversation. Below is the earlier part of the ORIGINAL conversation, ' +
-  'before the edited message, for context only (later turns were discarded):';
-
-/** Earlier turns, newest kept when over the limit, as context for a fresh conversation. */
-export function buildTranscriptHint(
-  turns: Array<{ role: 'user' | 'assistant'; text: string }>,
-  limit = 16000,
-  intro = RERUN_INTRO
-): string {
-  const lines: string[] = [];
-  let size = 0;
-  for (let index = turns.length - 1; index >= 0; index--) {
-    const line = `${turns[index].role === 'user' ? 'User' : 'Assistant'}: ${turns[index].text.trim()}`;
-    if (size + line.length > limit) break;
-    lines.unshift(line);
-    size += line.length;
-  }
-  return intro + '\n' + (lines.join('\n\n') || '(no earlier messages)');
-}

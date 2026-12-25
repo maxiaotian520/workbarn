@@ -194,6 +194,10 @@ export function initApplicationBridge(): void {
     backendPort: () => (globalThis as typeof globalThis & { __backendPort?: number }).__backendPort ?? 0,
     projectName: (workspace) => service.knowledge.store.find(workspace)?.name ?? '',
     prepare: (endpoint, body) => service.knowledge.prepare('POST', endpoint, body),
+    auto: {
+      route: (request) => service.router.autoRoute(request, () => service.usage.read()),
+      adopt: (from, to) => void service.router.autoAdopt(from, to),
+    },
     task: (conversationId) => taskLoop()?.status(conversationId) ?? null,
     stopFollowing: (conversationId) => void taskLoop()?.stopFollowing(conversationId),
     t: (key, options) => String(i18n.t(key, options)),
