@@ -39,6 +39,9 @@ pub trait ISkillRepository: Send + Sync {
     /// Soft-deletes an active skill owned by `user_id`.
     async fn delete_by_name_for_user(&self, user_id: &str, name: &str) -> Result<SkillRow, DbError>;
 
+    /// Soft-deletes an active global skill row (`user_id IS NULL`). Returns whether a row changed.
+    async fn delete_global_by_name(&self, name: &str) -> Result<bool, DbError>;
+
     /// Appends one import record.
     async fn create_import_record(
         &self,

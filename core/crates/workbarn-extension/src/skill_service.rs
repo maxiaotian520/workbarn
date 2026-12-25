@@ -1651,10 +1651,30 @@ async fn sync_builtin_skills_into_repo(paths: &SkillPaths, repo: &dyn ISkillRepo
         }
     }
 
+    remove_dropped_builtin_skills(paths, repo).await?;
+
     // Per-job cron skills are user content (job prompts); their rows are
     // owned by the job owner and maintained by workbarn-cron, never synced
     // here as global rows.
 
+    Ok(())
+}
+
+/// Drops the catalog rows of built-in skills that no longer ship: the row is
+/// still there but its SKILL.md is gone from the materialized tree.
+async fn remove_dropped_builtin_skills(paths: &SkillPaths, repo: &dyn ISkillRepository) -> Result<(), ExtensionError> {
+    if !paths.builtin_skills_dir.is_dir() {
+        return Ok(());
+    }
+    for row in repo.list().await? {
+        if row.user_id.is_none()
+            && row.source == "builtin"
+            && !Path::new(&row.path).join(SKILL_MANIFEST_FILE).exists()
+            && repo.delete_global_by_name(&row.name).await?
+        {
+            info!(skill = %row.name, "removed a built-in skill that no longer ships");
+        }
+    }
     Ok(())
 }
 
@@ -2803,6 +2823,31 @@ mod tests {
             row.path,
             paths.user_skills_dir.join("existing-disk-skill").to_string_lossy()
         );
+    }
+
+    #[tokio::test]
+    async fn sync_drops_builtin_skills_that_no_longer_ship() {
+        let tmp = TempDir::new().unwrap();
+        let paths = make_disk_builtin_paths(tmp.path());
+        let repo = make_test_skill_repo().await;
+        let builtin_dir = disk_builtin_dir(&paths).to_path_buf();
+        create_skill_in_dir(&builtin_dir, "kept", "Still ships");
+        create_skill_in_dir(&builtin_dir, "dropped", "Stops shipping");
+        create_skill_in_dir(tmp.path(), "own", "The user's own skill");
+        import_skill_with_repo(&paths, &repo, &tmp.path().join("own"))
+            .await
+            .unwrap();
+        sync_skill_catalog_into_repo(&paths, &repo).await.unwrap();
+        assert!(repo.find_by_name("dropped").await.unwrap().is_some());
+
+        std::fs::remove_dir_all(builtin_dir.join("dropped")).unwrap();
+        // Only built-in rows are cleaned up, a user's skill stays even without its files.
+        std::fs::remove_dir_all(paths.user_skills_dir.join("own")).ok();
+        sync_skill_catalog_into_repo(&paths, &repo).await.unwrap();
+
+        assert!(repo.find_by_name("dropped").await.unwrap().is_none());
+        assert!(repo.find_by_name("kept").await.unwrap().is_some());
+        assert!(repo.find_by_name("own").await.unwrap().is_some());
     }
 
     #[tokio::test]

@@ -186,6 +186,20 @@ impl ISkillRepository for SqliteSkillRepository {
             .ok_or_else(|| DbError::NotFound(format!("skill '{name}'")))
     }
 
+    async fn delete_global_by_name(&self, name: &str) -> Result<bool, DbError> {
+        let now = workbarn_common::now_ms();
+        let result = sqlx::query(
+            "UPDATE skills SET enabled = 0, deleted_at = ?, updated_at = ? \
+             WHERE user_id IS NULL AND name = ? AND deleted_at IS NULL",
+        )
+        .bind(now)
+        .bind(now)
+        .bind(name)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
     async fn create_import_record(
         &self,
         params: CreateSkillImportRecordParams<'_>,

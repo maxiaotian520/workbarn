@@ -30,6 +30,7 @@ type ConversationInfo = {
   extra?: Record<string, unknown> | null;
   runtime?: { is_processing?: boolean; state?: string } | null;
 };
+type ListedConversation = { id: string; created_at?: number; extra?: Record<string, unknown> | null };
 export type TaskNotify = (kind: Notice, conversationId: string, name: string, snippet: string) => void;
 /** What a reply that just ended said: the conversation's name and the answer without its status line. */
 export type TaskTurnInfo = { conversationId: string; name: string; reply: string };
@@ -40,6 +41,10 @@ export type TaskChangeListener = (turn?: TaskTurnInfo) => void;
 const MAX_ATTEMPTS = 4;
 const RETRY_MS = 30_000;
 const VERIFY_MS = 60_000;
+const LIST_PAGE = 100;
+
+/** Conversations of the Messages page: their thread root keeps no list of later parts (see `InboxAssistant`). */
+const isInboxChat = (conversation?: ConversationInfo | null): boolean => Boolean(conversation?.extra?.workbarn_inbox);
 
 /**
  * Follows every Workbarn conversation until its task is closed (see `rules.ts`). Listens to the backend's
@@ -68,7 +73,7 @@ export class TaskLoopService {
     this.ledger = keep;
     this.write();
     this.connect();
-    void this.settleSuperseded().catch((error) => console.warn('[TaskLoop] settling old parts failed:', error));
+    void this.settleSuperseded(true).catch((error) => console.warn('[TaskLoop] settling old parts failed:', error));
     for (const entry of later) this.schedule(entry.conversationId, entry.resumeAt ?? now, RESUME_MESSAGE);
     for (const entry of resume) await this.deliver(entry.conversationId, RESUME_MESSAGE);
   }
@@ -133,7 +138,7 @@ export class TaskLoopService {
         ? { ...entry!, turnOpen: true, sentAt: undefined, updatedAt: now }
         : userRequest(entry, conversationId, now);
       this.write();
-      await this.settleSuperseded();
+      await this.settleSuperseded(isInboxChat(await this.getConversation(conversationId)));
       return;
     }
     if (name === 'turn.completed' && entry) await this.finishTurn(conversationId);
@@ -168,7 +173,7 @@ export class TaskLoopService {
     this.ledger[conversationId] = decision.entry;
     this.write();
     // Also here: a new part is listed in its thread only shortly after its first message.
-    await this.settleSuperseded();
+    await this.settleSuperseded(isInboxChat(conversation));
     this.emitChange({ conversationId, name: conversation.name ?? '', reply: stripTaskMarker(reply) });
     if (decision.notify)
       this.notify(decision.notify, conversationId, conversation.name ?? '', (text || notice).slice(0, 160));
@@ -185,8 +190,19 @@ export class TaskLoopService {
    * Whether another agent took the conversation over (see renderer `agentThread`): a root that lists later parts,
    * or a part that is no longer the newest one. The task now lives in the newest part; this one is left alone.
    */
-  private async isSuperseded(conversationId: string, conversation: ConversationInfo): Promise<boolean> {
+  private async isSuperseded(
+    conversationId: string,
+    conversation: ConversationInfo,
+    listed: () => Promise<ListedConversation[]> = () => this.listConversations()
+  ): Promise<boolean> {
     const extra = conversation.extra ?? {};
+    if (isInboxChat(conversation)) {
+      const rows = await listed();
+      const thread = extra.workbarn_thread || conversationId;
+      const own = rows.find((row) => row.id === conversationId);
+      if (!own) return false;
+      return rows.some((row) => row.extra?.workbarn_thread === thread && (row.created_at ?? 0) > (own.created_at ?? 0));
+    }
     const later = extra.workbarn_thread_parts;
     if (Array.isArray(later) && later.length > 0) return true;
     const rootId = extra.workbarn_thread;
@@ -199,13 +215,17 @@ export class TaskLoopService {
   /**
    * A part that waits for the user is answered once the user goes on in a newer part of the same thread (another agent,
    * or a message edited and sent again): it stops waiting, so it is not listed next to the part that took over.
+   * `withInbox`: also check the Messages page's conversations, which takes reading the whole conversation list.
    */
-  private async settleSuperseded(): Promise<void> {
+  private async settleSuperseded(withInbox: boolean): Promise<void> {
+    let list: Promise<ListedConversation[]> | undefined;
+    const listed = (): Promise<ListedConversation[]> => (list ??= this.listConversations());
     const waiting = Object.values(this.ledger).filter((entry) => entry.state === 'waiting_user');
     await Promise.all(
       waiting.map(async (entry) => {
         const conversation = await this.getConversation(entry.conversationId);
-        if (!conversation || !(await this.isSuperseded(entry.conversationId, conversation))) return;
+        if (!conversation || (isInboxChat(conversation) && !withInbox)) return;
+        if (!(await this.isSuperseded(entry.conversationId, conversation, listed))) return;
         // The user may have written into this part while it was looked up.
         if (this.ledger[entry.conversationId] === entry) this.leave(entry.conversationId);
       })
@@ -313,6 +333,25 @@ export class TaskLoopService {
     if (!response.ok) return undefined;
     const body = (await response.json()) as { data?: ConversationInfo } & ConversationInfo;
     return body.data ?? body;
+  }
+
+  /** Every conversation, or none when the list could not be read to its end. */
+  private async listConversations(): Promise<ListedConversation[]> {
+    const rows = new Map<string, ListedConversation>();
+    let cursor = '';
+    for (;;) {
+      const response = await fetch(this.url(`/api/conversations?limit=${LIST_PAGE}${cursor}`)).catch(
+        (): undefined => undefined
+      );
+      if (!response?.ok) return [];
+      const { data } = (await response.json()) as { data?: { items?: ListedConversation[]; has_more?: boolean } };
+      if (!Array.isArray(data?.items)) return [];
+      const before = rows.size;
+      for (const row of data.items) rows.set(row.id, row);
+      if (!data.has_more) return [...rows.values()];
+      if (rows.size === before) return [];
+      cursor = '&cursor=' + encodeURIComponent(data.items.at(-1)!.id);
+    }
   }
 
   private async getMessages(conversationId: string): Promise<Array<Record<string, unknown>> | null> {

@@ -242,6 +242,15 @@ describe('TaskLoopService', () => {
         response.end(JSON.stringify({ success: true, data: { items: messages[decodeURIComponent(list[1])] ?? [] } }));
         return;
       }
+      const page = url.match(/^\/api\/conversations\?limit=\d+(?:&cursor=(.+))?$/);
+      if (page) {
+        // Two rows a page, so that a reader that stops at the first page is caught.
+        const rows = Object.entries(conversations).map(([id, value]) => ({ id, ...value }));
+        const from = page[1] ? rows.findIndex((row) => row.id === decodeURIComponent(page[1])) + 1 : 0;
+        const data = { items: rows.slice(from, from + 2), has_more: from + 2 < rows.length };
+        response.end(JSON.stringify({ success: true, data }));
+        return;
+      }
       const id = decodeURIComponent(url.match(/^\/api\/conversations\/([^/?]+)$/)?.[1] ?? '');
       if (!conversations[id]) {
         response.statusCode = 404;
@@ -409,5 +418,38 @@ describe('TaskLoopService', () => {
     conversations.root.extra.workbarn_thread_parts.push('c');
     await service.handleEvent({ name: 'turn.completed', data: { conversation_id: 'c' } });
     expect(states()).toEqual(['stopped', 'stopped', 'done', 'waiting_user']);
+  });
+
+  it('does the same for conversations of the Messages page, whose root lists no parts', async () => {
+    const chat = (created_at: number, thread?: string) => ({
+      source: 'workbarn',
+      created_at,
+      extra: { workbarn_inbox: 'all', ...(thread ? { workbarn_thread: thread } : {}) },
+      runtime: { is_processing: false },
+    });
+    // Newest first, as the backend lists them.
+    const conversations: Record<string, object> = {
+      other: chat(9),
+      b: chat(3, 'root'),
+      a: chat(2, 'root'),
+      root: chat(1),
+    };
+    const now = Date.now();
+    const waiting = (conversationId: string) =>
+      entry({ conversationId, state: 'waiting_user', turnOpen: false, startedAt: now, updatedAt: now });
+    const { port } = await backend(conversations);
+    service = new TaskLoopService(
+      ledgerFile({ root: waiting('root'), a: waiting('a'), b: waiting('b'), other: waiting('other') }),
+      port,
+      () => {},
+      50
+    );
+    const states = () => ['root', 'a', 'b', 'other'].map((id) => service?.status(id)?.state);
+    await service.start();
+    await expect.poll(states).toEqual(['stopped', 'stopped', 'waiting_user', 'waiting_user']);
+    // The user goes on in a new part.
+    conversations.c = chat(10, 'root');
+    await service.handleEvent({ name: 'message.userCreated', data: { conversation_id: 'c' } });
+    expect(states()).toEqual(['stopped', 'stopped', 'stopped', 'waiting_user']);
   });
 });
