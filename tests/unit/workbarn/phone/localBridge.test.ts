@@ -68,6 +68,33 @@ describe('LocalBridge', () => {
     await expect(fetch(url)).rejects.toThrow();
   });
 
+  it('leaves the address of the Workbarn that follows it, and writes a lost one again', async () => {
+    await bridge.start();
+    const own = readFileSync(sessionFile(), 'utf8');
+    rmSync(sessionFile());
+    await bridge.start();
+    expect(readFileSync(sessionFile(), 'utf8')).toBe(own);
+    const next = '{"url":"http://127.0.0.1:1","secret":"next"}';
+    writeFileSync(sessionFile(), next);
+    await bridge.start();
+    await bridge.stop();
+    expect(readFileSync(sessionFile(), 'utf8')).toBe(next);
+  });
+
+  it('starts general chats and Messages assistant chats without a folder', async () => {
+    await bridge.start();
+    const extras = [];
+    for (const group of [undefined, 'inbox', 'other']) {
+      expect((await call('/conversations', { workspace: '', group, agent: 'claude', text: 'Hi' })).status).toBe(200);
+      const created = backend.writes.findLast((row) => row.path === '/api/conversations')!;
+      extras.push((created.body as { extra: object }).extra);
+    }
+    const plain = { workbarn_engine: 'claude' };
+    expect(extras).toEqual([plain, { workbarn_inbox: 'all', ...plain }, plain]);
+    const mixed = { workspace: folder, group: 'inbox', agent: 'claude', text: 'Hi' };
+    expect((await call('/conversations', mixed)).status).toBe(400);
+  });
+
   it('refuses a wrong secret, web pages and other host names', async () => {
     await bridge.start();
     expect((await call('/conversations', undefined, { authorization: 'Bearer guess' })).status).toBe(401);
@@ -90,7 +117,9 @@ describe('LocalBridge', () => {
 
   it('lists conversations with their folder and passes a message on with the project memory', async () => {
     await bridge.start();
-    expect(await (await call('/conversations')).json()).toMatchObject([{ id: 'c1', title: 'Chat', workspace: folder }]);
+    expect(await (await call('/conversations')).json()).toMatchObject([
+      { id: 'c1', title: 'Chat', workspace: folder, group: '' },
+    ]);
     expect((await call('/conversations/c1/messages', { text: ' hi ' })).status).toBe(200);
     expect(backend.writes.at(-1)).toEqual({
       path: '/api/conversations/c1/messages',

@@ -23,6 +23,7 @@ const start = (): void => {
       ...process.env,
       WORKBARN_BRIDGE_SESSION: path.join(folder, 'session.json'),
       WORKBARN_BRIDGE_STATE: path.join(folder, 'state'),
+      WORKBARN_BRIDGE_GROUPS: path.join(folder, 'groups'),
       WORKBARN_BRIDGE_BUSY_MS: '20',
       WORKBARN_BRIDGE_IDLE_MS: '30',
       WORKBARN_BRIDGE_START_MS: '3000',
@@ -97,6 +98,26 @@ describe('Paseo connector', () => {
     await call('session/load', { sessionId, cwd: folder, mcpServers: [] });
     expect(text('user_message_chunk')).toBe('Do it');
     expect(text('agent_message_chunk')).toBe('Working, done: proceed_once');
+  });
+
+  it('starts a conversation of a group without a folder', async () => {
+    for (const [name, place] of [
+      ['对话', { workspace: '' }],
+      ['消息', { workspace: '', group: 'inbox' }],
+    ] as const) {
+      const cwd = path.join(folder, 'groups', name);
+      const { sessionId } = await call<{ sessionId: string }>('session/new', { cwd, mcpServers: [] });
+      const asked = permissions.length;
+      const turn = prompt(sessionId, 'Hi');
+      await vi.waitFor(() => expect(permissions).toHaveLength(asked + 1));
+      expect(entrance.calls.findLast((row) => row.route === '/conversations')?.body).toEqual({
+        ...place,
+        agent: 'claude',
+        text: 'Hi',
+      });
+      choose('proceed_once');
+      await turn;
+    }
   });
 
   it('lists the conversations of a folder and shows what is said at the computer', async () => {

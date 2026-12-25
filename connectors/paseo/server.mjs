@@ -5,6 +5,8 @@
  *
  * WORKBARN_BRIDGE_SESSION  the file with the entrance's address and secret (written by Workbarn at every start)
  * WORKBARN_BRIDGE_STATE    folder that remembers which Paseo session is which Workbarn conversation
+ * WORKBARN_BRIDGE_GROUPS   folder whose subfolders stand for conversations without a project (「消息」: the Messages
+ *                          assistant's; any other: general chats). Workbarn is not given these folders.
  */
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -22,6 +24,8 @@ const AGENTS = [
 ];
 const SESSION_FILE = process.env.WORKBARN_BRIDGE_SESSION ?? '';
 const STATE_DIR = process.env.WORKBARN_BRIDGE_STATE ?? '';
+const GROUPS_DIR = process.env.WORKBARN_BRIDGE_GROUPS ?? '';
+const INBOX_GROUP = '消息';
 
 const MESSAGES = {
   offline: 'Workbarn 没有打开，或者手机入口没有启用。请先在电脑上打开 Workbarn。',
@@ -76,6 +80,11 @@ const ask = (method, params) =>
 // --- Sessions -------------------------------------------------------------------------------------------------------
 
 const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+/** Where a conversation that Paseo starts in this folder belongs in Workbarn. */
+const placeOf = (cwd) => {
+  if (!GROUPS_DIR || !samePath(path.dirname(path.resolve(cwd)), GROUPS_DIR)) return { workspace: cwd };
+  return { workspace: '', ...(path.basename(path.resolve(cwd)) === INBOX_GROUP ? { group: 'inbox' } : {}) };
+};
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const sessions = new Map();
 
@@ -350,7 +359,11 @@ class Session {
         this.turn.answered = false;
         await workbarn('POST', `/conversations/${this.conversation}/messages`, { text });
       } else {
-        const created = await workbarn('POST', '/conversations', { workspace: this.cwd, agent: this.agent, text });
+        const created = await workbarn('POST', '/conversations', {
+          ...placeOf(this.cwd),
+          agent: this.agent,
+          text,
+        });
         this.conversation = created.id;
         remember(this.id, { conversation: created.id, cwd: this.cwd });
       }

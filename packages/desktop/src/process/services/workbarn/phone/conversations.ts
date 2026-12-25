@@ -75,6 +75,8 @@ type MessagePage = { items?: MessageRow[]; oldest_cursor?: string | null; has_mo
 
 const LIST_FETCH = 200;
 const LIST_MAX = 40;
+/** A program on this computer sorts the list into groups, so it is given more of it. */
+const FOLDER_LIST_MAX = 100;
 const PAGE = 30;
 /** Parts looked through for one page: a conversation continued by many agents has short parts. */
 const PAGE_PARTS = 6;
@@ -89,6 +91,11 @@ const isShown = (row: Row): boolean => {
   const inbox = text(object(row.extra).workbarn_inbox);
   return isFollowed(row) && (inbox === '' || inbox === 'all');
 };
+/** Conversations without a project: those of the Messages assistant, and chats that only have a folder of their own. */
+export type ConversationGroup = 'inbox' | 'general' | '';
+export type FolderConversation = PhoneConversation & { workspace: string; group: ConversationGroup };
+const groupOf = (extra: Json): ConversationGroup =>
+  extra.workbarn_inbox === 'all' ? 'inbox' : extra.is_temporary_workspace === true ? 'general' : '';
 const rootOf = (row: Row): string => text(object(row.extra).workbarn_thread) || row.id;
 
 /** Root first: switching agents continues a conversation in a new part (see renderer `agentThread`). */
@@ -122,11 +129,11 @@ export class PhoneConversations {
   constructor(private readonly deps: PhoneConversationDeps) {}
 
   async list(): Promise<PhoneConversation[]> {
-    return (await this.listWithFolders()).map(({ workspace: _workspace, ...view }) => view);
+    return (await this.listWithFolders(LIST_MAX)).map(({ workspace: _workspace, group: _group, ...view }) => view);
   }
 
   /** The list with each conversation's folder, for a program on this computer; the phone page is not told paths. */
-  async listWithFolders(): Promise<Array<PhoneConversation & { workspace: string }>> {
+  async listWithFolders(max = FOLDER_LIST_MAX): Promise<FolderConversation[]> {
     const data = object(await this.backend('GET', `/api/conversations?limit=${LIST_FETCH}`));
     const rows = (Array.isArray(data.items) ? (data.items as Row[]) : []).filter(isShown);
     const known = new Map(rows.map((row) => [row.id, row]));
@@ -135,9 +142,9 @@ export class PhoneConversations {
       const at = row.modified_at || row.created_at || 0;
       newest.set(rootOf(row), Math.max(newest.get(rootOf(row)) ?? 0, at));
     }
-    const roots = [...newest].toSorted((a, b) => b[1] - a[1]).slice(0, LIST_MAX);
+    const roots = [...newest].toSorted((a, b) => b[1] - a[1]).slice(0, max);
     const views = await Promise.all(
-      roots.map(async ([id, updatedAt]): Promise<(PhoneConversation & { workspace: string }) | null> => {
+      roots.map(async ([id, updatedAt]): Promise<FolderConversation | null> => {
         // An old conversation that a new agent continues: its root may lie beyond the rows that were read.
         const root = known.get(id) ?? (await this.conversation(id).catch((): null => null));
         if (!root || !isShown(root)) return null;
@@ -145,7 +152,8 @@ export class PhoneConversations {
         const row = known.get(last) ?? root;
         // The list has no live state; only a row that is not finished is worth asking about.
         const live = row.status === 'finished' ? row : await this.conversation(last).catch(() => row);
-        return { ...this.summary(root, live, updatedAt), workspace: text(object(root.extra).workspace) };
+        const extra = object(root.extra);
+        return { ...this.summary(root, live, updatedAt), workspace: text(extra.workspace), group: groupOf(extra) };
       })
     );
     return views.filter((view) => view !== null);
@@ -212,10 +220,20 @@ export class PhoneConversations {
     await this.backend('POST', endpoint, body);
   }
 
-  /** Starts a conversation in a folder with the user's default permission mode, and sends the first message. */
-  async create(workspace: string, agent: 'claude' | 'codex', content: string): Promise<string> {
-    const folder = path.isAbsolute(workspace) ? await fs.stat(workspace).catch((): null => null) : null;
-    if (!folder?.isDirectory()) throw new PhoneError('invalid');
+  /**
+   * Starts a conversation with the user's default permission mode, and sends the first message. Without a folder it is a
+   * general chat, or with `group` one of the Messages assistant's.
+   */
+  async create(
+    workspace: string,
+    agent: 'claude' | 'codex',
+    content: string,
+    group: 'inbox' | '' = ''
+  ): Promise<string> {
+    if (workspace) {
+      const folder = path.isAbsolute(workspace) ? await fs.stat(workspace).catch((): null => null) : null;
+      if (group || !folder?.isDirectory()) throw new PhoneError('invalid');
+    }
     const { assistant } = await chooseAgent(
       async (method, endpoint, body) => ({ data: await this.backend(method, endpoint, body) }),
       agent,
@@ -226,7 +244,11 @@ export class PhoneConversations {
     const body = {
       name: content.split('\n')[0].slice(0, 40),
       assistant: { id: assistant.id },
-      extra: { workspace: path.normalize(workspace), workbarn_engine: agent },
+      extra: {
+        ...(workspace ? { workspace: path.normalize(workspace) } : {}),
+        ...(group ? { workbarn_inbox: 'all' } : {}),
+        workbarn_engine: agent,
+      },
     };
     const prepared = await this.deps.prepare('/api/conversations', body);
     const created = object(await this.backend('POST', '/api/conversations', prepared));

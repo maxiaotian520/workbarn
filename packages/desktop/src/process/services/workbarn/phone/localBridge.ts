@@ -40,6 +40,8 @@ export class LocalBridge {
   private secret: Buffer = Buffer.alloc(0);
   private timer: NodeJS.Timeout | null = null;
   private queue: Promise<void> = Promise.resolve();
+  /** What the session file holds while this bridge is open. */
+  private session = '';
 
   constructor(private readonly options: LocalBridgeOptions) {}
 
@@ -67,7 +69,7 @@ export class LocalBridge {
 
   private sync(on: boolean): Promise<void> {
     this.queue = this.queue
-      .then(() => (on === Boolean(this.server) ? undefined : on ? this.open() : this.close()))
+      .then(() => (on === Boolean(this.server) ? this.keepSession() : on ? this.open() : this.close()))
       .catch((error: unknown) => console.warn('[LocalBridge] Could not switch:', error));
     return this.queue;
   }
@@ -96,17 +98,37 @@ export class LocalBridge {
     const address = server.address();
     this.origin = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
     this.secret = digest(secret);
+    this.session = JSON.stringify({ url: this.origin, secret });
+    this.server = server;
+    this.writeSession();
+  }
+
+  private writeSession(): void {
     const { sessionFile } = this.options;
     fs.mkdirSync(path.dirname(sessionFile), { recursive: true });
-    fs.writeFileSync(sessionFile + '.tmp', JSON.stringify({ url: this.origin, secret }), { mode: 0o600 });
+    fs.writeFileSync(sessionFile + '.tmp', this.session, { mode: 0o600 });
     fs.renameSync(sessionFile + '.tmp', sessionFile);
-    this.server = server;
+  }
+
+  private readSession(): string {
+    try {
+      return fs.readFileSync(this.options.sessionFile, 'utf8');
+    } catch {
+      return '';
+    }
+  }
+
+  /** Nobody finds an open bridge whose file is gone, so it is written again. */
+  private keepSession(): void {
+    if (this.server && !this.readSession()) this.writeSession();
   }
 
   private async close(): Promise<void> {
     const server = this.server;
     this.server = null;
-    fs.rmSync(this.options.sessionFile, { force: true });
+    // At a restart the next Workbarn may have written its own address already: that one stays.
+    if (this.readSession() === this.session) fs.rmSync(this.options.sessionFile, { force: true });
+    this.session = '';
     if (!server) return;
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
@@ -135,7 +157,9 @@ export class LocalBridge {
     if (!id) {
       if (typeof body.workspace !== 'string' || (body.agent !== 'claude' && body.agent !== 'codex'))
         throw new PhoneError('invalid');
-      return { id: await conversations.create(body.workspace, body.agent, text) };
+      return {
+        id: await conversations.create(body.workspace, body.agent, text, body.group === 'inbox' ? 'inbox' : ''),
+      };
     }
     const approval = typeof body.approval === 'string' ? body.approval : '';
     if (action === 'messages') await conversations.send(id, text);
