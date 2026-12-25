@@ -19,6 +19,7 @@
 #      Chat attachments (workbarn) and explanation pictures (explain-images) stay: old conversations show them
 #   9. throwaway app profiles that window checks left under data\artifacts\platform, after 14 days
 #  10. then weekly-scan.mjs writes the report: growth, source files nothing uses, and what only the owner can decide
+# Every run also checks the map's tool catalogue against what is installed (tool-catalog.mjs).
 # Never touched: conversations, memory, settings, sources, hand-made backups, anything this list does not name.
 #
 # Exit code 0: done. 3: done, but less than -NeedFreeGB is free. The outcome goes to data\platform\cleanup.log.
@@ -282,6 +283,8 @@ Say ('{0} up to {1:N1} GB; {2:N1} GB free now' -f $verb, ($script:freed / 1GB), 
 if (-not $DryRun -and (Test-Path -LiteralPath $platform)) {
   Add-Content -LiteralPath (Join-Path $platform 'cleanup.log') -Encoding UTF8 -Value ($now.ToString('yyyy-MM-dd HH:mm') + '  ' + ($script:lines -join ' | '))
 }
+$catalog = Join-Path $PSScriptRoot 'tool-catalog.mjs'
+if (-not $DryRun -and (Test-Path -LiteralPath $catalog)) { & $node --no-warnings $catalog $PlatformRoot }
 if ($weeklyDue -and -not $DryRun -and (Test-Path -LiteralPath $platform)) {
   $items = @($script:counts.Keys | Sort-Object | ForEach-Object { @{ what = $_; count = $script:counts[$_]; bytes = $script:sizes[$_] } })
   $state = @{ lastRun = $now.ToString('s'); freedBytes = $script:freed; freeGB = [Math]::Round($free, 1); items = $items; lines = @($script:lines) }
