@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -100,10 +100,14 @@ describe('Paseo connector', () => {
     expect(text('agent_message_chunk')).toBe('Working, done: proceed_once');
   });
 
-  it('starts a conversation of a group without a folder', async () => {
+  it('starts a conversation of a group where the group belongs', async () => {
+    mkdirSync(path.join(folder, 'groups'));
+    const groups = { Mail: { group: 'inbox' }, Fleet: { workspace: folder } };
+    writeFileSync(path.join(folder, 'groups', 'groups.json'), JSON.stringify(groups));
     for (const [name, place] of [
-      ['对话', { workspace: '' }],
-      ['消息', { workspace: '', group: 'inbox' }],
+      ['Chats', { workspace: '' }],
+      ['Mail', { workspace: '', group: 'inbox' }],
+      ['Fleet', { workspace: folder }],
     ] as const) {
       const cwd = path.join(folder, 'groups', name);
       const { sessionId } = await call<{ sessionId: string }>('session/new', { cwd, mcpServers: [] });
