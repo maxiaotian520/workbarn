@@ -2,6 +2,7 @@ mod describe_support;
 mod leader;
 mod response_builder;
 pub(crate) mod spawn_support;
+mod stop_work;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -3249,7 +3250,7 @@ mod tests {
     use tokio::sync::broadcast;
 
     use super::TeamIdleCleanupCoordinator;
-    use crate::member_runtime::{MemberRuntimeFailure, ReserveAttach};
+    use crate::member_runtime::{MemberRuntimeFailure, MemberRuntimeSnapshot, ReserveAttach};
     use crate::test_utils::workspace_harness::{
         setup_with_factory_metadata_team_repo_and_conversation_repo,
         setup_with_factory_metadata_team_repo_conversation_repo_and_broadcaster,
@@ -3722,6 +3723,165 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(statuses, vec!["pending", "ready", "pending", "ready"]);
+    }
+
+    /// Queues one message for a member and, when `claim` is set, starts work on it.
+    fn give_work(session: &TeamSession, slot_id: &str, source: WorkSource, message_id: &str, claim: bool) {
+        let coordinator = session.work_coordinator();
+        let lease = coordinator
+            .acquire_enqueue(EnqueueRequest {
+                slot_id: slot_id.to_owned(),
+                role: TeamRunTargetRole::Teammate,
+                source,
+                binding: CausalBinding::UserVisible,
+            })
+            .unwrap();
+        coordinator.commit_enqueue(&lease, Some(message_id.to_owned())).unwrap();
+        if claim {
+            assert!(matches!(coordinator.next(slot_id), ReconcileDecision::Claim(_)));
+        }
+    }
+
+    async fn team_with_two_running_members() -> (
+        Arc<super::TeamSessionService>,
+        Arc<MutableTaskManager>,
+        workbarn_api_types::TeamResponse,
+        Arc<TeamSession>,
+    ) {
+        let task_manager = Arc::new(MutableTaskManager::new());
+        let (svc, _repo, _task_manager, _conv_repo, _broadcaster) =
+            setup_with_factory_metadata_team_repo_conversation_repo_broadcaster_and_task_manager(task_manager.clone());
+        let created = svc
+            .create_team("user-test", two_agent_team_request("User Stop"))
+            .await
+            .unwrap();
+        svc.ensure_session("user-test", &created.id).await.unwrap();
+        let session = Arc::clone(&svc.sessions.get(&created.id).unwrap().session);
+        for member in &created.assistants {
+            if !matches!(
+                session.member_runtimes().snapshot(&member.slot_id),
+                MemberRuntimeSnapshot::Ready
+            ) {
+                mark_member_runtime_ready(&session, &member.slot_id);
+            }
+            task_manager.insert_mode_agent(&member.conversation_id);
+            give_work(
+                &session,
+                &member.slot_id,
+                WorkSource::McpSendMessage,
+                &format!("running-{}", member.slot_id),
+                true,
+            );
+            give_work(
+                &session,
+                &member.slot_id,
+                WorkSource::McpSendMessage,
+                &format!("queued-{}", member.slot_id),
+                false,
+            );
+        }
+        task_manager.reset_kills();
+        (svc, task_manager, created, session)
+    }
+
+    #[tokio::test]
+    async fn user_stop_ends_every_member_with_its_process_and_its_queue() {
+        let (svc, task_manager, created, session) = team_with_two_running_members().await;
+
+        svc.stop_work("user-test", &created.id, None).await.unwrap();
+
+        let kills = task_manager.kills();
+        for member in &created.assistants {
+            assert!(
+                kills.contains(&member.conversation_id),
+                "the process of {} (its sub-agents and background commands) must end",
+                member.name
+            );
+            let slot = session.work_coordinator().slot_snapshot(&member.slot_id).unwrap();
+            assert!(slot.active_batch.is_none());
+            assert_eq!(slot.queued_foreground_count + slot.queued_background_count, 0);
+            assert!(
+                !matches!(
+                    session.work_coordinator().next(&member.slot_id),
+                    ReconcileDecision::Claim(_)
+                ),
+                "nothing may start again by itself"
+            );
+        }
+        assert_eq!(session.team_run_manager().current_active_run_id(), None);
+
+        // The next message of the user starts work as usual.
+        let lead = created.assistants.iter().find(|agent| agent.role == "lead").unwrap();
+        session
+            .work_coordinator()
+            .set_runtime_constraint(&lead.slot_id, RuntimeConstraint::Ready);
+        give_work(&session, &lead.slot_id, WorkSource::UserMessage, "after-stop", true);
+    }
+
+    #[tokio::test]
+    async fn user_stop_named_by_the_lead_also_ends_the_teammates() {
+        let (svc, task_manager, created, _session) = team_with_two_running_members().await;
+        let lead = created.assistants.iter().find(|agent| agent.role == "lead").unwrap();
+
+        svc.stop_work("user-test", &created.id, Some(&lead.slot_id))
+            .await
+            .unwrap();
+
+        for member in &created.assistants {
+            assert!(task_manager.kills().contains(&member.conversation_id));
+        }
+    }
+
+    #[tokio::test]
+    async fn user_stop_of_one_teammate_leaves_the_others_and_tells_the_lead_without_waking_it() {
+        let (svc, task_manager, created, session) = team_with_two_running_members().await;
+        let lead = created.assistants.iter().find(|agent| agent.role == "lead").unwrap();
+        let worker = created
+            .assistants
+            .iter()
+            .find(|agent| agent.role == "teammate")
+            .unwrap();
+        let before = session.work_coordinator().slot_snapshot(&lead.slot_id).unwrap();
+
+        svc.stop_work("user-test", &created.id, Some(&worker.slot_id))
+            .await
+            .unwrap();
+
+        assert!(task_manager.kills().contains(&worker.conversation_id));
+        assert!(!task_manager.kills().contains(&lead.conversation_id));
+        let after = session.work_coordinator().slot_snapshot(&lead.slot_id).unwrap();
+        assert_eq!(after.active_batch, before.active_batch);
+        assert_eq!(after.queued_background_count, before.queued_background_count);
+        let notes = session.mailbox().peek_unread(&created.id, &lead.slot_id).await.unwrap();
+        assert!(notes.iter().any(|note| note.content.contains("The user stopped")));
+
+        // Ordinary team messages do not start the stopped teammate again.
+        session
+            .work_coordinator()
+            .set_runtime_constraint(&worker.slot_id, RuntimeConstraint::Ready);
+        give_work(&session, &worker.slot_id, WorkSource::McpSendMessage, "again", false);
+        assert!(!matches!(
+            session.work_coordinator().next(&worker.slot_id),
+            ReconcileDecision::Claim(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn user_stop_without_a_live_session_still_ends_left_over_processes() {
+        let task_manager = Arc::new(MutableTaskManager::new());
+        let (svc, _repo, _task_manager, _conv_repo, _broadcaster) =
+            setup_with_factory_metadata_team_repo_conversation_repo_broadcaster_and_task_manager(task_manager.clone());
+        let created = svc
+            .create_team("user-test", single_agent_team_request("User Stop Dormant"))
+            .await
+            .unwrap();
+        let lead = created.assistants.first().unwrap();
+        task_manager.insert_mode_agent(&lead.conversation_id);
+
+        svc.stop_work("user-test", &created.id, None).await.unwrap();
+
+        assert_eq!(task_manager.kills(), vec![lead.conversation_id.clone()]);
+        assert!(!svc.sessions.contains_key(&created.id));
     }
 
     #[tokio::test]

@@ -35,7 +35,7 @@ import {
   busySend,
   decideAutoTask,
   startAutoWorkers,
-  stopAutoTasks,
+  stopConversationAgents,
 } from '@process/services/workbarn/auto';
 import { backgroundSurvivors, stopBackgroundSurvivors } from '@process/services/workbarn/processTools';
 import i18n from '@process/services/i18n';
@@ -200,6 +200,7 @@ export function initApplicationBridge(): void {
     },
     task: (conversationId) => taskLoop()?.status(conversationId) ?? null,
     stopFollowing: (conversationId) => void taskLoop()?.stopFollowing(conversationId),
+    stopOthers: (rootId, currentId) => stopConversationAgents(rootId, true, currentId),
     t: (key, options) => String(i18n.t(key, options)),
     language: () => i18n.language || 'zh-CN',
     enabled: {
@@ -323,7 +324,12 @@ export function initApplicationBridge(): void {
     // 任务管家: the task state beside a send box, and "the user pressed stop" (no automatic follow-up then).
     // Auto agent phase 2: the worker tasks of one conversation (progress card).
     if (action === 'autoTasks') return autoTasksView(String(payload.rootId ?? ''));
-    if (action === 'autoStopAll') return stopAutoTasks(String(payload.rootId ?? ''));
+    if (action === 'autoStopAll')
+      return stopConversationAgents(
+        String(payload.rootId ?? ''),
+        payload.parts === true,
+        typeof payload.currentId === 'string' ? payload.currentId : undefined
+      );
     // A message sent while the agent is busy: run it in parallel now, or tell the renderer to queue it / hand it over.
     if (action === 'busySend') {
       const text = (key: string): string => (typeof payload[key] === 'string' ? (payload[key] as string) : '');

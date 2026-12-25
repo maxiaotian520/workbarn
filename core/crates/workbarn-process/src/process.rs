@@ -414,6 +414,12 @@ impl ManagedProcess {
         .await;
         if exited.is_ok() && self.exit_rx.borrow().is_some() {
             debug!(pid = self.pid, "exited within grace");
+            // The CLI left by itself, its background commands may not have: end
+            // them now instead of when the last handle to the job is dropped.
+            #[cfg(windows)]
+            if let Some(job) = &self.job {
+                job.terminate();
+            }
             return Ok(());
         }
 
@@ -678,6 +684,54 @@ mod tests {
 
         let resolved = prepare_command_cwd(&cwd.to_string_lossy()).unwrap();
         assert_eq!(resolved, cwd);
+    }
+
+    /// A CLI that leaves politely can leave a background command behind. The kill
+    /// ends that too, at once, while the handle is still held (so it is not the
+    /// drop that does it).
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn kill_ends_background_commands_of_a_process_that_already_exited() {
+        let dir = tempfile::tempdir().unwrap();
+        let beats = dir.path().join("beats.txt");
+        std::fs::write(
+            dir.path().join("beat.bat"),
+            "@echo off\r\nfor /l %%i in (1,1,30) do (echo x>>beats.txt& ping -n 2 127.0.0.1 >nul)\r\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("cli.bat"),
+            "@echo off\r\nstart /b \"\" cmd /c .\\beat.bat\r\n",
+        )
+        .unwrap();
+        let process = ManagedProcess::spawn(
+            CommandSpec {
+                command: "cmd.exe".into(),
+                args: vec!["/c".into(), ".\\cli.bat".into()],
+                env: Vec::new(),
+                cwd: Some(dir.path().to_string_lossy().into_owned()),
+            },
+            &[],
+        )
+        .await
+        .unwrap();
+        let size = || std::fs::metadata(&beats).map_or(0, |meta| meta.len());
+        for _ in 0..100 {
+            if process.has_exited() && size() > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(process.has_exited(), "the CLI itself must have left");
+        assert!(size() > 0, "its background command must be running");
+
+        process.kill(Duration::from_secs(2)).await.unwrap();
+
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let ended_at = size();
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        assert_eq!(size(), ended_at, "the background command must be gone");
+        drop(process);
     }
 
     #[test]

@@ -119,6 +119,16 @@ describe('PhoneConversations', () => {
     expect(backend.writes).toEqual([{ path: '/api/conversations/part/cancel', body: { turn_id: 'turn-1' } }]);
   });
 
+  it('ends the agent process too, so its sub-agents and background commands do not go on', async () => {
+    const part = backend.answers['/api/conversations/part'] as { runtime: object };
+    part.runtime = { is_processing: true, has_task: true, turn_id: 'turn-1' };
+    await phone.stop('root');
+    expect(backend.writes.map((write) => write.path)).toEqual([
+      '/api/conversations/part/cancel',
+      '/api/conversations/part/runtime/restart',
+    ]);
+  });
+
   it('passes on only an offered option of a request that is still open', async () => {
     await expect(phone.approve('root', 'call-1', 'proceed_always')).rejects.toMatchObject({ code: 'invalid' });
     await expect(phone.approve('root', 'other', 'proceed_once')).rejects.toMatchObject({ code: 'gone' });

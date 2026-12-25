@@ -29,6 +29,8 @@ import {
   requestAutoDecision,
 } from '@/renderer/components/agentThread/autoAgent';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
+import type { BackgroundStep } from '@/renderer/components/layout/Navigation/BackgroundActivity/activityStore';
+import { useMembersBackgroundSteps } from '../utils/membersBackgroundSteps';
 import { useTeamTabs } from '../hooks/TeamTabsContext';
 import GroupTimeline from './GroupTimeline';
 import MemberFeed, { type MemberPager } from './MemberFeed';
@@ -68,6 +70,8 @@ export type RenderMemberChat = (
     messageSlot: React.ReactNode;
     sendOverride?: GroupSend;
     sendBlockedHint?: string;
+    /** What the other members' agents still run in the background. */
+    otherSteps?: BackgroundStep[];
     /** Rewrites a message sent straight to this member (group chat off). */
     inputDecorator?: (input: string) => string;
   }
@@ -305,6 +309,8 @@ export default function GroupChatPane({
     assistants.find((assistant) => assistant.slot_id === activeSlotId) ??
     assistants.find((assistant) => assistant.role === 'leader') ??
     assistants[0];
+
+  const otherSteps = useMembersBackgroundSteps(members, active?.slot_id, feeds);
 
   // Each member is its own conversation, so switching who you talk to swaps the send box. The unsent draft is
   // the group's, not the member's: carry it over to the newly picked member.
@@ -697,6 +703,7 @@ export default function GroupChatPane({
             : mutedSet.has(active.slot_id)
               ? t('update.workbarn.groupMemberMuted', { name: active.assistant_name })
               : undefined,
+          otherSteps,
           inputDecorator: (input) => directInputFor(active, input),
         })}
       </div>

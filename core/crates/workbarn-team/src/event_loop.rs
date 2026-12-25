@@ -305,6 +305,9 @@ async fn execute_and_finalize(ctx: &AgentLoopContext, batch: WorkBatch, input: W
             let _ = ctx.scheduler.set_status(&ctx.slot_id, TeammateStatus::Idle).await;
             return ExecuteResult::WaitForSignal;
         }
+        Err(_) if ctx.session.work_coordinator().is_batch_user_stopped(&batch) => {
+            return finish_user_stopped(ctx).await;
+        }
         Err(error) => {
             if ctx.session.work_coordinator().is_batch_cancelled(&batch) {
                 // The turn never reached `mark_started`, so neither the interrupting
@@ -339,6 +342,10 @@ async fn execute_and_finalize(ctx: &AgentLoopContext, batch: WorkBatch, input: W
             return ExecuteResult::ContinueDraining;
         }
     };
+
+    if ctx.session.work_coordinator().is_batch_user_stopped(&batch) {
+        return finish_user_stopped(ctx).await;
+    }
 
     let mut consumed_team_message = false;
     let (terminal_status, terminal_team_run_ids) = if ctx.session.work_coordinator().is_batch_cancelled(&batch) {
@@ -384,6 +391,13 @@ async fn execute_and_finalize(ctx: &AgentLoopContext, batch: WorkBatch, input: W
     }
 
     finalize_scheduler_turn(ctx, user_direct && !consumed_team_message).await;
+    ExecuteResult::ContinueDraining
+}
+
+/// End of a turn the user's stop button ended. The lead is deliberately not told:
+/// that would wake it, and it would start the stopped work again.
+async fn finish_user_stopped(ctx: &AgentLoopContext) -> ExecuteResult {
+    let _ = ctx.scheduler.set_status(&ctx.slot_id, TeammateStatus::Idle).await;
     ExecuteResult::ContinueDraining
 }
 

@@ -276,6 +276,11 @@ pub(crate) struct BatchCancelTarget {
     pub(crate) turn_id: Option<String>,
 }
 
+/// Classification of work ended by the user's stop button. A turn that ends with
+/// it reports to nobody: any notice would wake the lead, which would start the
+/// stopped work again.
+pub(crate) const USER_STOPPED: &str = "user_stopped";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ObserveMessagesResult {
     pub(crate) batch_id: Option<String>,
@@ -326,6 +331,13 @@ pub(crate) struct CancelRunWorkResult {
     pub(crate) cancel_targets: Vec<BatchCancelTarget>,
     pub(crate) terminal_message_ids: Vec<String>,
     pub(crate) summary: RunWorkSummary,
+}
+
+/// What [`super::SlotWorkCoordinator::halt_slots`] took away.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HaltWorkResult {
+    pub(crate) cancel_targets: Vec<BatchCancelTarget>,
+    pub(crate) terminal_message_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

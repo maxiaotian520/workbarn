@@ -15,7 +15,13 @@ import {
   type AutoSettings,
   type AutoTask,
 } from '@process/services/workbarn/auto/types';
-import { readWorker, workerMessage, type WorkerTurn } from '@process/services/workbarn/auto/workerSession';
+import {
+  endAgent,
+  endOtherParts,
+  readWorker,
+  workerMessage,
+  type WorkerTurn,
+} from '@process/services/workbarn/auto/workerSession';
 import { otherBrand, parseVerdict, reviewPrompt } from '@process/services/workbarn/auto/review';
 import type { MergeOptions } from '@process/services/workbarn/auto/worktrees';
 import { FleetAiApi, registerAiRoutes } from '@process/services/workbarn/fleet/aiApi';
@@ -784,6 +790,84 @@ describe('AutoWorkers: tasks the user started (parallel messages)', () => {
     await h.workers.cancel(task.id, 'user');
     expect(h.workers.get(task.id)).toMatchObject({ state: 'cancelled', error: 'Cancelled by the user.' });
     expect(h.cancelled).toEqual(['conv-1']);
+  });
+
+  it('stopping everything ends the running workers and starts none of the waiting ones', async () => {
+    const h = harness({ maxWorkers: 1 });
+    const running = await h.dispatch('a');
+    const waiting = await h.dispatch('b');
+    expect(await h.workers.cancelAll([running.id, waiting.id], 'user')).toBe(0);
+    await h.workers.pump();
+    expect(h.started.map((task) => task.title)).toEqual(['a']);
+    expect(h.cancelled).toEqual(['conv-1']);
+    expect(h.workers.list().map((task) => task.state)).toEqual(['cancelled', 'cancelled']);
+  });
+
+  it('counts a worker that could not be ended', async () => {
+    const h = harness();
+    const task = await h.dispatch('a');
+    h.deps.cancel = async () => {
+      throw new Error('refused');
+    };
+    expect(await h.workers.cancelAll([task.id], 'user')).toBe(1);
+  });
+});
+
+describe('ending the agent of a conversation', () => {
+  const answering = (runtime: Record<string, unknown>) =>
+    vi.fn(
+      async (method: string, _path: string, _body?: unknown): Promise<unknown> =>
+        method === 'GET' ? { data: { runtime } } : {}
+    );
+  const posts = (backend: ReturnType<typeof answering>) =>
+    backend.mock.calls.filter(([method]) => method === 'POST').map(([, path, body]) => [path, body]);
+
+  it('names the turn it cancels and then ends the agent process with its sub-agents', async () => {
+    const backend = answering({ has_task: true, is_processing: true, turn_id: 't1' });
+    await endAgent({ backend }, 'w1');
+    expect(posts(backend)).toEqual([
+      ['/api/conversations/w1/cancel', { turn_id: 't1' }],
+      ['/api/conversations/w1/runtime/restart', {}],
+    ]);
+  });
+
+  it('ends the process of a worker that answers no more but still has sub-agents', async () => {
+    const backend = answering({ has_task: true, is_processing: false });
+    await endAgent({ backend }, 'w1');
+    expect(posts(backend)).toEqual([['/api/conversations/w1/runtime/restart', {}]]);
+  });
+
+  it('cancels a worker whose agent is still being started', async () => {
+    const backend = answering({ has_task: false, is_processing: true, turn_id: 't1' });
+    await endAgent({ backend }, 'w1');
+    expect(posts(backend)).toEqual([['/api/conversations/w1/cancel', { turn_id: 't1' }]]);
+  });
+
+  it('ends the earlier agents of a conversation that went on with another one, not the current one', async () => {
+    const rows: Record<string, unknown> = {
+      root: { extra: { workbarn_thread_parts: ['p2', 'gone', 'p3', 'p4'] }, runtime: { has_task: true } },
+      p2: { runtime: { has_task: false } },
+      p3: { runtime: { has_task: true } },
+      p4: { runtime: { has_task: true } },
+    };
+    const restarted: string[] = [];
+    const backend = async (method: string, path: string): Promise<unknown> => {
+      const id = path.split('/')[3];
+      if (method === 'POST') return void restarted.push(id);
+      if (!rows[id]) throw new Error('Backend (404)');
+      return { data: rows[id] };
+    };
+    expect(await endOtherParts({ backend }, 'root', 'p4')).toEqual(['root', 'p3']);
+    expect(restarted.toSorted()).toEqual(['p3', 'root']);
+  });
+
+  it('is done when the conversation is gone, and rejects when the process could not be ended', async () => {
+    await endAgent({ backend: vi.fn(async () => Promise.reject(new Error('Backend (404)'))) }, 'w1');
+    const backend = vi.fn(async (method: string, path: string): Promise<unknown> => {
+      if (path.endsWith('/restart')) throw new Error('Backend (500)');
+      return method === 'GET' ? { data: { runtime: { has_task: true } } } : {};
+    });
+    await expect(endAgent({ backend }, 'w1')).rejects.toThrow('500');
   });
 });
 

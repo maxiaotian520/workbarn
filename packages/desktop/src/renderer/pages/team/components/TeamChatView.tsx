@@ -12,6 +12,8 @@ import {
   buildTeamStopHandler,
   buildTeamWorkStatusText,
 } from './teamSendRuntime';
+import { stopTeamWork } from '@/renderer/pages/team/utils/stopTeamWork';
+import type { BackgroundStep } from '@/renderer/components/layout/Navigation/BackgroundActivity/activityStore';
 import type { TeamSendBoxRuntime } from './teamSendRuntime';
 import type { TeamRunReconcileResult, TeamRunViewState } from '../hooks/useTeamRunView';
 import TeamChatEmptyState from './TeamChatEmptyState';
@@ -70,6 +72,8 @@ type TeamChatViewProps = {
   sendOverride?: TeamSendOverride;
   /** Group chat: why sending is paused right now; the send box warns and keeps the draft. */
   sendBlockedHint?: string;
+  /** Group chat: what the other members' agents still run in the background. */
+  otherSteps?: BackgroundStep[];
   /** Group chat: rewrites a message sent straight to this member (e.g. answer directly, earlier conversation). */
   inputDecorator?: (input: string) => string;
 };
@@ -94,10 +98,11 @@ const TeamChatView: React.FC<TeamChatViewProps> = ({
   messageSlot,
   sendOverride,
   sendBlockedHint,
+  otherSteps,
   inputDecorator,
 }) => {
   const { t } = useTranslation();
-  const { activeSlotId, switchTab } = useTeamTabs();
+  const { activeSlotId, assistants, switchTab } = useTeamTabs();
   const { info: presetAssistantInfo } = usePresetAssistantInfo(conversation);
   const capabilitySnapshot = conversation.extra as TeamConversationCapabilitySnapshot | undefined;
   // Single source of truth for the team greeting. Each *Chat simply forwards
@@ -174,6 +179,21 @@ const TeamChatView: React.FC<TeamChatViewProps> = ({
           }
         }
       : undefined;
+  // The group chat and the leader stand for the team: their stop button ends every member's work. A teammate's own
+  // column ends that member only.
+  const wholeTeam = Boolean(messageSlot) || Boolean(isLeader);
+  const stopEverything = async (): Promise<void> => {
+    if (!team_id || !slot_id) return;
+    const members = wholeTeam ? assistants : assistants.filter((member) => member.slot_id === slot_id);
+    try {
+      await stopTeamWork(team_id, members, wholeTeam ? undefined : slot_id);
+      if (!wholeTeam) onTeamSlotPaused?.(slot_id);
+    } catch (error) {
+      console.warn('[TeamChatView] stop failed', error);
+      Message.warning(t('conversation.stopBackgroundFailed'));
+    }
+    void onRunStateStale?.();
+  };
   const teamRuntime =
     team_id && slot_id
       ? {
@@ -183,6 +203,7 @@ const TeamChatView: React.FC<TeamChatViewProps> = ({
             statusText: teamWorkStatusText,
             sessionStopped: teamRunView.sessionStopped,
             sendBlockedHint,
+            wholeTeam,
             onStop: buildTeamStopHandler({
               team_id,
               slot_id,
@@ -197,6 +218,8 @@ const TeamChatView: React.FC<TeamChatViewProps> = ({
               onRunStateStale,
             }),
           }),
+          onStopEverything: stopEverything,
+          otherSteps,
           // Only offer "retry start" when this slot's runtime failed; it triggers
           // a directed per-member attach (not warmupSession/ensure_session).
           onRetryStart: isRuntimeFailed ? buildTeamRetryStartHandler({ team_id, slot_id }) : undefined,

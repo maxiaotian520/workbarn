@@ -44,6 +44,11 @@ impl WorkSource {
         }
     }
 
+    /// Written by the user, as opposed to work the team gave itself.
+    pub(crate) fn is_from_user(self) -> bool {
+        matches!(self, Self::UserMessage | Self::UserCommand | Self::UserIntervention)
+    }
+
     pub(crate) fn resumes_paused_slot(self) -> bool {
         matches!(
             self,

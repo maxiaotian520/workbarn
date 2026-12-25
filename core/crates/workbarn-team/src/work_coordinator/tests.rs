@@ -1239,3 +1239,53 @@ fn command_during_running_batch_queues_without_preemption() {
     assert!(second.is_command);
     assert_eq!(second.mailbox_message_ids, vec!["c2"]);
 }
+
+fn queue(coordinator: &SlotWorkCoordinator, source: WorkSource, message_id: &str) {
+    let lease = coordinator
+        .acquire_enqueue(EnqueueRequest {
+            slot_id: "lead-1".into(),
+            role: TeamRunTargetRole::Lead,
+            source,
+            binding: CausalBinding::UserVisible,
+        })
+        .unwrap();
+    coordinator.commit_enqueue(&lease, Some(message_id.into())).unwrap();
+}
+
+#[test]
+fn halting_a_slot_ends_running_and_queued_work_and_claims_nothing_more() {
+    let coordinator = coordinator();
+    coordinator.set_runtime_constraint("lead-1", RuntimeConstraint::Ready);
+    queue(&coordinator, WorkSource::UserMessage, "running");
+    let ReconcileDecision::Claim(running) = coordinator.next("lead-1") else {
+        panic!("first message must be claimable");
+    };
+    queue(&coordinator, WorkSource::McpSendMessage, "queued");
+
+    let halted = coordinator.halt_slots(&["lead-1".into()], false);
+
+    assert_eq!(halted.cancel_targets[0].batch, running);
+    assert_eq!(halted.terminal_message_ids, vec!["running", "queued"]);
+    assert!(coordinator.is_batch_user_stopped(&running));
+    // Work that arrives from the team afterwards waits as well.
+    queue(&coordinator, WorkSource::McpSendMessage, "late");
+    assert_eq!(coordinator.next("lead-1"), ReconcileDecision::Quiescent);
+}
+
+#[test]
+fn repeating_the_halt_drops_late_team_work_but_keeps_what_the_user_wrote_meanwhile() {
+    let coordinator = coordinator();
+    coordinator.set_runtime_constraint("lead-1", RuntimeConstraint::Ready);
+    coordinator.halt_slots(&["lead-1".into()], false);
+    queue(&coordinator, WorkSource::McpSendMessage, "late");
+    queue(&coordinator, WorkSource::UserMessage, "from-user");
+
+    let halted = coordinator.halt_slots(&["lead-1".into()], true);
+
+    assert!(halted.cancel_targets.is_empty());
+    assert_eq!(halted.terminal_message_ids, vec!["late"]);
+    let ReconcileDecision::Claim(batch) = coordinator.next("lead-1") else {
+        panic!("the user's message must run");
+    };
+    assert_eq!(batch.mailbox_message_ids, vec!["from-user"]);
+}

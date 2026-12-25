@@ -150,11 +150,67 @@ export async function readWorker(deps: SessionDeps, conversationId: string): Pro
   return { processing, reply, quota: isQuotaReply(turn.notice), error: turn.notice };
 }
 
-export const cancelWorker = (deps: SessionDeps, conversationId: string): Promise<unknown> =>
-  deps.backend('POST', `/api/conversations/${encodeURIComponent(conversationId)}/cancel`, {});
+/**
+ * Ends the agent of a conversation: its turn, and its process with every sub-agent and background command it started
+ * (restarting the runtime ends the whole process tree). Rejects when it may still run.
+ */
+export async function endAgent(
+  deps: { backend: (method: 'GET' | 'POST', relative: string, body?: unknown) => Promise<unknown> },
+  conversationId: string
+): Promise<void> {
+  const base = `/api/conversations/${encodeURIComponent(conversationId)}`;
+  let runtime: Row;
+  try {
+    const value = record(await deps.backend('GET', base));
+    runtime = record(record(value.data ?? value).runtime);
+  } catch (error) {
+    if (/\(404\)/.test((error as Error).message)) return; // The conversation is gone, and its agent with it.
+    throw error;
+  }
+  const turnId = typeof runtime.turn_id === 'string' && runtime.turn_id ? runtime.turn_id : undefined;
+  // The agent is not built yet: the backend keeps the cancel and applies it as soon as it is.
+  if (runtime.has_task !== true) {
+    if (turnId) await deps.backend('POST', `${base}/cancel`, { turn_id: turnId });
+    return;
+  }
+  if (turnId) await deps.backend('POST', `${base}/cancel`, { turn_id: turnId }).catch((): undefined => undefined);
+  await deps.backend('POST', `${base}/runtime/restart`, {});
+}
 
 export const deleteWorker = (deps: SessionDeps, conversationId: string): Promise<unknown> =>
   deps.backend('DELETE', `/api/conversations/${encodeURIComponent(conversationId)}`);
+
+/**
+ * Ends the agents of the other parts of a conversation: when it goes on with another agent (Auto may pick one per
+ * message), the earlier agent's sub-agents and background commands keep running out of sight. Returns the ended parts.
+ */
+export async function endOtherParts(
+  deps: Parameters<typeof endAgent>[0],
+  rootId: string,
+  currentId?: string
+): Promise<string[]> {
+  const read = async (id: string): Promise<Row> => {
+    const value = record(await deps.backend('GET', `/api/conversations/${encodeURIComponent(id)}`));
+    return record(value.data ?? value);
+  };
+  const root = await read(rootId);
+  const later = record(root.extra).workbarn_thread_parts;
+  const ids = [rootId, ...(Array.isArray(later) ? later.filter((id): id is string => typeof id === 'string') : [])];
+  const results = await Promise.allSettled(
+    ids
+      .filter((id) => id !== currentId)
+      .map(async (id) => {
+        const runtime = record((id === rootId ? root : await read(id)).runtime);
+        if (runtime.has_task !== true && runtime.is_processing !== true) return [];
+        await endAgent(deps, id);
+        return [id];
+      })
+  );
+  // A part that was deleted has no agent either.
+  const failed = results.find((result) => result.status === 'rejected' && !/\(404\)/.test(String(result.reason)));
+  if (failed?.status === 'rejected') throw failed.reason;
+  return results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
+}
 
 /** The thread root (the conversation the user sees) of a conversation, and whether it is itself a worker. */
 export async function conversationRoot(

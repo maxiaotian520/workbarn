@@ -380,6 +380,14 @@ pub struct PauseTeamSlotRequest {
     pub reason: Option<String>,
 }
 
+/// The user's stop button in a team. Without `slot_id`, or with the lead's, the
+/// whole team is stopped; with a teammate's, only that member.
+#[derive(Debug, Default, Deserialize)]
+pub struct StopTeamWorkRequest {
+    #[serde(default)]
+    pub slot_id: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TeamRunAckResponse {
     pub enqueue_status: TeamMessageEnqueueStatus,

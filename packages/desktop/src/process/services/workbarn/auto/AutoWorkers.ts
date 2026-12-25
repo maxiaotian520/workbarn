@@ -185,13 +185,25 @@ export class AutoWorkers {
 
   /** Stops a task (queued or running); tasks that depend on it fail when the queue reaches them. */
   async cancel(id: string, by: 'dispatcher' | 'user' = 'dispatcher'): Promise<AutoTask> {
-    const task = this.require(id);
-    if (FINAL_STATES.has(task.state)) return task;
-    const conversationId = task.state === 'running' ? task.conversationId : undefined;
-    this.finish(task, { state: 'cancelled', error: `Cancelled by the ${by}.` });
-    if (conversationId) await this.deps.cancel(conversationId).catch((): undefined => undefined);
+    await this.cancelAll([id], by);
+    return this.require(id);
+  }
+
+  /**
+   * Cancels several tasks at once: all are taken off the queue before anything is waited for, so ending one never
+   * starts the next. Returns how many workers could not be ended (they may still run).
+   */
+  async cancelAll(ids: string[], by: 'dispatcher' | 'user'): Promise<number> {
+    const live = ids.map((id) => this.require(id)).filter((task) => !FINAL_STATES.has(task.state));
+    const conversations = live.flatMap((task) =>
+      task.state === 'running' && task.conversationId ? [task.conversationId] : []
+    );
+    for (const task of live) this.finish(task, { state: 'cancelled', error: `Cancelled by the ${by}.` });
+    const results = await Promise.allSettled(conversations.map((id) => this.deps.cancel(id)));
+    const failed = results.filter((result) => result.status === 'rejected');
+    for (const result of failed) console.warn('[AutoWorkers] Could not end a cancelled worker', result.reason);
     void this.pump();
-    return task;
+    return failed.length;
   }
 
   /**

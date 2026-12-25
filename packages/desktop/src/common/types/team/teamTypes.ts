@@ -137,6 +137,12 @@ export type ICancelTeamChildTurnParams = ICancelTeamRunParams & {
 
 export type IPauseTeamSlotParams = ICancelTeamChildTurnParams;
 
+/** Without `slot_id`, or with the leader's, the whole team is stopped; with a teammate's, only that member. */
+export type IStopTeamWorkParams = {
+  team_id: string;
+  slot_id?: string;
+};
+
 export type ITeamRunEvent = {
   team_id: string;
   team_run_id: string;

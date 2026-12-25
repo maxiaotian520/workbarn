@@ -40,7 +40,9 @@ const {
   backgroundMock,
   busySendMock,
   stopFollowUpMock,
+  teamStopMock,
 } = vi.hoisted(() => ({
+  teamStopMock: vi.fn(async (_conversation: { id: string }): Promise<boolean> => true),
   optimisticMock: {
     show: vi.fn(() => 'local-send:1'),
     settle: vi.fn(),
@@ -110,6 +112,7 @@ vi.mock('@/renderer/components/agentThread/agentThread', () => ({
   pendingHandOffContext: handOff.pending,
   requestsWithoutReply: handOff.unanswered,
 }));
+vi.mock('@/renderer/pages/team/utils/stopTeamWork', () => ({ stopTeamWorkOf: teamStopMock }));
 vi.mock('@/renderer/pages/conversation/utils/conversationCache', () => ({
   getConversationOrNull: handOff.getConversation,
 }));
@@ -1216,6 +1219,85 @@ describe('AcpSendBox', () => {
         fireEvent.click(screen.getByText('stop-reply'));
       });
       await waitFor(() => expect(messageWarningMock).toHaveBeenCalledWith('conversation.stopBackgroundFailed'));
+    });
+
+    const stopNow = async () => {
+      render(
+        <AcpSendBox
+          conversation_id='conv-1'
+          backend='claude'
+          workspacePath='/tmp/workspace'
+          messageState={makeMessageState()}
+        />
+      );
+      await act(async () => {
+        fireEvent.click(screen.getByText('stop-reply'));
+      });
+    };
+
+    it('ends the agent process also when the cancel itself failed', async () => {
+      runtimeViewMock.activeTurnId = 'turn-5';
+      stopInvokeMock.mockRejectedValueOnce(new Error('409'));
+      await stopNow();
+      await waitFor(() => expect(recycleMock).toHaveBeenCalledWith('conv-1', runtimeViewMock));
+      expect(backgroundMock.markStopped).toHaveBeenCalled();
+    });
+
+    it('still ends the parallel agents and the agent process when an old command cannot be stopped', async () => {
+      runtimeViewMock.activeTurnId = 'turn-6';
+      stopInvokeMock.mockResolvedValueOnce({ runtime: {} });
+      backgroundMock.stopSurvivors.mockResolvedValue(false);
+      await stopNow();
+      await waitFor(() => expect(messageWarningMock).toHaveBeenCalledWith('conversation.stopBackgroundFailed'));
+      expect(busySendMock.workers.stop).toHaveBeenCalled();
+      expect(recycleMock).toHaveBeenCalled();
+    });
+
+    it('ends a reply the agent started by itself, which has no turn id', async () => {
+      runtimeViewMock.activeTurnId = null;
+      runtimeViewMock.isProcessing = true;
+      await stopNow();
+      await waitFor(() => expect(recycleMock).toHaveBeenCalledWith('conv-1', runtimeViewMock));
+    });
+
+    it('stops a team member opened on its own page through its team', async () => {
+      runtimeViewMock.activeTurnId = 'turn-7';
+      const member = { id: 'conv-1', extra: { teamId: 'team-1' }, runtime: { state: 'idle' } };
+      handOff.getConversation.mockResolvedValueOnce(member as never).mockResolvedValueOnce(member as never);
+      await stopNow();
+      await waitFor(() => expect(teamStopMock).toHaveBeenCalledWith(member));
+      expect(runtimeViewMock.markStopAcknowledged).toHaveBeenCalledWith('turn-7', member.runtime);
+      // Cancelling only its turn would let the team start its next queued work at once.
+      expect(stopInvokeMock).not.toHaveBeenCalled();
+      expect(recycleMock).not.toHaveBeenCalled();
+      expect(messageWarningMock).not.toHaveBeenCalled();
+    });
+
+    it('in a team the stop button ends everything, and stays while another member still works', async () => {
+      const onStop = vi.fn(async () => {});
+      const onStopEverything = vi.fn(async () => {});
+      render(
+        <AcpSendBox
+          conversation_id='conv-1'
+          backend='claude'
+          messageState={makeMessageState()}
+          teamRuntime={{
+            runtimeGate: { hydrated: true, canSendMessage: true, isProcessing: false },
+            loading: false,
+            stoppable: true,
+            queuedCount: 0,
+            startedAtMs: null,
+            onStop,
+            onStopEverything,
+          }}
+        />
+      );
+      expect(sendBoxPropsSpy).toHaveBeenLastCalledWith(expect.objectContaining({ loading: true }));
+      await act(async () => {
+        fireEvent.click(screen.getByText('stop-reply'));
+      });
+      expect(onStopEverything).toHaveBeenCalledOnce();
+      expect(onStop).not.toHaveBeenCalled();
     });
 
     it('is not shown as finished while a sub-agent still runs after the reply', () => {

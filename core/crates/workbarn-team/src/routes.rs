@@ -13,9 +13,9 @@ use workbarn_api_types::{
     AddAgentRequest, ApiResponse, CancelTeamChildTurnRequest, CancelTeamRunRequest, CreateTeamRequest,
     GetConfigOptionsResponse, InterruptTeamAgentRequest, PauseTeamSlotRequest, RenameAgentRequest, RenameTeamRequest,
     SendAgentMessageRequest, SendTeamMessageRequest, SetConfigOptionRequest, SetConfigOptionResponse, SetModeRequest,
-    SetModelRequest, SetTeamLeaderRequest, TeamActivityPageResponse, TeamAgentResponse, TeamContextResetAvailability,
-    TeamContextResetResponse, TeamInterruptAgentResponse, TeamListResponse, TeamMailboxMessageResponse, TeamResponse,
-    TeamRunAckResponse, TeamRunStateResponse, TeamTaskResponse,
+    SetModelRequest, SetTeamLeaderRequest, StopTeamWorkRequest, TeamActivityPageResponse, TeamAgentResponse,
+    TeamContextResetAvailability, TeamContextResetResponse, TeamInterruptAgentResponse, TeamListResponse,
+    TeamMailboxMessageResponse, TeamResponse, TeamRunAckResponse, TeamRunStateResponse, TeamTaskResponse,
 };
 use workbarn_auth::CurrentUser;
 use workbarn_common::ApiError;
@@ -225,6 +225,7 @@ pub fn team_routes(state: TeamRouterState) -> Router {
             "/api/teams/{id}/runs/{team_run_id}/agents/{slot_id}/pause",
             post(pause_slot_work),
         )
+        .route("/api/teams/{id}/stop", post(stop_work))
         .route("/api/teams/{id}/session", post(ensure_session).delete(stop_session))
         .route("/api/teams/{id}/active-lease", post(active_lease))
         .route("/api/teams/{id}/session-mode", post(set_session_mode))
@@ -601,6 +602,17 @@ async fn pause_slot_work(
         .service
         .pause_slot_work(&user.id, &params.id, &params.team_run_id, &params.slot_id, req.reason)
         .await?;
+    Ok(Json(ApiResponse::success()))
+}
+
+async fn stop_work(
+    State(state): State<TeamRouterState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<String>,
+    body: Result<Json<StopTeamWorkRequest>, JsonRejection>,
+) -> Result<Json<ApiResponse<()>>, ApiError> {
+    let Json(req) = body.map_err(ApiError::from)?;
+    state.service.stop_work(&user.id, &id, req.slot_id.as_deref()).await?;
     Ok(Json(ApiResponse::success()))
 }
 

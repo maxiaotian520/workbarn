@@ -11,6 +11,7 @@ import type { TMessage } from '@/common/chat/chatLib';
 import { autoBrandLabel, type AutoTaskView } from '@/common/platformTypes';
 import type { BackgroundStep } from '@/renderer/components/layout/Navigation/BackgroundActivity/activityStore';
 import { useAutoTasks } from '@/renderer/pages/conversation/PlanBar/useAutoTasks';
+import { markBackgroundStopped } from './useBackgroundSteps';
 import { useLatestRef } from '@/renderer/hooks/ui/useLatestRef';
 import { useMessageList } from '@/renderer/pages/conversation/Messages/hooks';
 import { useLatestTurnSetting } from '@/renderer/pages/conversation/Messages/acp/useTurnSettings';
@@ -130,20 +131,24 @@ export const workerSteps = (tasks: AutoTaskView[]): BackgroundStep[] => {
 
 /**
  * The parallel agents of a conversation's thread that still run: listed above its send box, which shows it busy.
- * `stop` ends them all (the stop button); false when that failed.
+ * `stop` ends them all (the stop button), and the agents of the conversation's other parts, whose background work goes
+ * on out of sight after it was continued with another agent; false when that failed.
  */
 export function useWorkerSteps(conversationId: string): { steps: BackgroundStep[]; stop: () => Promise<boolean> } {
   const rootId = useThreadRoot(conversationId);
   const tasks = useAutoTasks(rootId);
   const steps = useMemo(() => workerSteps(tasks), [tasks]);
   const stop = useCallback(async (): Promise<boolean> => {
-    if (!steps.length) return true;
     const api = window.workbarnAPI;
-    if (!api) return false;
-    return api
-      .request('autoStopAll', { rootId })
-      .then((): boolean => true)
-      .catch((): boolean => false);
-  }, [rootId, steps.length]);
+    if (!api) return !steps.length;
+    try {
+      const ended = await api.request('autoStopAll', { rootId, parts: true, currentId: conversationId });
+      if (Array.isArray(ended)) for (const id of ended) markBackgroundStopped(String(id));
+      return true;
+    } catch (error) {
+      console.warn('[useWorkerSteps] stop failed', error);
+      return false;
+    }
+  }, [conversationId, rootId, steps.length]);
   return { steps, stop };
 }

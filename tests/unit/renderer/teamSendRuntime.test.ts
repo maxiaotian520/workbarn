@@ -89,6 +89,16 @@ describe('buildTeamSendRuntime', () => {
     expect(runtime.runtimeGate.canSendMessage).toBe(true);
   });
 
+  it('has something to stop while another member works only where the send box stands for the team', () => {
+    const runView = view(work({ slot_id: 'worker', role: 'teammate', state: 'running', active_turn_id: 'turn-2' }));
+
+    expect(buildTeamSendRuntime({ slot_id: 'lead', runView, wholeTeam: true })).toMatchObject({
+      loading: false,
+      stoppable: true,
+    });
+    expect(buildTeamSendRuntime({ slot_id: 'lead', runView }).stoppable).toBe(false);
+  });
+
   it('does not show paused queued work as processing', () => {
     const slotWork = work({
       state: 'paused',

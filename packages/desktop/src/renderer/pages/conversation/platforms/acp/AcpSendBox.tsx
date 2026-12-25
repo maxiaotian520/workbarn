@@ -62,6 +62,7 @@ import { buildEditedInput } from '@/renderer/hooks/editResend/editedTurns';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
 import { useAcpInitialMessage } from './useAcpInitialMessage';
 import BackgroundStepList from '@/renderer/components/layout/Navigation/BackgroundActivity/BackgroundStepList';
+import { stopTeamWorkOf } from '@/renderer/pages/team/utils/stopTeamWork';
 import { useBackgroundSteps } from './useBackgroundSteps';
 import { useBusySend, useWorkerSteps } from './useBusySend';
 import { useTurnRecorder } from '@/renderer/pages/conversation/Messages/acp/useTurnSettings';
@@ -328,11 +329,15 @@ const AcpSendBox: React.FC<{
   );
   // Parallel agents started for messages sent while the agent was busy run on their own: also background work.
   const workers = useWorkerSteps(conversation_id);
+  const otherSteps = teamRuntime?.otherSteps;
   const runningSteps = useMemo(
-    () => (workers.steps.length ? [...background.steps, ...workers.steps] : background.steps),
-    [background.steps, workers.steps]
+    () =>
+      workers.steps.length || otherSteps?.length
+        ? [...background.steps, ...workers.steps, ...(otherSteps ?? [])]
+        : background.steps,
+    [background.steps, otherSteps, workers.steps]
   );
-  const backgroundRunning = !teamRuntime && !isBusy && runningSteps.length > 0;
+  const backgroundRunning = !(teamRuntime ? teamRuntime.stoppable : isBusy) && runningSteps.length > 0;
   const routeBusySend = useBusySend(conversation_id, backend, supportsMidturnDelivery);
   const sendBlockedHintRef = useLatestRef(teamRuntime?.sendBlockedHint);
   const handleStopRef = useLatestRef<() => Promise<void>>(() => (teamRuntime?.onStop ?? handleStop)());
@@ -878,35 +883,63 @@ Please check your local CLI tool authentication status`,
     [conversation_id, setAtPath]
   );
 
+  /**
+   * The stop button also ends what the reply started: sub-agents and commands inside the agent process (recycling it
+   * ends its whole process tree), commands that outlived their agent, and parallel agents. Each is ended on its own,
+   * so one that fails does not keep the others running.
+   */
+  const stopBackground = async (inAgent: boolean): Promise<void> => {
+    const ended = await Promise.all([
+      background.stopSurvivors(),
+      workers.stop(),
+      !inAgent || recycleRuntimeAfterStop(conversation_id, runtimeView),
+    ]);
+    if (ended.every(Boolean)) background.markStopped();
+    else Message.warning(t('conversation.stopBackgroundFailed'));
+  };
+  /** A team member opened on its own page: only its team can stop it, or its next queued work starts at once. */
+  const stopAsMember = async (turnId: string | null): Promise<boolean> => {
+    const conversation = await getConversationOrNull(conversation_id).catch((): null => null);
+    if (!conversation || !(conversation.extra as { teamId?: unknown } | undefined)?.teamId) return false;
+    if (turnId) runtimeView.markStopRequested(turnId);
+    const stopped = await stopTeamWorkOf(conversation).catch((error: unknown): 'failed' => {
+      console.warn('[AcpSendBox] team stop failed', error);
+      return 'failed';
+    });
+    if (stopped === false) return false;
+    const runtime = (await getConversationOrNull(conversation_id).catch((): null => null))?.runtime;
+    if (turnId && runtime && stopped !== 'failed') runtimeView.markStopAcknowledged(turnId, runtime);
+    else runtimeView.resetLocalGate(stopped === 'failed' ? 'stop_failed' : 'stopped');
+    resetState();
+    resetActiveExecution('stop');
+    if (!(await background.stopSurvivors()) || stopped === 'failed')
+      Message.warning(t('conversation.stopBackgroundFailed'));
+    return true;
+  };
   // Stop conversation handler
-  // `recycle`: the stop button means "stop everything" (see below); internal stops (send-now, queue) only cancel.
+  // `recycle`: the stop button means "stop everything" (see above); internal stops (send-now, queue) only cancel.
   const stopTurn = async (recycle: boolean): Promise<void> => {
     // The user's stop also tells the task follow-up (任务管家) not to send "continue" until they write again.
     if (recycle && !teamRuntime) void stopTaskFollowUp(conversation_id).catch((): void => undefined);
+    const turnId = runtimeView.activeTurnId;
+    if (recycle && (await stopAsMember(turnId))) return;
     // Cancelling is best-effort: swallow errors (e.g. backend WS not yet
     // connected → 409) so they don't bubble up as unhandled rejections.
     // UI state is still reset via finally.
-    const turnId = runtimeView.activeTurnId;
     if (!turnId) {
       resetState();
       resetActiveExecution('stop');
-      // The reply already ended but sub-agents still run: ending the agent process ends them. Background commands
-      // that outlived their agent (e.g. across an app restart) are ended by themselves.
-      if (recycle && backgroundRunning) {
-        const survivorsStopped = (await background.stopSurvivors()) && (await workers.stop());
-        const inAgent = background.steps.some((step) => !step.survivorPath);
-        const recycled = !inAgent || (await recycleRuntimeAfterStop(conversation_id, runtimeView));
-        if (recycled && survivorsStopped) background.markStopped();
-        else Message.warning(t('conversation.stopBackgroundFailed'));
-      }
+      // No turn of the user's runs, but sub-agents or commands may, or a reply the agent started by itself when its
+      // background work ended (it has no turn id): ending the agent process ends them all.
+      const answering = isBusy && runtimeView.view.hasBackendRuntime;
+      if (recycle && (backgroundRunning || answering))
+        await stopBackground(answering || background.steps.some((step) => !step.survivorPath));
       return;
     }
     runtimeView.markStopRequested(turnId);
-    let stopped = false;
     try {
       const result = await ipcBridge.conversation.stop.invoke({ conversation_id, turn_id: turnId });
       runtimeView.markStopAcknowledged(turnId, result.runtime);
-      stopped = true;
     } catch (error) {
       console.warn('[AcpSendBox] stop request failed', error);
       runtimeView.resetLocalGate('stop_failed');
@@ -914,24 +947,22 @@ Please check your local CLI tool authentication status`,
       resetState();
       resetActiveExecution('stop');
     }
-    // Stop means everything: also end sub-agents and background commands still running inside the agent process.
-    if (recycle && stopped && !teamRuntime) {
-      const survivorsStopped = (await background.stopSurvivors()) && (await workers.stop());
-      const recycled = (await recycleRuntimeAfterStop(conversation_id, runtimeView)) && survivorsStopped;
-      if (recycled) background.markStopped();
-      else Message.warning(t('conversation.stopBackgroundFailed'));
-    }
+    // Also when the cancel failed: ending the agent process ends the reply as well.
+    if (recycle) await stopBackground(true);
   };
   const handleStop = (): Promise<void> => stopTurn(false);
   const effectiveHandleStop = teamRuntime?.onStop ?? handleStop;
   /** The stop button: cancels the reply and also ends sub-agents and background commands. */
-  const handleUserStop =
-    teamRuntime?.onStop ??
-    ((): Promise<void> => {
-      // In an Auto conversation, stopping a reply is an outcome signal for the decision that picked its agent.
-      noteAutoStop(conversation_id);
-      return stopTurn(true);
-    });
+  const handleUserStop = async (): Promise<void> => {
+    if (teamRuntime) {
+      const [survivorsStopped] = await Promise.all([background.stopSurvivors(), teamRuntime.onStopEverything?.()]);
+      if (!survivorsStopped) Message.warning(t('conversation.stopBackgroundFailed'));
+      return;
+    }
+    // In an Auto conversation, stopping a reply is an outcome signal for the decision that picked its agent.
+    noteAutoStop(conversation_id);
+    await stopTurn(true);
+  };
   const handleSendNowQueued = useCallback(
     async (item: ConversationCommandQueueItem) => {
       // A group chat round owns the team right now: keep the item, and do not stop the member to send it.
@@ -986,12 +1017,12 @@ Please check your local CLI tool authentication status`,
     <div className={`${sendBoxWidthClass} flex flex-col mt-auto mb-16px`}>
       {/* The call that started it may be far up and folded away, so what still runs is always listed here, with
           the agent answering now and the model and effort of each. */}
-      {!teamRuntime && (runningSteps.length > 0 || runtimeView.isProcessing) && (
+      {(runningSteps.length > 0 || (!teamRuntime && runtimeView.isProcessing)) && (
         <div className='mb-8px max-h-200px overflow-y-auto shrink-0' data-testid='background-steps'>
           <BackgroundStepList
             steps={runningSteps}
             conversationId={conversation_id}
-            main={runtimeView.isProcessing ? agent_name || backend : undefined}
+            main={!teamRuntime && runtimeView.isProcessing ? agent_name || backend : undefined}
           />
         </div>
       )}
@@ -1031,7 +1062,7 @@ Please check your local CLI tool authentication status`,
         onSelectedSessionsChange={setSelectedSessions}
         crossSessionEnabled={crossSessionEnabled}
         isTeamConversation={Boolean(teamRuntime)}
-        loading={teamRuntime?.loading ?? (isBusy || backgroundRunning)}
+        loading={(teamRuntime ? teamRuntime.stoppable : isBusy) || backgroundRunning}
         active={teamRuntime?.isActive}
         onFocused={teamRuntime?.onFocus}
         disabled={false}

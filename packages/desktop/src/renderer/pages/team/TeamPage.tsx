@@ -23,6 +23,7 @@ import TeamAddMemberPopover from './components/memberPicker/TeamAddMemberPopover
 import TeamChatView from './components/TeamChatView';
 import TeamAgentIdentity from './components/TeamAgentIdentity';
 import TeamViewToggle from './components/TeamViewToggle';
+import type { BackgroundStep } from '@/renderer/components/layout/Navigation/BackgroundActivity/activityStore';
 import GroupChatPane, { type GroupSend } from './groupChat/GroupChatPane';
 import GroupChatSwitch from './groupChat/GroupChatSwitch';
 import TeamActivityView from './activity/TeamActivityView';
@@ -335,6 +336,8 @@ const AssistantChatSlot: React.FC<{
   sendOverride?: GroupSend;
   /** Group chat view: why sending is paused right now (a round is running); the send box keeps your draft. */
   sendBlockedHint?: string;
+  /** Group chat view: what the other members' agents still run in the background. */
+  otherSteps?: BackgroundStep[];
   /** Group chat view: rewrites a message sent straight to this member. */
   inputDecorator?: (input: string) => string;
 }> = ({
@@ -354,6 +357,7 @@ const AssistantChatSlot: React.FC<{
   messageSlot,
   sendOverride,
   sendBlockedHint,
+  otherSteps,
   inputDecorator,
 }) => {
   const { t } = useTranslation();
@@ -478,6 +482,7 @@ const AssistantChatSlot: React.FC<{
             messageSlot={messageSlot}
             sendOverride={sendOverride}
             sendBlockedHint={sendBlockedHint}
+            otherSteps={otherSteps}
             inputDecorator={inputDecorator}
           />
         ) : (
@@ -834,6 +839,7 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
                 messageSlot={group.messageSlot}
                 sendOverride={group.sendOverride}
                 sendBlockedHint={group.sendBlockedHint}
+                otherSteps={group.otherSteps}
                 inputDecorator={group.inputDecorator}
               />
             );

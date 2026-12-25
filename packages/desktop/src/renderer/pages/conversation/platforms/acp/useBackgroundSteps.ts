@@ -24,14 +24,29 @@ const stoppedKey = (conversationId: string): string => `workbarn.backgroundStopp
 /** Fired on `window` (detail: conversation id) when the user stops everything in a conversation. */
 export const BACKGROUND_STOPPED_EVENT = 'workbarn:background-stopped';
 
+/** Stops of this window, for when storage is unavailable: they then apply until the page is reloaded. */
+const stoppedHere = new Map<string, number>();
+
 /** When the user last stopped everything in this conversation (ms), 0 if never. */
 export const readStoppedAt = (conversationId: string): number => {
   try {
-    return Number(localStorage.getItem(stoppedKey(conversationId))) || 0;
+    return Number(localStorage.getItem(stoppedKey(conversationId))) || stoppedHere.get(conversationId) || 0;
   } catch {
-    return 0;
+    return stoppedHere.get(conversationId) ?? 0;
   }
 };
+
+/** Everything that ran in this conversation was ended: its rows are no longer shown as running in any view. */
+export function markBackgroundStopped(conversationId: string): void {
+  const now = Date.now();
+  stoppedHere.set(conversationId, now);
+  try {
+    localStorage.setItem(stoppedKey(conversationId), String(now));
+  } catch {
+    // Kept in `stoppedHere` only.
+  }
+  window.dispatchEvent(new CustomEvent(BACKGROUND_STOPPED_EVENT, { detail: conversationId }));
+}
 
 const isDetached = (message: ToolMessage): boolean =>
   message.type === 'tool_call' &&
@@ -222,8 +237,7 @@ export function useBackgroundSteps(
   stopSurvivors: () => Promise<boolean>;
 } {
   const list = useMessageList();
-  const [stoppedAt, setStoppedAt] = useState(() => readStoppedAt(conversationId));
-  useEffect(() => setStoppedAt(readStoppedAt(conversationId)), [conversationId]);
+  const stoppedAt = useBackgroundStoppedAt(conversationId);
   // Survivors run on without any agent, so they are listed whether or not an agent process exists.
   const survivors = useSurvivorSteps(list, stoppedAt);
   const steps = useMemo(() => {
@@ -233,16 +247,7 @@ export function useBackgroundSteps(
   // The tab bar lists background work of every open conversation, including the ones in background tabs.
   useEffect(() => publishBackgroundSteps(conversationId, steps), [conversationId, steps]);
   useEffect(() => () => publishBackgroundSteps(conversationId, NO_STEPS), [conversationId]);
-  const markStopped = useCallback(() => {
-    const now = Date.now();
-    try {
-      localStorage.setItem(stoppedKey(conversationId), String(now));
-    } catch {
-      // Storage unavailable: the stop still applies until the page is reloaded.
-    }
-    setStoppedAt(now);
-    window.dispatchEvent(new CustomEvent(BACKGROUND_STOPPED_EVENT, { detail: conversationId }));
-  }, [conversationId]);
+  const markStopped = useCallback(() => markBackgroundStopped(conversationId), [conversationId]);
   return { steps, markStopped, stopSurvivors: survivors.stop };
 }
 

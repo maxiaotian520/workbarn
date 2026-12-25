@@ -1324,7 +1324,7 @@ impl TeamSession {
     /// True when every message `batch` claimed came from the user: a direct
     /// exchange the lead has no part in. Unknown (rows already settled) counts as
     /// team work, so the lead is never left waiting for a report.
-    async fn is_user_direct_batch(&self, batch: &WorkBatch) -> bool {
+    pub(crate) async fn is_user_direct_batch(&self, batch: &WorkBatch) -> bool {
         match self
             .mailbox
             .peek_unread_by_ids(&self.team.id, &batch.slot_id, &batch.mailbox_message_ids)
@@ -3894,6 +3894,29 @@ mod tests {
 
         assert_eq!(unread_ids(&session, "lead-1").await.len(), 1);
         release_tx.send(()).unwrap();
+        session.stop();
+    }
+
+    #[tokio::test]
+    async fn a_turn_ended_by_the_stop_button_does_not_wake_the_lead() {
+        let (session, started_rx, release_tx) = session_with_blocked_worker_turn().await;
+        session
+            .send_agent_message_from_agent("lead-1", "worker-1", "assigned work", None)
+            .await
+            .unwrap();
+        wait_started(started_rx).await;
+
+        let halted = session.work_coordinator.halt_slots(&["worker-1".to_owned()], false);
+        assert_eq!(halted.cancel_targets.len(), 1);
+        release_tx.send(()).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+        assert!(unread_ids(&session, "lead-1").await.is_empty());
+        let lead_work = session
+            .work_coordinator
+            .slot_snapshot("lead-1")
+            .map_or(0, |slot| slot.queued_foreground_count + slot.queued_background_count);
+        assert_eq!(lead_work, 0, "the lead must not be woken to start the work again");
         session.stop();
     }
 

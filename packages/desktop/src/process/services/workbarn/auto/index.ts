@@ -24,7 +24,8 @@ import {
   readWorker,
   send,
   watchTurns,
-  cancelWorker,
+  endAgent,
+  endOtherParts,
   type SessionDeps,
 } from './workerSession';
 import {
@@ -88,13 +89,34 @@ export async function decideAutoTask(id: string, decision: 'allow' | 'decline'):
 
 /**
  * The user's stop button in a conversation (renderer request `autoStopAll`): stops every worker task of its thread
- * that is still queued or running. Returns how many were stopped.
+ * that is still queued or running, with the sub-agents it started. Returns how many were stopped; rejects when one
+ * could not be ended.
  */
 export async function stopAutoTasks(rootId: string): Promise<number> {
   if (!current || !rootId) return 0;
   const live = current.list(rootId).filter((task) => task.state === 'queued' || task.state === 'running');
-  for (const task of live) await current.cancel(task.id, 'user').catch((): undefined => undefined);
+  const failed = await current.cancelAll(
+    live.map((task) => task.id),
+    'user'
+  );
+  if (failed) throw new Error(`${failed} parallel agent(s) could not be stopped.`);
   return live.length;
+}
+
+/**
+ * Everything the stop button of a conversation ends besides its current agent: its parallel agents and, with `parts`,
+ * the agents it was continued from (`currentId` is left to the caller). Each is tried even when the other fails.
+ * Returns the conversations whose agent was ended.
+ */
+export async function stopConversationAgents(rootId: string, parts: boolean, currentId?: string): Promise<string[]> {
+  if (!rootId) return [];
+  const [workers, others] = await Promise.allSettled([
+    stopAutoTasks(rootId),
+    parts ? endOtherParts({ backend: httpBackend }, rootId, currentId) : [],
+  ]);
+  if (workers.status === 'rejected') throw workers.reason;
+  if (others.status === 'rejected') throw others.reason;
+  return others.value;
 }
 
 /** Why another agent cannot start in parallel right now. */
@@ -333,7 +355,7 @@ export function startAutoWorkers(input: AutoStartInput): () => void {
       start,
       continueIn: (task, conversationId) => send(session, conversationId, chainMessage(task)),
       read: (conversationId) => readWorker(session, conversationId),
-      cancel: (conversationId) => cancelWorker(session, conversationId),
+      cancel: (conversationId) => endAgent(session, conversationId),
       dispose: async (task) => {
         if (task.conversationId)
           await deleteWorker(session, task.conversationId).catch((error: unknown) => {

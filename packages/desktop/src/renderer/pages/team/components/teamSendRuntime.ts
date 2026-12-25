@@ -2,16 +2,24 @@ import { ipcBridge } from '@/common';
 import { isBackendHttpError } from '@/common/adapter/httpBridge';
 import type { ConversationCommandQueueRuntimeGate } from '@/renderer/pages/conversation/platforms/useConversationCommandQueue';
 import type { ITeamSlotWork, TeamSlotBlockedReason } from '@/common/types/team/teamTypes';
+import type { BackgroundStep } from '@/renderer/components/layout/Navigation/BackgroundActivity/activityStore';
 import type { ChatFileRef } from '@/common/types/chatFile';
 import type { TeamRunReconcileResult, TeamRunViewState } from '../hooks/useTeamRunView';
 
 export type TeamSendBoxRuntime = {
   runtimeGate: ConversationCommandQueueRuntimeGate;
   loading: boolean;
+  /** The stop button has something to end: this member's reply or, where it stands for the team, any member's. */
+  stoppable: boolean;
   queuedCount: number;
   statusText?: string;
   startedAtMs: number | null;
+  /** Ends this member's reply only (e.g. to send a queued message now). */
   onStop?: () => Promise<void>;
+  /** The stop button: ends everything, including sub-agents and background commands. */
+  onStopEverything?: () => Promise<void>;
+  /** Sub-agents and background commands of the other members (group chat). */
+  otherSteps?: BackgroundStep[];
   onInterruptSend?: (payload: { input: string; files: ChatFileRef[] }) => Promise<void>;
   /**
    * Present only when the slot is in `runtime_failed`; triggers a directed
@@ -44,6 +52,8 @@ type BuildTeamSendRuntimeOptions = {
   sendBlockedHint?: string;
   statusText?: string;
   onStop?: () => Promise<void>;
+  /** The send box stands for the whole team (group chat, leader): its stop button is there while any member works. */
+  wholeTeam?: boolean;
   /**
    * True when the team session was idle-reclaimed (see
    * `TeamRunViewState.sessionStopped`). Stopped is recoverable-and-sendable: the
@@ -182,6 +192,7 @@ export const buildTeamSendRuntime = ({
   runView,
   statusText,
   onStop,
+  wholeTeam,
   sessionStopped,
   sendBlockedHint,
 }: BuildTeamSendRuntimeOptions): TeamSendBoxRuntime => {
@@ -192,8 +203,10 @@ export const buildTeamSendRuntime = ({
   // and suppress the spinner, overriding any residual fatal block or active work.
   const effectiveFatalBlock = sessionStopped ? false : fatalBlock;
   const loading = sessionStopped ? false : !fatalBlock && isTeamWorkProcessing(work);
+  const anyLoading = !sessionStopped && Object.values(runView.slotWorkBySlot).some(isTeamWorkProcessing);
   return {
     loading,
+    stoppable: loading || (Boolean(wholeTeam) && anyLoading),
     queuedCount,
     statusText,
     startedAtMs: work?.active_turn_started_at_ms ?? null,

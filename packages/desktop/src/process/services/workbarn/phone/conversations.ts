@@ -25,6 +25,7 @@ import {
   SWITCH_INTRO,
 } from '@/common/chat/agentHandOff';
 import { isFollowed, type TaskEntry } from '@process/startup/taskLoop';
+import { endAgent } from '../auto/workerSession';
 import { AUTO_CHOICE, shownSettings, type AgentChoice, type AgentSettings, type PhoneAgent } from './agents';
 import { isAuto, TurnChooser, type Answering, type AutoRouting, type PhoneChoice, type TurnPlan } from './turnChoice';
 
@@ -51,6 +52,8 @@ export type PhoneConversationDeps = {
   task: (conversationId: string) => Pick<TaskEntry, 'state'> | null;
   /** The user pressed stop: no automatic follow-up until the user writes again. */
   stopFollowing: (conversationId: string) => void;
+  /** Ends a conversation's parallel agents and the agents of its earlier parts. */
+  stopOthers?: (rootId: string, currentId: string) => Promise<unknown>;
   t: (key: string, options?: Record<string, unknown>) => string;
   /** Auto's decisions; without it an Auto conversation goes on with the agent it has. */
   auto?: AutoRouting;
@@ -444,12 +447,14 @@ export class PhoneConversations {
   }
 
   async stop(id: string): Promise<void> {
-    const { current } = await this.open(id);
+    const { root, current } = await this.open(id);
     // First, so the follow-up does not start the agent again when this turn ends.
     this.deps.stopFollowing(current.id);
-    const turnId = current.runtime?.turn_id;
-    if (!current.runtime?.is_processing || !turnId) return;
-    await this.backend('POST', `/api/conversations/${current.id}/cancel`, { turn_id: turnId });
+    // As the stop button on the computer: the reply and everything it started.
+    await Promise.all([
+      endAgent({ backend: (method, path, body) => this.backend(method, path, body) }, current.id),
+      this.deps.stopOthers?.(root.id, current.id),
+    ]);
   }
 
   /** Only an option of a request that is still open is passed on; the phone cannot make one up. */

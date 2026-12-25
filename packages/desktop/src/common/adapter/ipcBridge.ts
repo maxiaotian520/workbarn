@@ -76,6 +76,7 @@ import type {
   ICancelTeamRunParams,
   IInterruptTeamAgentParams,
   IPauseTeamSlotParams,
+  IStopTeamWorkParams,
   ISendTeamAgentMessageParams,
   ISendTeamMessageParams,
   ITeamTeammateMessageEvent,
@@ -2439,6 +2440,14 @@ export const team = {
     (p) => ({
       reason: p.reason,
     })
+  ),
+  /**
+   * The user's stop button: ends the turns and queued work of the whole team (or one teammate) together with every
+   * sub-agent and background command its agents started. Resolves once their processes have ended.
+   */
+  stopWork: httpPost<void, IStopTeamWorkParams>(
+    (p) => `/api/teams/${p.team_id}/stop`,
+    (p) => ({ slot_id: p.slot_id })
   ),
   agentStatusChanged: wsEmitter<ITeamAgentStatusEvent>('team.agentStatusChanged'),
   agentSpawned: wsEmitter<ITeamAgentSpawnedEvent>('team.agentSpawned'),

@@ -1083,6 +1083,127 @@ impl SlotWorkCoordinator {
         }
     }
 
+    /// The user's stop button: ends everything the given slots are doing or have
+    /// queued, whatever run it belongs to, and pauses them so nothing new is
+    /// claimed. Under one lock, so no slot can pick up work in between.
+    ///
+    /// `keep_user_work` is for repeating the stop after the agents were ended: a
+    /// message the user wrote meanwhile (and the slot it resumed) is left alone.
+    pub(crate) fn halt_slots(&self, slot_ids: &[String], keep_user_work: bool) -> HaltWorkResult {
+        let mut state = self.lock_state();
+        let CoordinatorState {
+            slots,
+            intents,
+            enqueue_leases,
+            ..
+        } = &mut *state;
+        let mut cancel_targets = Vec::new();
+        let mut terminal_message_ids = Vec::new();
+        let mut run_ids = BTreeSet::new();
+        let keeps = |intents: &HashMap<String, WorkIntent>, intent_id: &String| {
+            keep_user_work
+                && intents
+                    .get(intent_id)
+                    .is_some_and(|intent| intent.source.is_from_user())
+        };
+        for slot_id in slot_ids {
+            let Some(slot) = slots.get_mut(slot_id) else {
+                continue;
+            };
+            let mut ended = Vec::new();
+            let active_is_kept = slot
+                .active
+                .as_ref()
+                .is_some_and(|active| active.batch.intent_ids.iter().any(|id| keeps(intents, id)));
+            if !active_is_kept && let Some(active) = slot.active.take() {
+                ended.extend(active.batch.intent_ids.iter().cloned());
+                cancel_targets.push(BatchCancelTarget {
+                    batch: active.batch,
+                    turn_id: active.turn_id,
+                });
+            }
+            let queued = slot.queued_ids().cloned().collect::<Vec<_>>();
+            let queued_count = queued.len();
+            let dropped = queued.into_iter().filter(|id| !keeps(intents, id)).collect::<Vec<_>>();
+            if !active_is_kept && dropped.len() == queued_count {
+                slot.paused = true;
+            }
+            for intent_id in &dropped {
+                slot.remove_queued(intent_id);
+            }
+            ended.extend(dropped);
+            for intent_id in ended {
+                let Some(intent) = intents.get_mut(&intent_id) else {
+                    continue;
+                };
+                if let Some(message_id) = &intent.mailbox_message_id {
+                    slot.delivery_failure_counts.remove(message_id);
+                    terminal_message_ids.push(message_id.clone());
+                }
+                run_ids.extend(intent.team_run_id.clone());
+                intent.state = WorkIntentState::Cancelled {
+                    classification: USER_STOPPED,
+                };
+            }
+        }
+        enqueue_leases.retain(|_, record| {
+            let ends =
+                slot_ids.contains(&record.lease.slot_id) && !(keep_user_work && record.lease.source.is_from_user());
+            if ends {
+                run_ids.extend(record.lease.team_run_id.clone());
+            }
+            !ends
+        });
+        let summaries = Self::run_summaries_locked(&state, run_ids);
+        let snapshots = slot_ids
+            .iter()
+            .map(|slot_id| Self::slot_snapshot_locked(&state, slot_id))
+            .collect::<Vec<_>>();
+        drop(state);
+        self.publish_run_summaries(summaries);
+        for snapshot in snapshots {
+            self.publish_slot_work_snapshot(snapshot);
+        }
+        HaltWorkResult {
+            cancel_targets,
+            terminal_message_ids,
+        }
+    }
+
+    /// Lets halted slots work again. Only for when everything that could hand
+    /// them the stopped work again has been ended.
+    pub(crate) fn resume_slots(&self, slot_ids: &[String]) {
+        let mut state = self.lock_state();
+        for slot_id in slot_ids {
+            if let Some(slot) = state.slots.get_mut(slot_id) {
+                slot.paused = false;
+            }
+        }
+        let snapshots = slot_ids
+            .iter()
+            .map(|slot_id| Self::slot_snapshot_locked(&state, slot_id))
+            .collect::<Vec<_>>();
+        drop(state);
+        for snapshot in snapshots {
+            self.publish_slot_work_snapshot(snapshot);
+        }
+    }
+
+    /// True when the user's stop button ended `batch` (see [`USER_STOPPED`]).
+    pub(crate) fn is_batch_user_stopped(&self, batch: &WorkBatch) -> bool {
+        let state = self.lock_state();
+        batch.intent_ids.iter().any(|intent_id| {
+            state.intents.get(intent_id).is_some_and(|intent| {
+                matches!(
+                    intent.state,
+                    WorkIntentState::Cancelled {
+                        classification: USER_STOPPED
+                    }
+                )
+            })
+        })
+    }
+
     pub(crate) fn complete_signals(&self, slot_id: &str, intent_ids: &[String]) -> CommitResult {
         let mut state = self.lock_state();
         let valid = intent_ids.iter().all(|intent_id| {
