@@ -33,6 +33,7 @@ const start = (): void => {
       WORKBARN_BRIDGE_GROUPS: path.join(folder, 'groups'),
       WORKBARN_BRIDGE_BUSY_MS: '20',
       WORKBARN_BRIDGE_IDLE_MS: '30',
+      WORKBARN_BRIDGE_MAIL_MS: '30',
       WORKBARN_BRIDGE_START_MS: '3000',
     },
   });
@@ -190,6 +191,65 @@ describe('Paseo connector', () => {
     choose('proceed_once');
     expect(await turn).toEqual({ stopReason: 'end_turn' });
     expect(text('user_message_chunk')).toBe('Hello|While closed');
+  });
+
+  const open = (sessionId: string) => call('session/load', { sessionId, cwd: folder, mcpServers: [] });
+  const again = async (sessionId: string): Promise<void> => {
+    child.stdin.end();
+    await new Promise((resolve) => child.once('exit', resolve));
+    updates = [];
+    start();
+    await open(sessionId);
+  };
+  const mail = { from: 'Ann <ann@x.com>', subject: 'Offer', to: ['me@x.com'], cc: [], truncated: false };
+  const received = { receivedAt: '2026-12-25T10:00:00Z', conversation: '' };
+
+  it('shows a mail, and starts the conversation about it with the first message', async () => {
+    entrance.inbox.set('mail-1', { id: 'mail-1', kind: 'email', ...mail, ...received, body: 'Hi\n![x](http://t/p)' });
+    await open('mail-1');
+    const shown = text('agent_message_chunk');
+    expect(shown).toContain('**Offer**');
+    expect(shown).toContain('Ann \\<ann@x.com>');
+    // A picture in it is not loaded: that would tell the sender it was opened.
+    expect(shown).toContain('Hi  \n!\\[x]');
+    expect(entrance.calls).toEqual([]);
+    const turn = prompt('mail-1', 'Summarise');
+    await vi.waitFor(() => expect(permissions).toHaveLength(1));
+    choose('proceed_once');
+    expect(await turn).toEqual({ stopReason: 'end_turn' });
+    expect(entrance.calls[0]).toMatchObject({
+      route: '/conversations',
+      body: { message: 'mail-1', text: 'Summarise' },
+    });
+    expect(entrance.calls[0].body).not.toHaveProperty('workspace');
+    await again('mail-1');
+    expect(text('agent_message_chunk')).toBe(`${shown}|Working, done: proceed_once`);
+    expect(text('user_message_chunk')).toBe('Summarise');
+    // Deleted at the computer: the mail is still shown, and can be talked about anew.
+    entrance.chats.clear();
+    entrance.inbox.get('mail-1').conversation = '';
+    await again('mail-1');
+    expect(text('agent_message_chunk')).toBe(shown);
+  });
+
+  it('adds only the new messages of a chat, and what was said about it at the computer', async () => {
+    const item = { id: 'mail-2', kind: 'teams', ...mail, ...received, body: 'Ann (2026-12-25 10:00 UTC): One' };
+    entrance.inbox.set('mail-2', item);
+    await open('mail-2');
+    const first = text('agent_message_chunk');
+    expect(first).toMatch(/^\*\*Teams：Offer\*\*\n\n\*\*Ann\*\* \d\d-\d\d \d\d:\d\d {2}\nOne$/);
+    item.body += '\n\nMe (2026-12-25 10:05 UTC): Two';
+    await vi.waitFor(() => expect(text('agent_message_chunk')).toMatch(/One\|\*\*我\*\* .* {2}\nTwo$/));
+    const both = text('agent_message_chunk');
+    const row = entrance.chat('c9', 'About it');
+    entrance.say(row, 'user', 'Reply yes');
+    entrance.say(row, 'assistant', 'Draft');
+    item.conversation = 'c9';
+    await vi.waitFor(() => expect(text('agent_message_chunk')).toBe(`${both}|Draft`));
+    expect(text('user_message_chunk')).toBe('Reply yes');
+    await again('mail-2');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(text('agent_message_chunk')).toBe(`${both}|Draft`);
   });
 
   const values = (options: Option[]) => Object.fromEntries(options.map((row) => [row.id, row.currentValue]));

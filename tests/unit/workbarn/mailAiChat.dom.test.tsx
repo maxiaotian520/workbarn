@@ -6,7 +6,7 @@ import type { Assistant } from '@/common/types/agent/assistantTypes';
 vi.mock('@renderer/pages/conversation/platforms/acp/AcpChat', () => ({ default: () => null }));
 vi.mock('@/renderer/components/agent/AcpModelSelector', () => ({ default: () => null }));
 
-import { buildMailPrompt, newSendRequests, replyAgents } from '@renderer/pages/inbox/MailAiChat';
+import { buildMailPrompt, mailThread, newSendRequests, replyAgents } from '@renderer/pages/inbox/MailAiChat';
 import { agentLabel, defaultEffort, defaultModel, nameDefaultModel } from '@renderer/pages/inbox/AssistantStart';
 import { fencedBlocks, latestReply, sendMailReply } from '@renderer/pages/inbox/mailSend';
 
@@ -49,6 +49,22 @@ describe('mail AI conversation helpers', () => {
     expect(prompt).toContain('You are not limited to this message');
     expect(prompt).toContain('Gmail tools: gmail_search, gmail_read');
     expect(stripWorkbarnContext(prompt).trim()).toBe('Did Alice write about this before?');
+  });
+
+  it('finds the conversation that was started or continued on the phone', () => {
+    const chat = (id: string, modified_at: number, extra: object) =>
+      ({ id, modified_at, created_at: 1, extra }) as never;
+    const about = { workbarn_inbox: 'k' };
+    const rows = [
+      chat('old', 1, about),
+      chat('new', 2, { ...about, workbarn_thread_parts: ['part'] }),
+      chat('part', 3, { ...about, workbarn_thread: 'new' }),
+      chat('other', 4, { workbarn_inbox: 'all' }),
+    ];
+    expect(mailThread('k', [], rows)).toEqual(['new', 'part']);
+    expect(mailThread('k', ['old'], rows)).toEqual(['old']);
+    expect(mailThread('k', ['new'], rows)).toEqual(['new', 'part']);
+    expect(mailThread('none', [], rows)).toEqual([]);
   });
 
   it('takes the newest fenced reply, else the last answer', () => {

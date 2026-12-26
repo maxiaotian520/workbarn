@@ -1,9 +1,5 @@
+import { REPLY_FENCE } from '@/common/chat/mailPrompt';
 import type { InboxDraft, InboxSendResult } from '@/common/platformTypes';
-
-/** A reply the agent proposes, for the user to read. */
-export const REPLY_FENCE = 'reply';
-/** The final reply the agent hands over once the user has told it to send. */
-export const SEND_FENCE = 'send';
 
 /** All ```<fence> blocks in a text, in order. */
 export const fencedBlocks = (text: string, fence: string): string[] =>

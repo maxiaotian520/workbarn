@@ -10,6 +10,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { PHONE_MESSAGE_MAX } from '@/common/types/phoneRemote';
 import { PhoneError, readAnswers, type PhoneConversations } from './conversations';
+import type { PhoneMessages } from './messages';
 import { readChoice } from './turnChoice';
 
 const WATCH_MS = 20_000;
@@ -25,6 +26,8 @@ const STATUS: Partial<Record<PhoneError['code'], number>> = {
 
 export type LocalBridgeOptions = {
   conversations: PhoneConversations;
+  /** The rows of the Messages page. */
+  messages?: PhoneMessages;
   /** `{ "enabled": true }`, written by the user's setup; the bridge is off without it. */
   switchFile: string;
   /** Address and secret of the running bridge, for the program that connects to it. */
@@ -144,9 +147,11 @@ export class LocalBridge {
     const given = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1] ?? '';
     if (!timingSafeEqual(digest(given), this.secret)) throw new PhoneError('unauthorized');
     response.setHeader('cache-control', 'no-store');
-    const { conversations } = this.options;
+    const { conversations, messages } = this.options;
     const url = new URL(request.url ?? '/', this.origin);
     if (request.method === 'GET' && url.pathname === '/agents') return conversations.agents();
+    const item = /^\/inbox(?:\/(mail-[0-9a-f]{24}))?$/.exec(url.pathname);
+    if (item && messages && request.method === 'GET') return item[1] ? messages.read(item[1]) : messages.list();
     const match = /^\/conversations(?:\/([\w-]{1,64})(?:\/(messages|stop|approve|answer|setup))?)?$/.exec(url.pathname);
     if (!match) throw new PhoneError('notFound');
     const [, id, action] = match;
@@ -157,6 +162,10 @@ export class LocalBridge {
     const body = await readBody(request);
     const text = typeof body.text === 'string' ? body.text.trim() : '';
     if ((!id || action === 'messages') && (!text || text.length > PHONE_MESSAGE_MAX)) throw new PhoneError('invalid');
+    if (!id && typeof body.message === 'string') {
+      if (!messages) throw new PhoneError('notFound');
+      return { id: await messages.talk(body.message, text, readChoice(body)) };
+    }
     if (!id) {
       if (typeof body.workspace !== 'string') throw new PhoneError('invalid');
       const group = body.group === 'inbox' ? 'inbox' : '';

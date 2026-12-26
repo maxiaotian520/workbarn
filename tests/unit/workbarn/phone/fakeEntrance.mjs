@@ -7,6 +7,7 @@ export async function startEntrance(sessionFile, workspace) {
   const calls = [];
   let made = 0;
   const setups = new Map();
+  const inbox = new Map();
   const agents = [
     {
       id: 'a-claude',
@@ -63,6 +64,8 @@ export async function startEntrance(sessionFile, workspace) {
     if (request.headers.authorization !== 'Bearer s3cret') return answer(401, { error: 'unauthorized' });
     if (request.method === 'POST') calls.push({ route: url.pathname, body: value });
     if (request.method === 'GET' && url.pathname === '/agents') return answer(200, agents);
+    if (request.method === 'GET' && url.pathname.startsWith('/inbox/'))
+      return inbox.has(id) ? answer(200, inbox.get(id)) : answer(404, { error: 'notFound' });
     if (request.method === 'GET' && action === 'setup') return answer(200, setups.get(id) ?? plain);
     if (request.method === 'GET')
       return id
@@ -76,6 +79,7 @@ export async function startEntrance(sessionFile, workspace) {
     if (!id) {
       const row = chat(`made-${++made}`, value.text);
       noteSetup(row.id, value);
+      if (value.message) inbox.get(value.message).conversation = row.id;
       work(row, value.text);
       return answer(200, { id: row.id });
     }
@@ -100,6 +104,7 @@ export async function startEntrance(sessionFile, workspace) {
   fs.writeFileSync(sessionFile, JSON.stringify({ url: `http://127.0.0.1:${server.address().port}`, secret: 's3cret' }));
   return {
     chat,
+    inbox,
     chats,
     say,
     calls,

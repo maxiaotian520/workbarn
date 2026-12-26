@@ -15,13 +15,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { BASIC_AGENTS, configOptions, defaultChoice, pick, valueOf } from './choices.mjs';
+import { chatText, mailText, tailOf } from './mail.mjs';
 import { narrow } from './narrow.mjs';
 
 const BUSY_MS = Number(process.env.WORKBARN_BRIDGE_BUSY_MS) || 1500;
 const IDLE_MS = Number(process.env.WORKBARN_BRIDGE_IDLE_MS) || 6000;
 /** Workbarn answers a message at once; an agent that has not begun by then did not start. */
 const START_MS = Number(process.env.WORKBARN_BRIDGE_START_MS) || 90_000;
+/** How often an open mail or chat is looked at for something new. */
+const MAIL_MS = Number(process.env.WORKBARN_BRIDGE_MAIL_MS) || 30_000;
 const HISTORY_PAGES = 3;
+/** Pieces of a chat that are remembered, to give Paseo the same history again. */
+const PIECES_MAX = 40;
 const AGENTS_KEPT_MS = 60_000;
 /** Paseo sets a reopened conversation to what it remembers of it within this time. */
 const REOPEN_MS = 15_000;
@@ -124,12 +129,15 @@ const recallGiven = (id) => {
     return null;
   }
 };
-const rememberGiven = (id, sent, questions, choice) => {
+const rememberGiven = (id, sent, questions, choice, mail) => {
   if (!STATE_DIR) return;
   const given = Object.fromEntries([...sent].slice(-GIVEN_MAX).map(([message, text]) => [message, text.length]));
   try {
     fs.mkdirSync(path.dirname(givenFile(id)), { recursive: true });
-    fs.writeFileSync(givenFile(id), JSON.stringify({ given, questions, choice, narrow: true }));
+    fs.writeFileSync(
+      givenFile(id),
+      JSON.stringify({ given, questions, choice, narrow: true, ...(mail ? { mail } : {}) })
+    );
   } catch (error) {
     // Only the next opening suffers: it repeats or misses a message.
     console.error('[workbarn] could not remember what was given:', error.message);
@@ -149,6 +157,9 @@ async function agentsNow() {
   }
   return agentsKept.agents ?? recall(file) ?? BASIC_AGENTS;
 }
+
+/** Sessions of a mail or chat: they show it, and become a Workbarn conversation with the first message. */
+const isMail = (id) => id.startsWith('mail-');
 
 /** While a reply is being written its hidden ending may be half there. */
 const visible = (text) => text.replace(/<!--(?:(?!-->)[\s\S])*$/, '').replace(/<!?-?$/, '');
@@ -170,6 +181,53 @@ class Session {
     this.closed = false;
     this.wake = null;
     this.backlog = null;
+    /** The mail or chat as it was given: its pieces, and how the last one ended. */
+    this.mail = isMail(id) ? { pieces: [], tail: '' } : null;
+    this.mailAt = 0;
+  }
+
+  /** The mail or chat itself, before what was said about it. */
+  async openMail() {
+    const known = recallGiven(this.id);
+    if (known?.mail) this.mail = known.mail;
+    this.questions = known?.questions ?? '';
+    for (const piece of this.mail.pieces) this.give(piece);
+    // What came since is given once the conversation is open.
+    if (!this.mail.pieces.length) await this.lookAtMail();
+    else {
+      const item = await workbarn('GET', `/inbox/${this.id}`).catch(() => null);
+      if (item) this.adopt(item.conversation);
+    }
+  }
+
+  give(piece) {
+    update(this.id, {
+      sessionUpdate: 'agent_message_chunk',
+      messageId: piece.id,
+      content: { type: 'text', text: piece.text },
+    });
+  }
+
+  async lookAtMail() {
+    this.mailAt = Date.now();
+    const item = await workbarn('GET', `/inbox/${this.id}`);
+    if (this.closed) return;
+    const { pieces, tail } = this.mail;
+    const text = item.kind === 'email' ? (pieces.length ? '' : mailText(item)) : chatText(item, tail);
+    if (text) {
+      const piece = { id: `piece-${randomUUID()}`, text };
+      this.give(piece);
+      this.mail = { pieces: [...pieces, piece].slice(-PIECES_MAX), tail: tailOf(item.body) };
+      this.note();
+    }
+    this.adopt(item.conversation);
+  }
+
+  /** The conversation about it may have been started at the computer. */
+  adopt(conversation) {
+    if (!conversation || this.turn || conversation === this.conversation) return;
+    this.conversation = conversation;
+    remember(this.id, { conversation, cwd: this.cwd });
   }
 
   /**
@@ -231,7 +289,7 @@ class Session {
   }
 
   note() {
-    rememberGiven(this.id, this.sent, this.questions, this.choice);
+    rememberGiven(this.id, this.sent, this.questions, this.choice, this.mail);
   }
 
   step(title) {
@@ -395,6 +453,13 @@ class Session {
     this.backlog = null;
     while (!this.closed) {
       let busy = Boolean(this.turn);
+      if (this.mail && !busy && Date.now() - this.mailAt >= MAIL_MS)
+        // Gone from the list, or Workbarn is closed: what was given stays.
+        await this.lookAtMail().catch(() => {});
+      if (!this.conversation) {
+        await Promise.race([sleep(IDLE_MS), new Promise((resolve) => (this.wake = resolve))]);
+        continue;
+      }
       try {
         const view = await workbarn('GET', `/conversations/${this.conversation}`);
         if (this.closed) return;
@@ -456,7 +521,7 @@ class Session {
         });
       } else {
         const created = await workbarn('POST', '/conversations', {
-          ...placeOf(this.cwd),
+          ...(this.mail ? { message: this.id } : placeOf(this.cwd)),
           ...this.choice,
           text,
         });
@@ -526,12 +591,20 @@ const METHODS = {
     };
   },
   'session/load': async ({ sessionId, cwd }) => {
-    const known = sessionId.startsWith('new-') ? recall(sessionId) : { conversation: sessionId };
+    const own = sessionId.startsWith('new-') || isMail(sessionId);
+    const known = own ? recall(sessionId) : { conversation: sessionId };
     const session = new Session(sessionId, cwd, known?.conversation ?? '', await agentsNow());
     sessions.get(sessionId)?.close();
     sessions.set(sessionId, session);
+    if (session.mail) await session.openMail();
     if (session.conversation) {
-      await session.replay();
+      // The conversation about a mail may be gone; the mail is still there to start another.
+      await session.replay().catch((error) => {
+        if (!session.mail || error.code !== 'notFound') throw error;
+        session.conversation = '';
+      });
+    }
+    if (session.conversation || session.mail) {
       await session.refresh(false);
       session.note();
       // After the answer to this request, or Paseo would take what follows for history.

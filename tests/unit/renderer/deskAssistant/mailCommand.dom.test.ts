@@ -26,7 +26,7 @@ vi.mock('@renderer/pages/conversation/utils/conversationCache', () => ({
 }));
 // The Messages page's own modules have their tests; here they only record what the desk assistant asks of them.
 vi.mock('@renderer/pages/inbox/MailAiChat', () => ({
-  readChat: (key: string) => hooks.readChat(key),
+  findChat: async (key: string) => hooks.readChat(key),
   writeChat: (...args: unknown[]) => hooks.writeChat(...args),
   agentAnswers: (id: string) => hooks.agentAnswers(id),
   claimSendRequests: (...args: unknown[]) => hooks.claimSendRequests(...args),

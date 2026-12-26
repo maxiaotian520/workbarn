@@ -9,6 +9,7 @@ import type { PhoneDevice, PhonePairing, PhoneRemoteProblem, PhoneRemoteStatus }
 import { PhoneAccess } from './access';
 import { PhoneConversations, type PhoneConversationDeps } from './conversations';
 import { LocalBridge } from './localBridge';
+import { PhoneMessages, type PhoneInbox } from './messages';
 import { PhoneServer } from './server';
 import { isTailscaleAddress, tailscaleAddress } from './tailscale';
 
@@ -22,6 +23,8 @@ export type PhoneRemoteDeps = PhoneConversationDeps & {
   staticDir: string;
   /** Switch and address of the entrance for other programs on this computer; absent in tests. */
   bridge?: { switchFile: string; sessionFile: string };
+  /** The Messages page's mail and chats, for that entrance. */
+  inbox?: PhoneInbox;
   language: () => string;
   enabled: { get: () => Promise<boolean>; set: (value: boolean) => Promise<void> };
   onPaired: (device: PhoneDevice) => void;
@@ -29,6 +32,17 @@ export type PhoneRemoteDeps = PhoneConversationDeps & {
   address?: () => string;
   port?: number;
 };
+
+/** What the entrance for programs on this computer reaches: also the Messages page's mail and chats. */
+function entrance(deps: PhoneRemoteDeps): { conversations: PhoneConversations; messages?: PhoneMessages } {
+  if (!deps.inbox) return { conversations: new PhoneConversations(deps) };
+  const conversations: PhoneConversations = new PhoneConversations({
+    ...deps,
+    messageContext: (key, more) => messages.context(key, more),
+  });
+  const messages = new PhoneMessages(deps.inbox, conversations, deps.t);
+  return { conversations, messages };
+}
 
 /**
  * 手机遥控 (phone remote): serves a small page to paired phones on the user's Tailscale network, to follow
@@ -51,7 +65,7 @@ export class PhoneRemoteService {
   constructor(private readonly deps: PhoneRemoteDeps) {
     this.access = new PhoneAccess(deps.devicesFile);
     this.conversations = new PhoneConversations(deps);
-    this.bridge = deps.bridge ? new LocalBridge({ ...deps.bridge, conversations: this.conversations }) : null;
+    this.bridge = deps.bridge ? new LocalBridge({ ...deps.bridge, ...entrance(deps) }) : null;
   }
 
   async start(): Promise<void> {

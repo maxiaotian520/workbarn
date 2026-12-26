@@ -60,7 +60,7 @@ export async function sendMailInstruction(
     import('@renderer/pages/inbox/MailAiChat'),
     import('@renderer/pages/inbox/InboxAssistant'),
   ]);
-  const thread = mail.readChat(reminder.key);
+  const thread = await mail.findChat(reminder.key);
   const lastId = thread.at(-1);
   if (lastId && (await getConversationOrNull(lastId))) {
     // Replies handed over before this instruction were settled back then (sent or declined): they are not sent now.

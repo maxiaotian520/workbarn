@@ -57,6 +57,11 @@ export type PhoneConversationDeps = {
   t: (key: string, options?: Record<string, unknown>) => string;
   /** Auto's decisions; without it an Auto conversation goes on with the agent it has. */
   auto?: AutoRouting;
+  /**
+   * What an agent that begins to work on this mail or chat is told; `more` is added to it. Only with this can the
+   * conversations about a mail or chat be opened: the phone page is not given them.
+   */
+  messageContext?: (key: string, more: string) => Promise<string>;
   /** A conversation was created here instead of by the interface. */
   onCreated?: (body: unknown, response: unknown) => void;
 };
@@ -89,6 +94,8 @@ type MessageRow = {
 type MessagePage = { items?: MessageRow[]; oldest_cursor?: string | null; has_more_before?: boolean };
 
 const LIST_FETCH = 200;
+/** Conversations looked through for those about a mail or chat. */
+const MESSAGE_FETCH = 1000;
 /** Messages of each part that an agent taking over is given (the text is cut to HANDOFF_CHARS). */
 const HANDOFF_FETCH = 200;
 const LIST_MAX = 40;
@@ -108,6 +115,15 @@ const isShown = (row: Row): boolean => {
   const inbox = text(object(row.extra).workbarn_inbox);
   return isFollowed(row) && (inbox === '' || inbox === 'all');
 };
+/** The mail or chat the conversation is about, by its key; empty for every other conversation. */
+const messageOf = (row: Row): string => {
+  const inbox = text(object(row.extra).workbarn_inbox);
+  return inbox === 'all' ? '' : inbox;
+};
+/** On the Messages page a handed-over reply is sent by the open page; from the phone nothing is there to do it. */
+const FROM_PHONE =
+  'I am writing from my phone. If I tell you in this message to send the reply, do not hand it over in a ```send block: save it as a draft in the same thread and send it with the tools of that mailbox or chat (which ask for confirmation in a Windows dialog on my computer), then tell me whether it went out. If it was not confirmed, say so and do not try another way.';
+const hiddenNotes = (...notes: Array<string | undefined>): string => notes.filter(Boolean).join('\n\n');
 /** Conversations without a project: those of the Messages assistant, and chats that only have a folder of their own. */
 export type ConversationGroup = 'inbox' | 'general' | '';
 export type FolderConversation = PhoneConversation & { workspace: string; group: ConversationGroup };
@@ -123,6 +139,8 @@ export type NewConversation = {
   group?: 'inbox' | '';
   text: string;
   choice: PhoneChoice;
+  /** The mail or chat it is about, and the conversation's name. */
+  about?: { key: string; name: string };
 };
 const groupOf = (extra: Json): ConversationGroup =>
   extra.workbarn_inbox === 'all' ? 'inbox' : extra.is_temporary_workspace === true ? 'general' : '';
@@ -226,6 +244,20 @@ export class PhoneConversations {
     return views.filter((view) => view !== null);
   }
 
+  /** The conversation about each mail or chat that has one (the latest one), by the message's key. */
+  async aboutMessages(): Promise<Map<string, { id: string; at: number }>> {
+    const data = object(await this.backend('GET', `/api/conversations?limit=${MESSAGE_FETCH}`));
+    const rows = (Array.isArray(data.items) ? (data.items as Row[]) : []).filter((row) => messageOf(row));
+    const known = new Set(rows.map((row) => row.id));
+    const found = new Map<string, { id: string; at: number }>();
+    for (const row of rows) {
+      const at = row.modified_at || row.created_at || 0;
+      if (known.has(rootOf(row)) && at >= (found.get(messageOf(row))?.at ?? 0))
+        found.set(messageOf(row), { id: rootOf(row), at });
+    }
+    return found;
+  }
+
   async read(id: string, before = ''): Promise<PhoneConversationView> {
     const { root, current } = await this.open(id);
     const parts = partIds(root);
@@ -274,11 +306,12 @@ export class PhoneConversations {
   async send(id: string, content: string, choice: PhoneChoice = {}): Promise<void> {
     const { root, current } = await this.open(id);
     const picks = Boolean(choice.agent || choice.model || choice.effort);
+    const note = messageOf(root) ? FROM_PHONE : '';
     if (current.runtime?.is_processing) {
       // The running turn takes the message in; another agent cannot answer in the middle of it.
       if (picks || !current.runtime.supports_midturn_delivery) throw new PhoneError('busy');
       await this.set(root, choice);
-      return this.deliver(current.id, content);
+      return this.deliver(current.id, note ? buildEditedInput(content, note) : content);
     }
     const now = answering(current);
     const auto = choice.agent ? isAuto(choice) : isAutoThread(root) && !picks;
@@ -293,7 +326,8 @@ export class PhoneConversations {
     // The agent may not have been started since Workbarn was; a slow or failed start is settled by the send itself.
     await this.backend('POST', `/api/conversations/${current.id}/runtime/ensure`, {}).catch((): null => null);
     if (plan) await this.apply(current.id, plan);
-    return this.deliver(current.id, plan?.note ? buildEditedInput(content, plan.note) : content);
+    const hidden = hiddenNotes(plan?.note, note);
+    return this.deliver(current.id, hidden ? buildEditedInput(content, hidden) : content);
   }
 
   /** The switches of the conversation itself, kept on its root. */
@@ -365,6 +399,9 @@ export class PhoneConversations {
     const { extra, mcpIds } = continueWith(previous, root.id, agent.backend, settings.model);
     const before = await this.chooser.find(answering(current).agentId);
     const permission = carriedPermission(text(previous.session_mode) || undefined, before?.yolo, agent.yolo);
+    const said = hiddenNotes(buildTranscriptHint(turns, HANDOFF_CHARS, SWITCH_INTRO), plan.note);
+    // The mail itself was given to the first agent out of sight, so what was said does not hold it.
+    const hidden = messageOf(root) ? await this.aboutMessage(messageOf(root), said) : said;
     const id = await this.make(
       text(root.name),
       agent,
@@ -376,8 +413,12 @@ export class PhoneConversations {
       }
     );
     await this.note(root.id, { workbarn_thread_parts: [...parts.slice(1), id] });
-    const hidden = buildTranscriptHint(turns, HANDOFF_CHARS, SWITCH_INTRO);
-    await this.start(id, buildEditedInput(content, plan.note ? `${hidden}\n\n${plan.note}` : hidden));
+    await this.start(id, buildEditedInput(content, hidden));
+  }
+
+  private async aboutMessage(key: string, more: string): Promise<string> {
+    const context = await this.deps.messageContext?.(key, more);
+    return hiddenNotes(context ?? more, FROM_PHONE);
   }
 
   /** Creates a backend conversation as the interface does. */
@@ -424,25 +465,26 @@ export class PhoneConversations {
   }
 
   /** Starts a conversation with the user's default permission mode, and sends the first message. */
-  async create({ workspace, group = '', text: content, choice }: NewConversation): Promise<string> {
+  async create({ workspace, group = '', text: content, choice, about }: NewConversation): Promise<string> {
     if (workspace) {
       const folder = path.isAbsolute(workspace) ? await fs.stat(workspace).catch((): null => null) : null;
-      if (group || !folder?.isDirectory()) throw new PhoneError('invalid');
+      if (group || about || !folder?.isDirectory()) throw new PhoneError('invalid');
     }
     const auto = isAuto(choice);
     const decisionId = `auto-start-${randomUUID()}`;
     const plan = auto ? await this.chooser.routed(decisionId, content) : await this.chooser.picked(choice);
     if (!plan?.agent) throw new PhoneError(auto ? 'unavailable' : 'invalid');
-    const id = await this.make(content.split('\n')[0].slice(0, 40), plan.agent, plan.settings, {
+    const hidden = about ? await this.aboutMessage(about.key, plan.note ?? '') : plan.note;
+    const id = await this.make(about?.name ?? content.split('\n')[0].slice(0, 40), plan.agent, plan.settings, {
       ...(workspace ? { workspace: path.normalize(workspace) } : {}),
-      ...(group ? { workbarn_inbox: 'all' } : {}),
+      ...(about ? { workbarn_inbox: about.key } : group ? { workbarn_inbox: 'all' } : {}),
       workbarn_engine: plan.agent.backend,
       ...(auto ? { workbarn_auto: true } : {}),
       ...(choice.search ? { workbarn_strong_search: true } : {}),
       ...plan.extra,
     });
     if (auto) this.chooser.adopt(decisionId, id);
-    await this.start(id, plan.note ? buildEditedInput(content, plan.note) : content);
+    await this.start(id, hidden ? buildEditedInput(content, hidden) : content);
     return id;
   }
 
@@ -493,7 +535,8 @@ export class PhoneConversations {
   /** The conversation the phone names (always a root it was shown) and the part that is live now. */
   private async open(id: string): Promise<{ root: Row; current: Row }> {
     const root = await this.conversation(id);
-    if (!isShown(root) || rootOf(root) !== root.id) throw new PhoneError('notFound');
+    const isOpen = this.deps.messageContext ? isFollowed(root) : isShown(root);
+    if (!isOpen || rootOf(root) !== root.id) throw new PhoneError('notFound');
     const last = partIds(root).at(-1)!;
     return { root, current: last === root.id ? root : await this.conversation(last) };
   }
@@ -506,7 +549,7 @@ export class PhoneConversations {
     const extra = object(root.extra);
     const workspace = text(extra.workspace);
     let project = '';
-    if (extra.workbarn_inbox === 'all') project = this.deps.t('desk.source.inbox');
+    if (extra.workbarn_inbox) project = this.deps.t('desk.source.inbox');
     else if (extra.workbarn_improvement) project = this.deps.t('desk.source.improvement');
     else if (workspace) project = this.deps.projectName(workspace);
     return { id: root.id, title: text(root.name).trim(), project, state: this.state(current), updatedAt };

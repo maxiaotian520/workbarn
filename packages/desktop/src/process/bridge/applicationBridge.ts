@@ -190,6 +190,7 @@ export function initApplicationBridge(): void {
             sessionFile: path.join(root, 'data', 'platform', 'paseo-bridge-session.json'),
           },
         }),
+    inbox: service.inbox,
     onCreated: (body, response) => service.knowledge.linkBrowserCaller(body, response),
     backendPort: () => (globalThis as typeof globalThis & { __backendPort?: number }).__backendPort ?? 0,
     projectName: (workspace) => service.knowledge.store.find(workspace)?.name ?? '',
