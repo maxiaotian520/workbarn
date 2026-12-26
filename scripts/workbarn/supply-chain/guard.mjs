@@ -364,6 +364,11 @@ export function shellCommands(line) {
     } else if (char === '"' || char === "'") {
       quote = char;
       word ??= '';
+    } else if (char === '>' || char === '<' || (char === '&' && text[at + 1] === '>')) {
+      // A redirection (2>&1, > file, &> file) with its target is not an argument.
+      if (/^\d*$/.test(word ?? '')) word = null;
+      end();
+      at += /^&?[<>]+(?:&[\d-]|&?\s*(?:"[^"]*"|'[^']*'|[^\s;|&()]*))/.exec(text.slice(at))[0].length - 1;
     } else if (/[\n;|&(){}]/.test(char)) {
       end();
       if (commands.at(-1).length) commands.push([]);

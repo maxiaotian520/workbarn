@@ -43,6 +43,10 @@ describe('which commands install something', () => {
     ['python -m pip install -U requests', ['requests']],
     ['"C:/Program Files/nodejs/npm.cmd" install left-pad', ['left-pad']],
     ['cargo install ripgrep --version 14.1.0', ['ripgrep@14.1.0']],
+    ['bun add zod 2>&1 | tail -3', ['zod']],
+    ['npm i zod@4 >"my log.txt" 2>/dev/null && ls', ['zod@4']],
+    ['bun install &> out.log', ['lock']],
+    ['uv pip install six 2>$null; echo 1', ['six']],
   ])('%s', (line, expected) => expect(installs(line)).toEqual(expected));
 
   it.each([
