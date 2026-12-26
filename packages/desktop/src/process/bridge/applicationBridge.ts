@@ -193,6 +193,7 @@ export function initApplicationBridge(): void {
     inbox: service.inbox,
     onCreated: (body, response) => service.knowledge.linkBrowserCaller(body, response),
     backendPort: () => (globalThis as typeof globalThis & { __backendPort?: number }).__backendPort ?? 0,
+    database: service.knowledge.database,
     projectName: (workspace) => service.knowledge.store.find(workspace)?.name ?? '',
     prepare: (endpoint, body) => service.knowledge.prepare('POST', endpoint, body),
     auto: {

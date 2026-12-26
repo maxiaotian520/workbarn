@@ -1,5 +1,9 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PhoneConversations } from '@process/services/workbarn/phone/conversations';
+import { PhoneConversations, type PhoneConversationDeps } from '@process/services/workbarn/phone/conversations';
 import { readChoice } from '@process/services/workbarn/phone/turnChoice';
 import { startBackend } from './phoneBackend';
 
@@ -44,6 +48,16 @@ let chat: {
 };
 const route = vi.fn();
 const adopt = vi.fn();
+
+const deps = (): PhoneConversationDeps => ({
+  backendPort: () => backend.port,
+  projectName: () => '',
+  prepare: async (_endpoint, body) => body,
+  task: () => null,
+  stopFollowing: () => {},
+  t: (key) => key,
+  auto: { route, adopt },
+});
 
 beforeEach(async () => {
   route.mockReset();
@@ -91,15 +105,7 @@ beforeEach(async () => {
       },
     ],
   });
-  phone = new PhoneConversations({
-    backendPort: () => backend.port,
-    projectName: () => '',
-    prepare: async (_endpoint, body) => body,
-    task: () => null,
-    stopFollowing: () => {},
-    t: (key) => key,
-    auto: { route, adopt },
-  });
+  phone = new PhoneConversations(deps());
 });
 afterEach(() => backend.close());
 
@@ -149,12 +155,37 @@ describe('who answers a message from the phone', () => {
     expect(writesTo('/api/conversations/c1/config-options/model')).toEqual([{ value: 'sonnet' }]);
     // Already at that effort.
     expect(writesTo('/api/conversations/c1/config-options/effort')).toEqual([]);
-    expect(writesTo('/api/conversations/c1')).toEqual([
-      { extra: { workbarn_strong_search: true }, merge_extra: true },
-      { extra: { current_model_id: 'sonnet', thought_level: 'high' }, merge_extra: true },
-    ]);
+    expect(writesTo('/api/conversations/c1')).toEqual([{ extra: { workbarn_strong_search: true }, merge_extra: true }]);
     expect(writesTo('/api/conversations/c1/messages')).toEqual([{ content: 'go' }]);
     expect(route).not.toHaveBeenCalled();
+  });
+
+  it('shows and hands to Auto what the agent is set to now, not what it was created with', async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-settings-'));
+    const database = path.join(folder, 'backend.db');
+    const db = new DatabaseSync(database);
+    db.exec('CREATE TABLE acp_session (conversation_id TEXT, session_config TEXT)');
+    const session = { runtime: { current_model_id: 'sonnet', config_selections: { effort: 'low' } } };
+    db.prepare('INSERT INTO acp_session VALUES (?, ?)').run('c1', JSON.stringify(session));
+    db.close();
+    try {
+      const own = new PhoneConversations({ ...deps(), database });
+      // Resting: the session tells, and the agent is not started to find out.
+      expect(await own.setup('c1')).toMatchObject({ model: 'sonnet', effort: 'low', by: 'Claude · sonnet' });
+      expect(writesTo('/api/conversations/c1/runtime/ensure')).toEqual([]);
+      chat.extra.workbarn_auto = true;
+      route.mockResolvedValue({ backend: 'claude', reason: 'same', ruleHit: null });
+      await own.send('c1', 'on');
+      expect(route.mock.calls[0][0]).toMatchObject({ model: 'sonnet', effort: 'low' });
+      // Running: the agent itself knows best.
+      chat.runtime = { has_task: true };
+      expect(await own.setup('c1')).toMatchObject({ model: 'opus', effort: 'high' });
+      // Without a session, what the conversation was created with.
+      delete chat.runtime;
+      expect(await phone.setup('c1')).toMatchObject({ model: 'opus', effort: 'high' });
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it('hands the conversation to another agent as a new part that knows what was said', async () => {
@@ -194,7 +225,7 @@ describe('who answers a message from the phone', () => {
     });
     expect(writesTo('/api/conversations/c1')).toEqual([
       {
-        extra: { workbarn_auto_reason: 'light', workbarn_auto_rule: null, current_model_id: 'sonnet' },
+        extra: { workbarn_auto_reason: 'light', workbarn_auto_rule: null },
         merge_extra: true,
       },
     ]);

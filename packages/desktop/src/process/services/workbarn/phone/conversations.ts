@@ -27,6 +27,7 @@ import {
 import { isFollowed, type TaskEntry } from '@process/startup/taskLoop';
 import { endAgent } from '../auto/workerSession';
 import { AUTO_CHOICE, shownSettings, type AgentChoice, type AgentSettings, type PhoneAgent } from './agents';
+import { liveSettings, storedSettings } from './sessionSettings';
 import { isAuto, TurnChooser, type Answering, type AutoRouting, type PhoneChoice, type TurnPlan } from './turnChoice';
 
 export class PhoneError extends Error {
@@ -47,6 +48,8 @@ export function readAnswers(value: unknown): string[][] | null {
 export type PhoneConversationDeps = {
   backendPort: () => number;
   projectName: (workspace: string) => string;
+  /** WorkbarnCore's database, for the settings of an agent that is not running. */
+  database?: string;
   /** What the chat's own send box does before a message leaves: adds the project memory. */
   prepare: (endpoint: string, body: unknown) => Promise<unknown>;
   task: (conversationId: string) => Pick<TaskEntry, 'state'> | null;
@@ -77,6 +80,8 @@ type Row = {
   source?: string | null;
   extra?: Json | null;
   runtime?: {
+    /** The agent is running, also when it has nothing to do. */
+    has_task?: boolean;
     is_processing?: boolean;
     pending_confirmations?: number;
     turn_id?: string | null;
@@ -147,7 +152,8 @@ const groupOf = (extra: Json): ConversationGroup =>
 const rootOf = (row: Row): string => text(object(row.extra).workbarn_thread) || row.id;
 
 const isAutoThread = (root: Row): boolean => object(root.extra).workbarn_auto === true;
-const answering = (row: Row): Answering => {
+/** As created; `PhoneConversations.now` knows what was changed since. */
+const createdWith = (row: Row): Answering => {
   const extra = object(row.extra);
   return {
     backend: row.assistant?.backend || text(extra.backend) || text(extra.workbarn_engine),
@@ -196,11 +202,23 @@ export class PhoneConversations {
     return (await this.chooser.agents()).map(({ joined: _joined, yolo: _yolo, login: _login, ...agent }) => agent);
   }
 
+  /**
+   * Who answers now and with which settings. They may have been changed at the computer or here since the conversation
+   * was created, so a running agent is asked and the session of one that rests is looked up; no agent is started.
+   */
+  private async now(current: Row): Promise<Answering> {
+    const live = current.runtime?.has_task
+      ? await this.backend('POST', `/api/conversations/${current.id}/runtime/ensure`, {}).catch((): null => null)
+      : null;
+    const stored = this.deps.database ? storedSettings(this.deps.database, current.id) : {};
+    return { ...createdWith(current), ...stored, ...liveSettings(live) };
+  }
+
   /** What the conversation is set to, for a program that shows it. */
   async setup(id: string): Promise<ConversationSetup> {
     const { root, current } = await this.open(id);
     const extra = object(current.extra);
-    const now = answering(current);
+    const now = await this.now(current);
     const agent = await this.chooser.find(now.agentId || now.backend).catch((): undefined => undefined);
     const shown = agent ? shownSettings(agent, now.model, now.effort) : { model: now.model, effort: now.effort };
     return {
@@ -313,7 +331,7 @@ export class PhoneConversations {
       await this.set(root, choice);
       return this.deliver(current.id, note ? buildEditedInput(content, note) : content);
     }
-    const now = answering(current);
+    const now = await this.now(current);
     const auto = choice.agent ? isAuto(choice) : isAutoThread(root) && !picks;
     let plan: TurnPlan | null = null;
     if (auto) plan = await this.chooser.routed(root.id, content, now);
@@ -347,33 +365,33 @@ export class PhoneConversations {
 
   /** Model and effort of the agent answering now, only to values it offers. */
   private async apply(id: string, { settings, extra }: TurnPlan): Promise<void> {
-    const kept: Json = { ...extra };
-    for (const [category, value, key] of [
-      ['model', settings.model, 'current_model_id'],
-      ['thought_level', settings.effort, 'thought_level'],
+    for (const [category, value] of [
+      ['model', settings.model],
+      ['thought_level', settings.effort],
     ] as const) {
       if (!value) continue;
       // One after the other: the agent takes one change at a time, and a model can bring its own efforts.
-      const done = await this.option(id, category, value).catch((error: unknown) => {
-        console.warn('[PhoneRemote] The agent did not take a setting:', error);
-        return false;
-      });
-      if (done) kept[key] = value;
+      // WorkbarnCore remembers it with the session, and refuses it in the conversation's own record.
+      await this.option(id, category, value).catch((error: unknown) =>
+        console.warn('[PhoneRemote] The agent did not take a setting:', error)
+      );
     }
-    if (Object.keys(kept).length) await this.note(id, kept).catch((): null => null);
+    if (Object.keys(extra).length)
+      await this.note(id, extra).catch((error: unknown) =>
+        console.warn('[PhoneRemote] The reason of a choice was not kept:', error)
+      );
   }
 
-  private async option(id: string, category: string, value: string): Promise<boolean> {
+  private async option(id: string, category: string, value: string): Promise<void> {
     const runtime = object(await this.backend('POST', `/api/conversations/${id}/runtime/ensure`, {}));
     const options = (Array.isArray(runtime.config_options) ? runtime.config_options : []).map(object);
     const option = options.find((row) => row.category === category);
     const offered = (Array.isArray(option?.options) ? option.options : []).some((row) => object(row).value === value);
-    if (!option || !offered) return false;
+    if (!option || !offered) return;
     if (option.current_value !== value)
       await this.backend('PUT', `/api/conversations/${id}/config-options/${encodeURIComponent(text(option.id))}`, {
         value,
       });
-    return true;
   }
 
   /**
@@ -397,7 +415,7 @@ export class PhoneConversations {
     const previous = object(current.extra);
     const { settings } = plan;
     const { extra, mcpIds } = continueWith(previous, root.id, agent.backend, settings.model);
-    const before = await this.chooser.find(answering(current).agentId);
+    const before = await this.chooser.find(createdWith(current).agentId);
     const permission = carriedPermission(text(previous.session_mode) || undefined, before?.yolo, agent.yolo);
     const said = hiddenNotes(buildTranscriptHint(turns, HANDOFF_CHARS, SWITCH_INTRO), plan.note);
     // The mail itself was given to the first agent out of sight, so what was said does not hold it.
