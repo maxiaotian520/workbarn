@@ -32,6 +32,7 @@ const view: PhoneConversationView = {
   approvals: [],
   ask: [],
   activity: '',
+  background: 0,
   canSend: true,
 };
 

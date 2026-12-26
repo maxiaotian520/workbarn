@@ -92,6 +92,12 @@ export async function decideAutoTask(id: string, decision: 'allow' | 'decline'):
   return taskView(await current.decide(id, decision));
 }
 
+const liveTasks = (rootId: string): AutoTask[] =>
+  (current?.list(rootId) ?? []).filter((task) => task.state === 'queued' || task.state === 'running');
+
+/** How many worker tasks of a conversation wait or work. */
+export const countLiveTasks = (rootId: string): number => liveTasks(rootId).length;
+
 /**
  * The user's stop button in a conversation (renderer request `autoStopAll`): stops every worker task of its thread
  * that is still queued or running, with the sub-agents it started. Returns how many were stopped; rejects when one
@@ -99,7 +105,7 @@ export async function decideAutoTask(id: string, decision: 'allow' | 'decline'):
  */
 export async function stopAutoTasks(rootId: string): Promise<number> {
   if (!current || !rootId) return 0;
-  const live = current.list(rootId).filter((task) => task.state === 'queued' || task.state === 'running');
+  const live = liveTasks(rootId);
   const failed = await current.cancelAll(
     live.map((task) => task.id),
     'user'

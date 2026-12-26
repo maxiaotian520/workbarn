@@ -326,6 +326,28 @@ describe('Paseo connector', () => {
     );
   });
 
+  it('says what still runs after the reply, and stops all of it on the word', async () => {
+    const row = entrance.chat('chat-1', 'Chat');
+    row.background = 2;
+    await call('session/load', { sessionId: 'chat-1', cwd: folder, mcpServers: [] });
+    await vi.waitFor(() => expect(updates.at(-1)?.sessionUpdate).toBe('available_commands_update'));
+    const turn = prompt('chat-1', 'Do it');
+    await vi.waitFor(() => expect(permissions).toHaveLength(1));
+    choose('proceed_once');
+    await turn;
+    expect(text('agent_message_chunk')).toContain('后台还有 2 个任务在跑');
+    updates = [];
+    for (const word of ['停止', '/stop']) expect(await prompt('chat-1', word)).toEqual({ stopReason: 'end_turn' });
+    expect(entrance.calls.slice(-2).map((row) => row.route)).toEqual(Array(2).fill('/conversations/chat-1/stop'));
+    expect(text('agent_message_chunk')).toMatch(/^已全部停止/);
+    // Only the bare word: a message that has it in it goes to the agent.
+    const other = prompt('chat-1', '停止使用旧接口');
+    await vi.waitFor(() => expect(entrance.calls.at(-1)?.route).toBe('/conversations/chat-1/messages'));
+    await vi.waitFor(() => expect(permissions).toHaveLength(2));
+    choose('proceed_once');
+    await other;
+  });
+
   it('stops the agent and says so when Workbarn is closed or busy', async () => {
     entrance.chat('c1', 'Existing');
     await call('session/load', { sessionId: 'c1', cwd: folder, mcpServers: [] });

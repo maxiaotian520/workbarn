@@ -31,6 +31,9 @@ const AGENTS_KEPT_MS = 60_000;
 /** Paseo sets a reopened conversation to what it remembers of it within this time. */
 const REOPEN_MS = 15_000;
 const SESSION_FILE = process.env.WORKBARN_BRIDGE_SESSION ?? '';
+/** Sent instead of a message: ends the reply and everything the agent has running, also once the reply is there. */
+const STOP = /^\/?(?:stop|停|停止|停下|停掉|全部停止|停止后台)[。.!！]?$/i;
+const COMMANDS = [{ name: 'stop', description: '全部停止：正在答的、子 agent 和后台命令' }];
 const STATE_DIR = process.env.WORKBARN_BRIDGE_STATE ?? '';
 const GROUPS_DIR = process.env.WORKBARN_BRIDGE_GROUPS ?? '';
 
@@ -177,6 +180,8 @@ class Session {
     this.asked = new Set();
     this.questions = '';
     this.activity = '';
+    /** Background work the user was told of. */
+    this.told = 0;
     this.turn = null;
     this.closed = false;
     this.wake = null;
@@ -281,6 +286,13 @@ class Session {
     if (this.picked.size || JSON.stringify(choice) === JSON.stringify(this.choice)) return;
     this.choice = choice;
     if (tell) this.tellOptions();
+  }
+
+  /** After the answer to the request that opened the session: Paseo does not know it before. */
+  tellCommands() {
+    setTimeout(() => {
+      if (!this.closed) update(this.id, { sessionUpdate: 'available_commands_update', availableCommands: COMMANDS });
+    }, 200);
   }
 
   tellOptions() {
@@ -488,9 +500,36 @@ class Session {
     }
     // Two quiet looks in a row: between two steps the agent can seem idle for a moment.
     if (turn.began || turn.answered) turn.quiet += 1;
+    if (turn.quiet >= 2) this.tellBackground(view);
     if (turn.quiet >= 2) this.finish(turn.cancelled ? 'cancelled' : 'end_turn');
     else if (turn.cancelled && !turn.began) this.finish('cancelled');
     else if (Date.now() - turn.startedAt > START_MS) this.finish(null, new BridgeError('unavailable'));
+  }
+
+  /** Paseo has no stop button once the reply is there, so what still runs is said with the way to end it. */
+  tellBackground({ background = 0 }) {
+    if (background && background !== this.told && !this.turn.cancelled)
+      this.say(`⏳ 后台还有 ${background} 个任务在跑。要全部停掉，发送「停止」。`);
+    this.told = background;
+  }
+
+  say(text) {
+    update(this.id, {
+      sessionUpdate: 'agent_message_chunk',
+      messageId: `note-${randomUUID()}`,
+      content: { type: 'text', text },
+    });
+  }
+
+  async stopAll() {
+    let left = 0;
+    if (this.conversation) {
+      await this.cancel();
+      left = (await workbarn('GET', `/conversations/${this.conversation}`)).background ?? 0;
+    }
+    this.told = left;
+    this.say(left ? `还有 ${left} 个后台任务没停下，请再发一次「停止」。` : '已全部停止：回答、子 agent 和后台命令。');
+    return { stopReason: 'end_turn' };
   }
 
   finish(stopReason, error) {
@@ -502,6 +541,7 @@ class Session {
   }
 
   async prompt(text) {
+    if (STOP.test(text.trim())) return this.stopAll();
     if (this.turn) throw new BridgeError('busy');
     const now = Date.now();
     const done = new Promise((resolve, reject) => {
@@ -575,6 +615,7 @@ const METHODS = {
     const id = `new-${randomUUID()}`;
     const session = new Session(id, cwd, '', await agentsNow());
     sessions.set(id, session);
+    session.tellCommands();
     return { sessionId: id, configOptions: session.options() };
   },
   'session/list': async ({ cwd }) => {
@@ -596,6 +637,7 @@ const METHODS = {
     const session = new Session(sessionId, cwd, known?.conversation ?? '', await agentsNow());
     sessions.get(sessionId)?.close();
     sessions.set(sessionId, session);
+    session.tellCommands();
     if (session.mail) await session.openMail();
     if (session.conversation) {
       // The conversation about a mail may be gone; the mail is still there to start another.

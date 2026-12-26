@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { openQuestions, PhoneConversations, phoneMessage } from '@process/services/workbarn/phone/conversations';
+import {
+  openQuestions,
+  PhoneConversations,
+  phoneMessage,
+  runningSteps,
+} from '@process/services/workbarn/phone/conversations';
 import { startBackend } from './phoneBackend';
 
 const text = (id: string, position: string, content: string, at = 1) => ({
@@ -154,6 +159,24 @@ describe('PhoneConversations', () => {
       { answers: [{ question: 'Which?', labels: ['B'] }] },
       { decline: true },
     ]);
+  });
+
+  it('counts what goes on after the reply, each sub-agent once', () => {
+    const step = (call_id: string, status: string, parent_call_id?: string) => ({
+      id: call_id,
+      type: 'tool_call',
+      content: { call_id, status, parent_call_id },
+    });
+    const rows = [
+      step('done', 'completed'),
+      step('agent', 'running'),
+      step('its-command', 'running', 'agent'),
+      step('command', 'running'),
+      step('left-behind', 'running', 'done'),
+      step('stopped', 'canceled'),
+      text('m', 'left', 'STARTED'),
+    ];
+    expect(runningSteps(rows)).toBe(3);
   });
 
   it('reports a backend that is not there', async () => {

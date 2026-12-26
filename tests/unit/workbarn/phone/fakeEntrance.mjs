@@ -29,7 +29,15 @@ export async function startEntrance(sessionFile, workspace) {
   };
   const chat = (id, title, messages = []) => {
     const row = { id, title, project: 'Demo', workspace, state: 'idle', updatedAt: 1_700_000_000_000, messages };
-    Object.assign(row, { agent: 'Claude Code', older: '', approvals: [], ask: [], activity: '', canSend: true });
+    Object.assign(row, {
+      agent: 'Claude Code',
+      older: '',
+      approvals: [],
+      ask: [],
+      activity: '',
+      background: 0,
+      canSend: true,
+    });
     chats.set(id, row);
     return row;
   };
@@ -97,7 +105,7 @@ export async function startEntrance(sessionFile, workspace) {
         row.state = 'idle';
         row.activity = '';
       }, 60);
-    } else if (action === 'stop') Object.assign(row, { state: 'idle', approvals: [], activity: '' });
+    } else if (action === 'stop') Object.assign(row, { state: 'idle', approvals: [], activity: '', background: 0 });
     answer(200, {});
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

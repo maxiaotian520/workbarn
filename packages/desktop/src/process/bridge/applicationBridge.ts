@@ -35,6 +35,7 @@ import {
   busySend,
   decideAutoTask,
   startAutoWorkers,
+  countLiveTasks,
   stopConversationAgents,
 } from '@process/services/workbarn/auto';
 import { backgroundSurvivors, stopBackgroundSurvivors } from '@process/services/workbarn/processTools';
@@ -203,6 +204,7 @@ export function initApplicationBridge(): void {
     task: (conversationId) => taskLoop()?.status(conversationId) ?? null,
     stopFollowing: (conversationId) => void taskLoop()?.stopFollowing(conversationId),
     stopOthers: (rootId, currentId) => stopConversationAgents(rootId, true, currentId),
+    parallel: countLiveTasks,
     t: (key, options) => String(i18n.t(key, options)),
     language: () => i18n.language || 'zh-CN',
     enabled: {

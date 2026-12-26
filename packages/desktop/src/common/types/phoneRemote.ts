@@ -66,6 +66,8 @@ export type PhoneConversationView = PhoneConversation & {
   ask: AskBlockQuestion[];
   /** The tool the agent used last, while it is working. */
   activity: string;
+  /** Sub-agents and commands that still run although the reply is there. */
+  background: number;
   /** Whether a message can be sent right now. */
   canSend: boolean;
 };

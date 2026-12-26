@@ -57,6 +57,8 @@ export type PhoneConversationDeps = {
   stopFollowing: (conversationId: string) => void;
   /** Ends a conversation's parallel agents and the agents of its earlier parts. */
   stopOthers?: (rootId: string, currentId: string) => Promise<unknown>;
+  /** How many parallel agents of a conversation wait or work. */
+  parallel?: (rootId: string) => number;
   t: (key: string, options?: Record<string, unknown>) => string;
   /** Auto's decisions; without it an Auto conversation goes on with the agent it has. */
   auto?: AutoRouting;
@@ -169,6 +171,8 @@ function partIds(root: Row): string[] {
   return [root.id, ...(Array.isArray(later) ? later.filter((id): id is string => typeof id === 'string') : [])];
 }
 
+const SETTLED: ReadonlySet<string> = new Set(['completed', 'error', 'canceled']);
+
 /** One stored message as the phone shows it, or null for what the chat hides. */
 export function phoneMessage(row: MessageRow): PhoneMessage | null {
   if (row.hidden) return null;
@@ -180,6 +184,19 @@ export function phoneMessage(row: MessageRow): PhoneMessage | null {
   if (row.type !== 'text') return null;
   const shown = (row.position === 'right' ? stripWorkbarnContext(raw) : stripTaskMarker(raw)).trim();
   return shown ? { ...base, role: row.position === 'right' ? 'user' : 'assistant', text: shown } : null;
+}
+
+/**
+ * Steps that go on after the reply: sub-agents and background commands. What a running sub-agent does itself is part of
+ * it. A stop settles the stored rows, so they do not have to be told apart from older ones.
+ */
+export function runningSteps(rows: MessageRow[]): number {
+  const running = rows
+    .filter((row) => row.type === 'tool_call')
+    .map((row) => object(row.content))
+    .filter((step) => !SETTLED.has(text(step.status)));
+  const calls = new Set(running.map((step) => text(step.call_id)));
+  return running.filter((step) => !calls.has(text(step.parent_call_id))).length;
 }
 
 /** The questions the latest reply ends with; gone once anything was said after it. */
@@ -316,6 +333,10 @@ export class PhoneConversations {
       approvals,
       ask: latest && !processing ? openQuestions(rows) : [],
       activity,
+      background:
+        latest && !processing
+          ? (current.runtime?.has_task ? runningSteps(rows) : 0) + (this.deps.parallel?.(root.id) ?? 0)
+          : 0,
       canSend: !processing || current.runtime?.supports_midturn_delivery === true,
     };
   }
