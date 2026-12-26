@@ -72,7 +72,12 @@ function fakes(): Fakes {
     },
     createEngine: (tabId: string, webContents: unknown) => {
       const contents = webContents as FakeContents;
-      const record = { contents, fresh: [] as Array<boolean | undefined>, navigated: [] as string[] };
+      const record = {
+        contents,
+        fresh: [] as Array<boolean | undefined>,
+        navigated: [] as string[],
+        parked: [] as boolean[],
+      };
       engines.push(record);
       return {
         tabId,
@@ -80,6 +85,7 @@ function fakes(): Fakes {
         send: async () => ({}),
         cdp: { attached: true, on: () => () => undefined },
         dialogMode: 'auto',
+        setParked: (parked: boolean) => record.parked.push(parked),
         dialogAnswer: 'accept',
         attach: async (options?: { fresh?: boolean }) => {
           record.fresh.push(options?.fresh);
@@ -240,6 +246,17 @@ describe('browser core', () => {
     await core!.openTab('conv-a');
     await core!.openTab('conv-a');
     await expect(core!.openTab('conv-a')).rejects.toThrow(/tabs open/);
+  });
+
+  it('tells the page engine whether a window shows the page', async () => {
+    const made = start();
+    const tab = await core.openTab('c1', { url: 'https://example.com/' });
+    const { parked } = made.engines[0];
+    expect(parked.at(-1)).toBe(true);
+    core.setPlacement(tab.id, { kind: 'panel', windowId: 1 });
+    expect(parked.at(-1)).toBe(false);
+    core.setPlacement(tab.id, { kind: 'parked' });
+    expect(parked.at(-1)).toBe(true);
   });
 
   it('runs operations of one tab in order and of different tabs at the same time', async () => {

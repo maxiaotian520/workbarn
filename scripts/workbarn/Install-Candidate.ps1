@@ -16,7 +16,7 @@
 # started and checked (see Restore-Workbarn).
 #
 # Activation runs IntegrationService bundled to CommonJS inside the candidate's own electron.exe
-# (ELECTRON_RUN_AS_NODE): the data backup needs better-sqlite3, which is built for Electron only.
+# (ELECTRON_RUN_AS_NODE): the data backup needs better-sqlite3, which comes with the candidate.
 param([string]$RunId, [switch]$CheckOnly, [switch]$NoCliOnFailure, [int]$CloseTimeoutSeconds = 45,
   [switch]$PruneOnly, [switch]$DryRun, [int]$KeepReleases = 3)
 $ErrorActionPreference = 'Stop'
@@ -149,7 +149,7 @@ main().catch((error: unknown) => {
   $entryFile = Join-Path $work 'activate.ts'
   [IO.File]::WriteAllText($entryFile, $entry, [Text.UTF8Encoding]::new($false))
   # releaseSafety loads better-sqlite3 through a dynamic import(), which ignores NODE_PATH, so link the
-  # candidate's Electron build of it next to the bundle.
+  # candidate's copy of it next to the bundle.
   $modules = Join-Path $work 'node_modules'
   [IO.Directory]::CreateDirectory($modules) | Out-Null
   $link = Join-Path $modules 'better-sqlite3'
@@ -205,6 +205,32 @@ function Close-Workbarn {
     }
   }
   if (Get-PlatformProcesses) { throw 'Workbarn did not close.' }
+}
+function Save-BrowserProfile {
+  # A new Electron major version brings a new Chromium, which converts the browser profile (sign-ins, site data) and
+  # leaves nothing an older one can read. Only then the profile is saved next to the data backup, without its caches;
+  # Start-Platform.ps1 puts it back together with the data after a rollback.
+  $pointer = Get-Content -LiteralPath (Join-Path $platformRoot 'current-release.json') -Raw | ConvertFrom-Json
+  $major = { param($release) ([IO.File]::ReadAllText((Join-Path $release 'version'))).Trim().Split('.')[0] }
+  $from = & $major $pointer.path
+  $to = & $major $candidate
+  if ($from -eq $to) { return }
+  Write-Host ('      Electron ' + $from + ' -> ' + $to + ': saving the browser profile ...')
+  $desktop = Join-Path $platformRoot 'data\desktop'
+  $target = Join-Path $platformRoot ('data\backups\' + $RunId + '\profile')
+  if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
+  [IO.Directory]::CreateDirectory($target) | Out-Null
+  foreach ($name in 'Local State', 'Preferences', 'DIPS', 'DIPS-wal', 'SharedStorage', 'SharedStorage-wal') {
+    $file = Join-Path $desktop $name
+    if (Test-Path -LiteralPath $file -PathType Leaf) { Copy-Item -LiteralPath $file -Destination $target }
+  }
+  foreach ($name in 'Network', 'Local Storage', 'Session Storage', 'Shared Dictionary', 'IndexedDB', 'Partitions') {
+    $folder = Join-Path $desktop $name
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) { continue }
+    & robocopy $folder (Join-Path $target $name) /E /XJ /MT:8 /R:2 /W:1 /NFL /NDL /NJH /NJS /NP /XD Cache 'Code Cache' GPUCache DawnGraphiteCache DawnWebGPUCache | Out-Null
+    # robocopy: 8 and above mean that something was not copied.
+    if ($LASTEXITCODE -ge 8) { throw ('The browser profile could not be saved (' + $name + ', robocopy ' + $LASTEXITCODE + ').') }
+  }
 }
 function Restore-Workbarn {
   # After a failed install Workbarn must be running again. Processes that were told to close may still be on their
@@ -298,6 +324,7 @@ try {
   $script:closing = $true
   Close-Workbarn
   Write-Host '[2/4] Verifying integrity, backing up data and switching release ...'
+  Save-BrowserProfile
   Invoke-Activation 'activate'
   $switched = $true
   Write-Host '      Refreshing the weekly update worker from the activated source ...'

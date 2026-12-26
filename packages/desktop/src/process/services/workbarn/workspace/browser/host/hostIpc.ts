@@ -138,7 +138,7 @@ export function hostIpc({ core, host }: { core: BrowserCoreApi; host: BrowserHos
         {
           label: i18n.t('preview.nativeBrowser.menu.copyUrl'),
           enabled: Boolean(tab.url),
-          click: () => clipboard.writeText(core.tab(tab.id)?.url ?? tab.url),
+          click: () => void clipboard.writeText(core.tab(tab.id)?.url ?? tab.url).catch((): undefined => undefined),
         },
         {
           label: i18n.t('preview.nativeBrowser.menu.reload'),

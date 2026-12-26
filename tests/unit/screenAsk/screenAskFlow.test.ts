@@ -161,12 +161,19 @@ vi.mock('electron', () => ({
     }),
   },
   clipboard: {
-    writeImage: (image: { png: string }) => {
-      if (!hooks.clipboardBusy) hooks.clipboard = { png: image.png, width: 1, height: 1 };
+    write: async ([item]: Array<{ data: Record<string, Blob> }>) => {
+      if (hooks.clipboardBusy) return;
+      const png = Buffer.from(await item.data['image/png'].arrayBuffer()).toString('base64');
+      hooks.clipboard = { png, width: 1, height: 1 };
     },
-    readImage: () => ({
-      getSize: () => ({ width: hooks.clipboard?.width ?? 0, height: hooks.clipboard?.height ?? 0 }),
-    }),
+    read: async () => {
+      const picture = hooks.clipboard;
+      if (!picture) return [];
+      return [{ types: ['image/png'], getType: async () => new Blob([Buffer.from(picture.png, 'base64')]) }];
+    },
+  },
+  ClipboardItem: class {
+    constructor(readonly data: Record<string, Blob>) {}
   },
   shell: { showItemInFolder: (file: string) => hooks.opened.push(file) },
   desktopCapturer: {

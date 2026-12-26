@@ -38,7 +38,8 @@ const install = cp.spawnSync('bun', ['install', '--production', '--linker', 'hoi
 });
 if (install.status !== 0) throw Error('Production dependency installation failed');
 const electron = path.join(source, 'node_modules/electron/dist');
-if (fs.readFileSync(path.join(electron, 'version'), 'utf8').trim() !== '37.10.3')
+const electronVersion = manifest.devDependencies.electron;
+if (fs.readFileSync(path.join(electron, 'version'), 'utf8').trim() !== electronVersion)
   throw Error('Unexpected Electron version');
 fs.cpSync(electron, output, { recursive: true });
 const resources = path.join(output, 'resources'),
@@ -67,8 +68,8 @@ fs.cpSync(path.join(root, 'resources/bundled-workbarncore'), path.join(resources
     electronPlatformName: 'win32',
     appOutDir: output,
     packager: {
-      info: { electronVersion: '37.10.3' },
-      config: { electronVersion: '37.10.3' },
+      info: { electronVersion },
+      config: { electronVersion },
       appInfo: { productFilename: 'Workbarn' },
     },
   });

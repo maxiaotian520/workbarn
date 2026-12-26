@@ -240,7 +240,7 @@ export function getFilesFromDropEvent(event: DragEvent): FileMetadata[] {
     const file = event.dataTransfer.files[i];
     // Electron 32+ 移除了 File.path，改由 preload 暴露的 webUtils.getPathForFile
     // 提供绝对路径；旧版 Electron / 非 Electron 测试环境回退到遗留的 file.path。
-    // In Electron 32+ (this app runs 37) `File.path` is undefined — the dropped
+    // In Electron 32+ `File.path` is undefined — the dropped
     // Finder item's absolute path must come from the preload bridge instead.
     const electronFile = file as File & { path?: string };
 

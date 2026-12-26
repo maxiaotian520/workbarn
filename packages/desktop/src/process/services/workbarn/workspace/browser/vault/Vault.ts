@@ -40,7 +40,13 @@ type PageMessage =
   | { t: 'user'; u: string; o: string; r?: unknown }
   | { t: 'state'; pw: boolean; held: boolean }
   | { t: 'closed' };
-export type VaultClipboard = { readText(): string; writeText(text: string): void; clear(): void };
+export type VaultClipboard = { readText(): Promise<string>; writeText(text: string): Promise<void>; clear(): void };
+
+/** Clears the clipboard while it still holds this password. When it cannot be read, it is cleared to be safe. */
+async function clearCopied(board: VaultClipboard, password: string): Promise<void> {
+  const text = await board.readText().catch((): string => password);
+  if (text === password) board.clear();
+}
 
 const short = (value: unknown): value is string => typeof value === 'string' && value.length <= MAX_FIELD;
 const kindOf = (value: unknown): 'login' | 'new' => (value === 'new' ? 'new' : 'login');
@@ -378,10 +384,10 @@ export function createVault(options: {
       'vault.copy': async (payload) => {
         const { password } = entryOf(payload);
         const board = options.clipboard ?? (await import('electron')).clipboard;
-        board.writeText(password);
+        await board.writeText(password);
         clearTimeout(clipboardTimer);
         clipboardTimer = setTimeout(() => {
-          if (board.readText() === password) board.clear();
+          void clearCopied(board, password);
         }, CLIPBOARD_CLEAR_MS);
         return { copied: true, clearsAfterMs: CLIPBOARD_CLEAR_MS };
       },

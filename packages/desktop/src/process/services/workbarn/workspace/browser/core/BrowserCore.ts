@@ -250,8 +250,10 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
 
   /** Script dialogs are answered automatically while an agent works or nobody can see the page. */
   const syncDialogMode = (tab: Tab): void => {
-    if (tab.engine)
-      tab.engine.dialogMode = tab.busy?.actor === 'agent' || tab.placement.kind === 'parked' ? 'auto' : 'user';
+    if (!tab.engine) return;
+    const parked = tab.placement.kind === 'parked';
+    tab.engine.dialogMode = tab.busy?.actor === 'agent' || parked ? 'auto' : 'user';
+    tab.engine.setParked(parked);
   };
 
   const syncState = (tab: Tab): boolean => {

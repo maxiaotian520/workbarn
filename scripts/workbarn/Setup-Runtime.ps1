@@ -46,12 +46,12 @@ $runtime=Join-Path $platformRoot 'runtime'
 [IO.Directory]::CreateDirectory($runtime)|Out-Null
 Copy-Item -LiteralPath $nodeExe -Destination (Join-Path $runtime 'node.exe') -Force
 
-# The workers are bundled with esbuild except for native modules, which must match this Node.js.
+# The workers are bundled with esbuild except for native modules (better-sqlite3 brings one file that fits every Node.js and Electron).
 $manifest=Get-Content -Raw -LiteralPath (Join-Path $platformRoot 'package.json') | ConvertFrom-Json
 $sqlite=$manifest.dependencies.'better-sqlite3' -replace '^[\^~]',''
 $runtimeManifest=Join-Path $runtime 'package.json'
 $wanted=(@{name='workbarn-runtime';private=$true;dependencies=@{'better-sqlite3'=$sqlite}} | ConvertTo-Json -Depth 5)
-if(-not(Test-Path -LiteralPath $runtimeManifest) -or (Get-Content -Raw -LiteralPath $runtimeManifest) -ne $wanted -or -not(Test-Path -LiteralPath (Join-Path $runtime 'node_modules\better-sqlite3\build\Release\better_sqlite3.node'))){
+if(-not(Test-Path -LiteralPath $runtimeManifest) -or (Get-Content -Raw -LiteralPath $runtimeManifest) -ne $wanted -or -not(Test-Path -LiteralPath (Join-Path $runtime 'node_modules\better-sqlite3\prebuilds\win32-x64.node'))){
   [IO.File]::WriteAllText($runtimeManifest,$wanted,$utf8)
   $npm=Join-Path $nodeRoot 'node_modules\npm\bin\npm-cli.js'
   $env:PATH=$nodeRoot+[IO.Path]::PathSeparator+$env:PATH

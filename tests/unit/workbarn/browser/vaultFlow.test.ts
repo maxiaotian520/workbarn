@@ -352,8 +352,8 @@ function harness(sealer: VaultSealer | null = xorSealer) {
   const listeners: Array<(event: BrowserEvent) => void> = [];
   const clipboard = {
     text: '',
-    readText: (): string => clipboard.text,
-    writeText: (text: string): void => {
+    readText: async (): Promise<string> => clipboard.text,
+    writeText: async (text: string): Promise<void> => {
       clipboard.text = text;
     },
     clear: (): void => {
@@ -801,6 +801,10 @@ describe('settings page requests', () => {
     clipboard.text = 'something the user copied later';
     await tick(CLIPBOARD_CLEAR_MS);
     expect(clipboard.text).toBe('something the user copied later');
+    await ipc('vault.copy', { id });
+    vi.spyOn(clipboard, 'readText').mockRejectedValueOnce(new Error('The clipboard is in use.'));
+    await tick(CLIPBOARD_CLEAR_MS);
+    expect(clipboard.text).toBe('');
     await expect(ipc('vault.copy', { id: 'nope' })).rejects.toThrow('Saved login not found.');
   });
 });

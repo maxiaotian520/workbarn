@@ -158,6 +158,14 @@ function canCrossCompileFromSource(buildArch, targetArch, platform) {
 }
 
 /**
+ * The N-API binary a module ships for this platform (better-sqlite3 13 and later): it fits every Node.js and
+ * Electron version, so there is nothing to rebuild.
+ */
+function shippedBinary(moduleRoot, platform, arch) {
+  return path.join(moduleRoot, 'prebuilds', `${platform}-${normalizeArch(arch)}.node`);
+}
+
+/**
  * Rebuild a single module using prebuild-install (faster for prebuilt binaries)
  * Falls back to electron-rebuild if prebuild-install fails
  *
@@ -182,6 +190,11 @@ function rebuildSingleModule(options) {
     forceRebuild = false,
     buildArch = process.arch,
   } = options;
+
+  if (!forceRebuild && fs.existsSync(shippedBinary(moduleRoot, platform, arch))) {
+    console.log(`     ✓ ${moduleName} ships a binary for ${platform}-${normalizeArch(arch)}, nothing to rebuild`);
+    return true;
+  }
 
   const targetArch = normalizeArch(arch);
   const normalizedBuildArch = normalizeArch(buildArch);

@@ -1,9 +1,10 @@
 /**
  * Postinstall script for Workbarn
- * Handles native module installation for different environments
+ * Downloads the Electron program, which its package no longer brings along (Electron 42 and later).
+ * Native modules need nothing: better-sqlite3 ships one binary for every Node.js and Electron version.
  */
 
-const { execSync } = require('child_process');
+const { execFileSync } = require('child_process');
 
 // Note: web-tree-sitter is now a direct dependency in package.json
 // No need for symlinks or copying - npm will install it directly to node_modules
@@ -17,20 +18,10 @@ function runPostInstall() {
     console.log(`Environment: CI=${isCI}, Electron=${electronVersion}`);
 
     if (isCI) {
-      // In CI, skip rebuilding to use prebuilt binaries for better compatibility
-      // 在 CI 中跳过重建，使用预编译的二进制文件以获得更好的兼容性
-      console.log('CI environment detected, skipping rebuild to use prebuilt binaries');
-      console.log('Native modules will be handled by electron-forge during packaging');
+      // The build downloads it itself when it needs it
+      console.log('CI environment detected, Electron is downloaded on first use');
     } else {
-      // In local environment, use electron-builder to install dependencies
-      console.log('Local environment, installing app deps');
-      execSync('bunx electron-builder install-app-deps', {
-        stdio: 'inherit',
-        env: {
-          ...process.env,
-          npm_config_build_from_source: 'true',
-        },
-      });
+      execFileSync(process.execPath, [require.resolve('electron/install.js')], { stdio: 'inherit' });
     }
   } catch (e) {
     console.error('Postinstall failed:', e.message);

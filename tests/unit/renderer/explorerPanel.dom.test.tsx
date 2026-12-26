@@ -292,7 +292,7 @@ describe('ExplorerPanel internal drag transfer (source B/C)', () => {
   });
 });
 
-// A dropped OS file. Electron 32+ (this app runs 37) removed `File.path`, so the
+// A dropped OS file. Electron 32+ removed `File.path`, so the
 // dropped item's absolute path is NOT on the File object — it must come from the
 // preload `window.electronAPI.getPathForFile` bridge. These tests reproduce the
 // Finder-drag-does-nothing bug: with no bridge and no legacy `.path`, the import

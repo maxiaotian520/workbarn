@@ -129,9 +129,11 @@ rebuild-native:
     Write-Host "Rebuilding native modules for Electron $electronVer"
     Write-Host "=========================================="
     Write-Host ""
-    Write-Host "[Step 1] electron-rebuild..."
-    bunx electron-rebuild -f -w better-sqlite3
-    Write-Host "  OK  electron-rebuild completed"
+    Write-Host "[Step 1] Electron program and native modules..."
+    # better-sqlite3 ships one N-API binary for every Node.js and Electron version: nothing to compile.
+    node node_modules/electron/install.js
+    if ($LASTEXITCODE -ne 0) { exit 1 }
+    Write-Host "  OK  Electron installed"
     Write-Host ""
     Write-Host "[Verify] Checking native modules..."
     $verified = $true

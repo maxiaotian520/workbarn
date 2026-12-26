@@ -162,7 +162,7 @@ vi.mock('electron', () => ({
   BrowserWindow: fake.Browser,
   screen: new EventEmitter().setMaxListeners(100),
   clipboard: {
-    writeText: (text: string) => {
+    writeText: async (text: string) => {
       fake.clipboard.text = text;
     },
   },

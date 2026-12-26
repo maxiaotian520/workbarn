@@ -42,6 +42,9 @@ foreach($entry in ((git -C $SourceRoot status --porcelain=v1 -z -uall --no-renam
 # Nothing is installed or compiled before every package in the lock files was checked for known malware.
 node --no-warnings (Join-Path $SourceRoot 'scripts\workbarn\supply-chain\audit.mjs') $SourceRoot --lock;Confirm-Step 'Install check'
 if(-not (Test-Path -LiteralPath (Join-Path $SourceRoot 'node_modules'))){bun install --frozen-lockfile;Confirm-Step 'Dependencies'}
+# The Electron package brings no program of its own: this downloads it (checked against the package's checksums)
+# and does nothing when the right version is already there.
+node (Join-Path $SourceRoot 'node_modules\electron\install.js');Confirm-Step 'Electron'
 bun run i18n:types;Confirm-Step 'Translation types'
 node scripts/check-i18n.js;Confirm-Step 'Translations'
 bun x tsc --noEmit;Confirm-Step 'Typecheck'

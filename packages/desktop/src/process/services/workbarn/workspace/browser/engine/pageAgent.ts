@@ -104,6 +104,11 @@ export const PAGE_AGENT_CORE = String.raw`
       for (let i = 0; i < el.children.length; i++) if (visible(el.children[i])) return true;
     return false;
   }
+  // A page on no window has no viewport; since its engine keeps parked pages drawing it still calls itself visible.
+  function notShown() {
+    return document.visibilityState !== 'visible' || noViewport();
+  }
+
   function offscreen(rect) {
     if (noViewport()) return false;
     return rect.bottom <= 0 || rect.right <= 0 || rect.top >= innerHeight || rect.left >= innerWidth;
@@ -503,7 +508,7 @@ export const PAGE_AGENT_CORE = String.raw`
     if (!el) return { gone: true };
     const res = {
       ok: false,
-      hidden: document.visibilityState !== 'visible',
+      hidden: notShown(),
       secret: secret(el),
       tag: el.localName,
       type: inputType(el),
@@ -685,7 +690,7 @@ export const PAGE_AGENT_CORE = String.raw`
       else if (el.setSelectionRange && typeof el.value === 'string')
         el.setSelectionRange(el.value.length, el.value.length);
     } catch (error) {}
-    return { ok: true, focused: deepActive() === el, hidden: document.visibilityState !== 'visible' };
+    return { ok: true, focused: deepActive() === el, hidden: notShown() };
   }
   function fire(el, type) {
     el.dispatchEvent(new Event(type, { bubbles: true, composed: true }));
@@ -851,7 +856,7 @@ export const PAGE_AGENT_CORE = String.raw`
       url: location.href,
       title: document.title,
       ready: document.readyState,
-      hidden: document.visibilityState !== 'visible',
+      hidden: notShown(),
       shown: frameShown,
       quiet: Date.now() - mutatedAt,
     };

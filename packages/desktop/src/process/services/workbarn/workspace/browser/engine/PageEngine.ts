@@ -71,6 +71,9 @@ export class PageEngine implements PageEngineBase {
   dialogMode: 'auto' | 'user' = 'auto';
   dialogAnswer: 'accept' | 'dismiss' = 'accept';
 
+  /** Whether no window shows the page. Every page starts that way. */
+  private parked = true;
+  private connected = false;
   private readonly frameKeys = new Map<string, string>();
   private readonly contexts = new Map<string, number>();
   private readonly childSessions = new Map<string, string>();
@@ -108,9 +111,29 @@ export class PageEngine implements PageEngineBase {
     this.unsubscribe?.();
     this.unsubscribe = this.cdp.on((method, params, sessionId) => this.onEvent(method, params, sessionId));
     await this.enable(undefined);
+    this.connected = true;
+    await this.keepDrawing();
+  }
+
+  setParked(parked: boolean): void {
+    if (this.parked === parked) return;
+    this.parked = parked;
+    void this.keepDrawing();
+  }
+
+  /**
+   * Since Electron 45 (Chromium 156) a page in a window that is off every display is no longer drawn: it gets no
+   * animation frames and real mouse input is never answered, so agents fell back to scripted clicks. A page that is
+   * told it has the focus keeps being drawn, also on the next sites it visits. A page in a visible window gets the
+   * real focus state.
+   */
+  private async keepDrawing(): Promise<void> {
+    if (!this.connected || this.webContents.isDestroyed()) return;
+    await this.cdp.sendTo(undefined, 'Emulation.setFocusEmulationEnabled', { enabled: this.parked }, 2000).catch(noop);
   }
 
   detach(): void {
+    this.connected = false;
     clearTimeout(this.highlightTimer);
     this.unsubscribe?.();
     this.unsubscribe = undefined;

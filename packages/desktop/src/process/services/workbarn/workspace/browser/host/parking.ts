@@ -27,6 +27,7 @@ export type Parking = {
  *   up is treated as covered and stays `hidden`.
  * - Pages stacked in ONE window: screenshots of the covered ones time out.
  * So every parked page gets a window of its own, opened for it.
+ * Since Electron 45 such a page is not drawn either, unless its engine keeps it so (`PageEngine.setParked`).
  *
  * A parking window is shown, but where nobody sees or reaches it: off every display, fully transparent,
  * click-through, never focused, not in the taskbar or Alt-Tab. It has no web page of its own (`BaseWindow`), so it is

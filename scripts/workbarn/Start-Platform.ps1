@@ -39,9 +39,12 @@ if($taskPointer -and $taskPointer.restoreFrom){
   if(Get-Process -Name Workbarn -ErrorAction SilentlyContinue | Where-Object {$_.Path -and $_.Path.StartsWith($allowed,[StringComparison]::OrdinalIgnoreCase)}){throw 'Close Workbarn before restoring its data.'}
   $archive=Join-Path $platformRoot ('data\backups\before-rollback-'+(Get-Date -Format 'yyyyMMdd-HHmmss'))
   [IO.Directory]::CreateDirectory($archive) | Out-Null
-  foreach($folder in @('workbarn','config','blob_storage')){
+  # The browser profile is in the snapshot only when that install changed the Electron major version.
+  $profileRoot=Join-Path $restore 'profile'
+  $profileItems=if(Test-Path -LiteralPath $profileRoot){@(Get-ChildItem -LiteralPath $profileRoot -Force | ForEach-Object Name)}else{@()}
+  foreach($folder in @('workbarn','config','blob_storage')+$profileItems){
     $live=Join-Path $env:WORKBARN_APP_DATA_DIR $folder
-    $saved=Join-Path $restore $folder
+    $saved=Join-Path $(if($profileItems -contains $folder){$profileRoot}else{$restore}) $folder
     if(Test-Path -LiteralPath $live){
       $resolvedLive=(Resolve-Path -LiteralPath $live).Path
       $archiveTarget=[IO.Path]::GetFullPath((Join-Path $archive $folder))

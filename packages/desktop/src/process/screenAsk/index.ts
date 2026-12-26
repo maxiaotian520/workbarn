@@ -5,7 +5,7 @@
  */
 
 import path from 'node:path';
-import { app, clipboard, nativeImage, shell, type BrowserWindow, type WebContents } from 'electron';
+import { app, clipboard, ClipboardItem, nativeImage, shell, type BrowserWindow, type WebContents } from 'electron';
 import type { PlatformAction } from '@/common/platformTypes';
 import {
   type ScreenAskMode,
@@ -151,14 +151,22 @@ async function applySettings(patch: Partial<ScreenAskSettings>): Promise<ScreenA
   return settings;
 }
 
+async function clipboardPictureSize(): Promise<{ width: number; height: number }> {
+  const item = (await clipboard.read()).find((entry) => entry.types.includes('image/png'));
+  if (!item) return { width: 0, height: 0 };
+  const picture = await item.getType('image/png');
+  return nativeImage.createFromBuffer(Buffer.from(await picture.arrayBuffer())).getSize();
+}
+
 /** Puts the marked part on the clipboard as a picture; throws when another program kept the clipboard to itself. */
-function copyToClipboard(imagePng: string): void {
-  const image = nativeImage.createFromBuffer(decodePng(imagePng));
+async function copyToClipboard(imagePng: string): Promise<void> {
+  const png = decodePng(imagePng);
+  const image = nativeImage.createFromBuffer(png);
   if (image.isEmpty()) throw new Error('The picture could not be read.');
-  clipboard.writeImage(image);
-  // `writeImage` reports nothing: what is there now tells whether it worked.
+  await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })]);
+  // What is there now tells whether it worked: a program that holds the clipboard makes a write do nothing.
   const wanted = image.getSize();
-  const copied = clipboard.readImage().getSize();
+  const copied = await clipboardPictureSize();
   if (copied.width !== wanted.width || copied.height !== wanted.height) throw new Error('The clipboard is in use.');
 }
 
@@ -238,7 +246,7 @@ export async function handleScreenAskRequest(
       const copy = parsePicture(payload);
       requireOverlay(sender);
       if (!isCurrentSession(copy.session)) throw new Error('The screen ask session has ended.');
-      copyToClipboard(copy.imagePng);
+      await copyToClipboard(copy.imagePng);
       rememberMode(copy.mode);
       return null;
     }

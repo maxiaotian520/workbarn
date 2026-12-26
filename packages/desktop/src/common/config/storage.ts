@@ -90,6 +90,8 @@ export interface IConfigStorageRefer {
   'screenAsk.enabled'?: boolean;
   // Screen ask: the selection mode used last time.
   'screenAsk.mode'?: 'rect' | 'freehand';
+  /** The folder the user last picked something from; an open dialog without its own folder starts there. */
+  'dialog.lastFolder'?: string;
   // Screen ask: the agent picked last time (an assistant id, or the Auto id).
   'screenAsk.lastAgent'?: string;
 }
