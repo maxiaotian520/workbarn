@@ -285,6 +285,11 @@ if (-not $DryRun -and (Test-Path -LiteralPath $platform)) {
 }
 $catalog = Join-Path $PSScriptRoot 'tool-catalog.mjs'
 if (-not $DryRun -and (Test-Path -LiteralPath $catalog)) { & $node --no-warnings $catalog $PlatformRoot }
+$audit = Join-Path $PSScriptRoot 'supply-chain\audit.mjs'
+if (-not $DryRun -and (Test-Path -LiteralPath $audit) -and (Test-Path -LiteralPath (Join-Path $platform 'supply-chain'))) {
+  & $node --no-warnings (Join-Path $PSScriptRoot 'supply-chain\setup.mjs')
+  & $node --no-warnings $audit $PlatformRoot
+}
 if ($weeklyDue -and -not $DryRun -and (Test-Path -LiteralPath $platform)) {
   $items = @($script:counts.Keys | Sort-Object | ForEach-Object { @{ what = $_; count = $script:counts[$_]; bytes = $script:sizes[$_] } })
   $state = @{ lastRun = $now.ToString('s'); freedBytes = $script:freed; freeGB = [Math]::Round($free, 1); items = $items; lines = @($script:lines) }

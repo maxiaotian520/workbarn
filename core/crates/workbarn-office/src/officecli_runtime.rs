@@ -5,17 +5,22 @@ use std::path::PathBuf;
 
 use workbarn_runtime::resolve_command_path;
 
-// The mirror serves the same install scripts and release assets as GitHub
-// (install.sh itself already downloads assets mirror-first). Fetching the
-// script must follow the same order: raw.githubusercontent.com is unreachable
-// from many server deployments (workbarn#3212 follow-up).
-pub(crate) const OFFICECLI_INSTALL_SH_MIRROR_URL: &str = "https://d.officecli.ai/install.sh";
-pub(crate) const OFFICECLI_INSTALL_PS1_MIRROR_URL: &str = "https://d.officecli.ai/install.ps1";
-pub(crate) const OFFICECLI_INSTALL_SH_URL: &str =
-    "https://raw.githubusercontent.com/iOfficeAI/OfficeCli/main/install.sh";
-pub(crate) const OFFICECLI_INSTALL_PS1_URL: &str =
-    "https://raw.githubusercontent.com/iOfficeAI/OfficeCli/main/install.ps1";
-pub(crate) const OFFICECLI_LATEST_RELEASE_URL: &str = "https://github.com/iOfficeAI/OfficeCli/releases/latest";
+// One release that was looked at, instead of whatever a remote install script brings today. To move to a newer one,
+// check it (scripts/workbarn/supply-chain/vet.mjs) and replace the version together with all checksums, which GitHub
+// lists for each file of a release.
+const OFFICECLI_VERSION: &str = "v1.0.166";
+// The mirror comes first: GitHub is unreachable from many server deployments (workbarn#3212 follow-up). Where the file
+// comes from does not matter for safety, its checksum has to match.
+const OFFICECLI_MIRROR: &str = "https://d.officecli.ai/releases/download";
+const OFFICECLI_GITHUB: &str = "https://github.com/iOfficeAI/OfficeCli/releases/download";
+const WINDOWS_X64: &str = "bb070c12e3b232d478232f1e701b897ceb9ef4bef1a2a606a79fcf58de0a8dbf";
+const WINDOWS_ARM64: &str = "234bd60b050120398fb32340acd6f69214967522735934356307dff6223c3f27";
+const MAC_X64: &str = "aa7cb6605b69fc56b148ca9e9701cf297ec691c34720ff65fe5e2d41ba404f46";
+const MAC_ARM64: &str = "d5ab604d33670a299af6e72e473eaae9c3509bdf81b71782b6f3ca22eae3417b";
+const LINUX_X64: &str = "bb1ca1f22ea3b10be89a305e285f00e2469d2fe83b7f41a3fcd6625e26b44712";
+const LINUX_ARM64: &str = "32f97bb909cf591696789e718cb437373bb74b5095dae104ea9d858fcd284f9e";
+const ALPINE_X64: &str = "d6e0e3cd4dc1a199aa797b1d03c578bd0f560ebf83cdb812ac1f1ab35d49ed01";
+const ALPINE_ARM64: &str = "dccfd00df21f4de097613ff5ee2524233b020cb0592f56aab38140fae011dab0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OfficecliInstallPlatform {
@@ -50,24 +55,61 @@ pub(crate) fn install_command_for_platform(platform: OfficecliInstallPlatform) -
                 OsString::from("-ExecutionPolicy"),
                 OsString::from("Bypass"),
                 OsString::from("-Command"),
-                OsString::from(format!(
-                    "$ErrorActionPreference='Stop'; try {{ $s = irm {OFFICECLI_INSTALL_PS1_MIRROR_URL} }} catch {{ $s = irm {OFFICECLI_INSTALL_PS1_URL} }}; iex $s"
-                )),
+                OsString::from(windows_script()),
             ],
         },
         OfficecliInstallPlatform::Unix => OfficecliInstallCommand {
             program: OsString::from("bash"),
-            args: vec![
-                OsString::from("-lc"),
-                // Download to a temp file rather than piping: a connection
-                // dropped mid-stream would otherwise let the fallback output
-                // concatenate after a partial script.
-                OsString::from(format!(
-                    "f=$(mktemp) || exit 1; (curl -fsSL {OFFICECLI_INSTALL_SH_MIRROR_URL} -o \"$f\" || curl -fsSL {OFFICECLI_INSTALL_SH_URL} -o \"$f\") && bash \"$f\"; s=$?; rm -f \"$f\"; exit $s"
-                )),
-            ],
+            args: vec![OsString::from("-lc"), OsString::from(unix_script())],
         },
     }
+}
+
+fn windows_script() -> String {
+    format!(
+        r#"$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$arch = if ($env:PROCESSOR_ARCHITEW6432) {{ $env:PROCESSOR_ARCHITEW6432 }} else {{ $env:PROCESSOR_ARCHITECTURE }}
+if ($arch -eq 'ARM64') {{ $name='officecli-win-arm64.exe'; $sum='{WINDOWS_ARM64}' }} else {{ $name='officecli-win-x64.exe'; $sum='{WINDOWS_X64}' }}
+$dir = Join-Path $env:LOCALAPPDATA 'OfficeCli'; [IO.Directory]::CreateDirectory($dir) | Out-Null
+$new = Join-Path $dir 'officecli.exe.new'
+foreach ($base in '{OFFICECLI_MIRROR}', '{OFFICECLI_GITHUB}') {{
+  try {{ Invoke-WebRequest -UseBasicParsing -Uri "$base/{OFFICECLI_VERSION}/$name" -OutFile $new }} catch {{ continue }}
+  if ((Get-FileHash -LiteralPath $new -Algorithm SHA256).Hash -ne $sum) {{ Remove-Item -LiteralPath $new -Force; continue }}
+  Move-Item -LiteralPath $new -Destination (Join-Path $dir 'officecli.exe') -Force
+  $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+  if (($path -split ';') -notcontains $dir) {{ [Environment]::SetEnvironmentVariable('Path', "$path;$dir".TrimStart(';'), 'User') }}
+  & (Join-Path $dir 'officecli.exe') config autoUpdate false | Out-Null
+  exit 0
+}}
+exit 1"#
+    )
+}
+
+fn unix_script() -> String {
+    format!(
+        r#"set -u
+musl=; if ldd --version 2>&1 | grep -qi musl; then musl=1; fi
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) name=officecli-mac-arm64; sum={MAC_ARM64} ;;
+  Darwin-x86_64) name=officecli-mac-x64; sum={MAC_X64} ;;
+  Linux-x86_64) name=officecli-linux-x64; sum={LINUX_X64}
+    if [ -n "$musl" ]; then name=officecli-linux-alpine-x64; sum={ALPINE_X64}; fi ;;
+  Linux-aarch64|Linux-arm64) name=officecli-linux-arm64; sum={LINUX_ARM64}
+    if [ -n "$musl" ]; then name=officecli-linux-alpine-arm64; sum={ALPINE_ARM64}; fi ;;
+  *) echo "no OfficeCLI for this system" >&2; exit 1 ;;
+esac
+dir="$HOME/.local/bin"; mkdir -p "$dir"; new="$dir/officecli.new"
+for base in {OFFICECLI_MIRROR} {OFFICECLI_GITHUB}; do
+  curl -fsSL "$base/{OFFICECLI_VERSION}/$name" -o "$new" || continue
+  got=$( (sha256sum "$new" 2>/dev/null || shasum -a 256 "$new") | cut -d' ' -f1)
+  if [ "$got" != "$sum" ]; then rm -f "$new"; continue; fi
+  chmod +x "$new" && mv -f "$new" "$dir/officecli" || exit 1
+  "$dir/officecli" config autoUpdate false >/dev/null 2>&1
+  exit 0
+done
+exit 1"#
+    )
 }
 
 fn resolve_known_officecli_install_path() -> Option<PathBuf> {
@@ -168,42 +210,31 @@ mod tests {
         assert_eq!(resolved, Some(officecli_exe));
     }
 
+    // A remote script that is run unread, or a release that nobody looked at, must not come back.
     #[test]
-    fn official_installer_commands_use_official_officecli_channel() {
-        let unix = install_command_for_test(OfficecliInstallPlatform::Unix);
-        let windows = install_command_for_test(OfficecliInstallPlatform::Windows);
-        let unix_text = format!("{:?} {:?}", unix.program, unix.args);
-        let windows_text = format!("{:?} {:?}", windows.program, windows.args);
-
-        assert!(unix_text.contains("iOfficeAI/OfficeCli/main/install.sh"));
-        assert!(windows_text.contains("iOfficeAI/OfficeCli/main/install.ps1"));
+    fn installer_takes_one_pinned_release_and_checks_it() {
+        for platform in [OfficecliInstallPlatform::Unix, OfficecliInstallPlatform::Windows] {
+            let command = install_command_for_test(platform);
+            let text = format!("{:?}", command.args);
+            for word in ["install.sh", "install.ps1", "iex", "latest"] {
+                assert!(!text.contains(word), "{platform:?} installer must not use {word}");
+            }
+            assert!(text.contains(OFFICECLI_VERSION));
+            assert!(text.contains("autoUpdate false"));
+        }
+        let unix = unix_script();
+        assert!(unix.contains(LINUX_X64) && unix.contains("sha256sum"));
+        let windows = windows_script();
+        assert!(windows.contains(WINDOWS_X64) && windows.contains("Get-FileHash"));
     }
 
-    // Servers that cannot reach raw.githubusercontent.com (the common case on
-    // mainland-China clouds, see workbarn#3212 follow-up) must still be able to
-    // fetch the installer: the official mirror comes first, GitHub is the
-    // fallback.
+    // Servers that cannot reach GitHub (the common case on mainland-China
+    // clouds, see workbarn#3212 follow-up) must still be able to install.
     #[test]
-    fn installer_commands_try_mirror_before_github() {
-        let unix = install_command_for_test(OfficecliInstallPlatform::Unix);
-        let windows = install_command_for_test(OfficecliInstallPlatform::Windows);
-        let unix_text = format!("{:?} {:?}", unix.program, unix.args);
-        let windows_text = format!("{:?} {:?}", windows.program, windows.args);
-
-        let unix_mirror = unix_text.find("https://d.officecli.ai/install.sh");
-        let unix_github = unix_text.find("iOfficeAI/OfficeCli/main/install.sh");
-        assert!(unix_mirror.is_some(), "unix installer must include the mirror URL");
-        assert!(unix_mirror < unix_github, "unix installer must try the mirror first");
-
-        let windows_mirror = windows_text.find("https://d.officecli.ai/install.ps1");
-        let windows_github = windows_text.find("iOfficeAI/OfficeCli/main/install.ps1");
-        assert!(
-            windows_mirror.is_some(),
-            "windows installer must include the mirror URL"
-        );
-        assert!(
-            windows_mirror < windows_github,
-            "windows installer must try the mirror first"
-        );
+    fn installer_tries_mirror_before_github() {
+        for script in [unix_script(), windows_script()] {
+            assert!(script.find(OFFICECLI_MIRROR).is_some());
+            assert!(script.find(OFFICECLI_MIRROR) < script.find(OFFICECLI_GITHUB));
+        }
     }
 }

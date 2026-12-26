@@ -13,6 +13,8 @@ const USER_PATH_REGISTRY_KEY = 'HKCU\\Environment';
 const MACHINE_PATH_REGISTRY_KEY = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment';
 
 type WindowsPathHydrationOptions = {
+  /** Folder with Workbarn's own npm, bun, uv … that check a package before it is installed; it has to come first. */
+  guardPath?: string;
   currentPath: string;
   userRegistryOutput: string;
   machineRegistryOutput: string;
@@ -166,6 +168,7 @@ export function buildWindowsHydratedPath(options: WindowsPathHydrationOptions): 
   const currentPaths = splitWindowsPathEntries(options.currentPath);
 
   return dedupeWindowsPathEntries([
+    ...(options.guardPath ? [options.guardPath] : []),
     ...machinePaths,
     ...userPaths,
     ...profilePaths,
@@ -257,8 +260,16 @@ function getExistingWindowsFallbackPathEntries(env: NodeJS.ProcessEnv): string[]
   return dedupeWindowsPathEntries(candidates.filter(isExistingDirectory));
 }
 
+/** Written by scripts/workbarn/supply-chain/setup.mjs. */
+function getInstallGuardPath(env: NodeJS.ProcessEnv): string | undefined {
+  if (!env.WORKBARN_PROJECT_ROOT) return undefined;
+  const directory = path.win32.join(env.WORKBARN_PROJECT_ROOT, 'runtime', 'guard');
+  return isExistingDirectory(directory) ? directory : undefined;
+}
+
 export function hydrateWindowsProcessPath(env: NodeJS.ProcessEnv = process.env): string {
   const hydratedPath = buildWindowsHydratedPath({
+    guardPath: getInstallGuardPath(env),
     currentPath: getCurrentWindowsPath(env),
     userRegistryOutput: readWindowsRegistryPath(USER_PATH_REGISTRY_KEY),
     machineRegistryOutput: readWindowsRegistryPath(MACHINE_PATH_REGISTRY_KEY),

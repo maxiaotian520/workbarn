@@ -60,4 +60,6 @@ if(-not(Test-Path -LiteralPath $runtimeManifest) -or (Get-Content -Raw -LiteralP
 }
 Push-Location -LiteralPath $runtime
 try{& (Join-Path $runtime 'node.exe') -e "require('better-sqlite3')(':memory:').close()";if($LASTEXITCODE -ne 0){throw 'The database module does not load in the worker runtime.'}}finally{Pop-Location}
+# npm, bun, uv, pip and cargo started by an agent go through the install check first.
+& (Join-Path $runtime 'node.exe') --no-warnings (Join-Path $PSScriptRoot 'supply-chain\setup.mjs');if($LASTEXITCODE -ne 0){throw 'The install check could not be set up.'}
 Write-Output ('Runtime ready: '+$runtime)

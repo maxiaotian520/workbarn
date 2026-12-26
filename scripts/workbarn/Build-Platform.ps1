@@ -39,6 +39,8 @@ foreach($entry in ((git -C $SourceRoot status --porcelain=v1 -z -uall --no-renam
   $snapshot.files[$file]=if(Test-Path -LiteralPath $full -PathType Leaf){(git -C $SourceRoot hash-object -- $file)}else{'deleted'}
 }
 [IO.File]::WriteAllText((Join-Path $snapshotDir 'source-snapshot.json'),($snapshot|ConvertTo-Json -Depth 4),[Text.UTF8Encoding]::new($false))
+# Nothing is installed or compiled before every package in the lock files was checked for known malware.
+node --no-warnings (Join-Path $SourceRoot 'scripts\workbarn\supply-chain\audit.mjs') $SourceRoot --lock;Confirm-Step 'Install check'
 if(-not (Test-Path -LiteralPath (Join-Path $SourceRoot 'node_modules'))){bun install --frozen-lockfile;Confirm-Step 'Dependencies'}
 bun run i18n:types;Confirm-Step 'Translation types'
 node scripts/check-i18n.js;Confirm-Step 'Translations'
