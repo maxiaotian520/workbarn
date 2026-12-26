@@ -1,0 +1,6 @@
+{
+  "id": "workbarn-home",
+  "name": "Workbarn",
+  "description": "Modules instead of one long list: messages by account, apps, projects, chats and the fleet.",
+  "requirements": { "paseo": ">=0.22.4" }
+}
