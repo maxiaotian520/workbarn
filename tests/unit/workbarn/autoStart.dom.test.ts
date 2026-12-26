@@ -5,6 +5,7 @@ import type { Assistant } from '@/common/types/agent/assistantTypes';
 vi.mock('@/common', () => ({ ipcBridge: {} }));
 vi.mock('@/renderer/hooks/agent/useAcpConfigOptions', () => ({
   deriveSelectOption: vi.fn(),
+  getLatestConfigOptions: vi.fn(),
   revalidateAcpConfigOptions: vi.fn(),
 }));
 vi.mock('@/renderer/hooks/mcp/catalog', () => ({ toSessionMcpServer: (server: { id: string }) => server }));
@@ -12,7 +13,12 @@ vi.mock('@/renderer/pages/conversation/GroupedHistory/hooks/useConversationListS
   appDockOf: () => undefined,
 }));
 
-import { AUTO_DISPATCH_NOTE, adoptAutoDecision, autoStartChoice } from '@/renderer/components/agentThread/autoAgent';
+import {
+  AUTO_DISPATCH_NOTE,
+  adoptAutoDecision,
+  autoStartChoice,
+  runAutoTurn,
+} from '@/renderer/components/agentThread/autoAgent';
 import { WORKBARN_CONTEXT_START, stripWorkbarnContext } from '@/common/platformTypes';
 import {
   appConversationRequest,
@@ -100,6 +106,34 @@ describe('Auto in a start composer (before the conversation exists)', () => {
     const picked = await autoStartChoice({ agents: [claude, codex], assistant: claude, text: 'Hi', files: [] });
     expect(picked).toMatchObject({ assistant: claude, extra: { workbarn_auto: true } });
     expect(picked.model).toBeUndefined();
+  });
+
+  it('starts on the login Auto names when the one shown is used up', async () => {
+    const login = (id: string): Assistant => ({ ...agent(id, 'claude'), agent_id: `login-${id}` });
+    const [first, second] = [login('one'), login('two')];
+    request.mockResolvedValue(decision({ agentId: 'login-two', ruleHit: 'quota' }));
+    const picked = await autoStartChoice({ agents: [first, second], assistant: first, text: 'Hi', files: [] });
+    expect(request.mock.calls[0][1]).toMatchObject({ backend: 'claude', agentId: 'login-one' });
+    expect(picked.assistant).toBe(second);
+  });
+
+  it('hands a running conversation to the next login with its model and effort', async () => {
+    const login = (id: string): Assistant => ({ ...agent(id, 'claude'), agent_id: `login-${id}` });
+    const agents = [login('one'), login('two')];
+    const extra = { agent_id: 'login-one', current_model_id: 'opus', thought_level: 'high' };
+    const part = { id: 'c1', backend: 'claude', conversation: { extra } } as never;
+    const handOff = vi.fn(async () => {});
+    const turn = { rootId: 'c1', part, agents, input: 'go on', files: [], handOff };
+    request.mockResolvedValue(decision({ agentId: 'login-two', reason: 'used up', ruleHit: 'quota' }));
+    expect(await runAutoTurn(turn)).toBe(true);
+    expect(request.mock.calls[0][1]).toMatchObject({ agentId: 'login-one', model: 'opus' });
+    const note = { workbarn_auto_reason: 'used up', workbarn_auto_rule: 'quota' };
+    expect(handOff).toHaveBeenCalledWith(agents[1], { model: 'opus', thoughtLevel: 'high' }, note, 'go on');
+    // The login that answers now is named again: nothing is handed over.
+    handOff.mockClear();
+    request.mockResolvedValue(decision({ agentId: 'login-one' }));
+    expect(await runAutoTurn(turn)).toBe(false);
+    expect(handOff).not.toHaveBeenCalled();
   });
 
   it('moves the decision to the created conversation', async () => {

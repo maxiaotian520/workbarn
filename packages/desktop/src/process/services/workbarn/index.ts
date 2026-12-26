@@ -76,6 +76,8 @@ import { backendMailConnections, callMcpTool, connectionLogin, MailInboxService 
 import { InboxInsights } from './updates/inbox/InboxInsights';
 import { mailCompressor } from './updates/inbox/mailEngine';
 import type {
+  AutoDecision,
+  AutoRouteRequest,
   AutoSignal,
   InboxAccountKind,
   InboxAction,
@@ -85,6 +87,8 @@ import type {
 } from '@/common/platformTypes';
 import { ACCOUNT_ENV, CliAccountService } from './updates/CliAccountService';
 import { TaskRouter } from './updates/routing/TaskRouter';
+import { BrandLogins } from './updates/routing/brandLogins';
+import { httpBackend } from './auto/workerSession';
 import { TurnSettingsStore } from './updates/routing/turnSettings';
 import { SessionRouter } from './updates/routing/targets';
 import { LocalSpeechService } from '../speech/LocalSpeechService';
@@ -129,6 +133,8 @@ export class WorkbarnService {
   readonly integration: IntegrationService;
   readonly cli: CliUpdateService;
   readonly usage: UsageService;
+  /** Which login of Claude Code / Codex takes Auto's work. */
+  readonly logins: BrandLogins;
   readonly inbox: MailInboxService;
   /** Compresses mail the user or an agent read into shared memory. */
   readonly mailMemory: MailMemory;
@@ -199,7 +205,11 @@ export class WorkbarnService {
       now: () => new Date(),
     });
     this.accounts = new CliAccountService(this.store.root);
-    this.router = new TaskRouter(this.store.root);
+    this.logins = new BrandLogins({
+      agents: () => httpBackend('GET', '/api/agents/management'),
+      usage: () => this.usage.read(),
+    });
+    this.router = new TaskRouter(this.store.root, { claudeDir: () => this.logins.claudeDir() });
     this.turns = new TurnSettingsStore(path.join(this.store.root, 'turns'));
     this.sessions = new SessionRouter(this.router);
     this.speech = new LocalSpeechService(root);
@@ -588,6 +598,7 @@ export class WorkbarnService {
         const autoRequest = {
           rootId: String(payload.rootId || ''),
           backend: String(payload.backend || 'claude'),
+          agentId: typeof payload.agentId === 'string' && payload.agentId ? payload.agentId : undefined,
           model: typeof payload.model === 'string' && payload.model ? payload.model : undefined,
           effort: typeof payload.effort === 'string' && payload.effort ? payload.effort : undefined,
           text: typeof payload.text === 'string' ? payload.text : '',
@@ -596,8 +607,8 @@ export class WorkbarnService {
         };
         // `prepare`: the draft is still being typed; only warm the decision, the real send routes and records it.
         return payload.prepare === true
-          ? this.router.autoPrepare(autoRequest, () => this.usage.read())
-          : this.router.autoRoute(autoRequest, () => this.usage.read());
+          ? this.router.autoPrepare(autoRequest, () => this.logins.usage())
+          : this.autoRoute(autoRequest);
       }
       case 'autoSignal':
         return this.router.autoSignal(String(payload.rootId || ''), String(payload.signal) as AutoSignal);
@@ -1199,6 +1210,11 @@ export class WorkbarnService {
    */
   onInboxReminderDue(listener: (due: InboxReminder[]) => void): () => void {
     return this.insights.onDue(listener);
+  }
+
+  /** Auto's decision for one message, with the login that has room for it. */
+  async autoRoute(request: AutoRouteRequest): Promise<AutoDecision> {
+    return this.logins.place(request, await this.router.autoRoute(request, () => this.logins.usage()));
   }
 
   /** Keeps the usage of every CLI login up to date, so the usage page and the desk assistant show it at once. */

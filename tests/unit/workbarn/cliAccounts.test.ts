@@ -12,7 +12,12 @@ import {
 import { CliAccountService } from '@/process/services/workbarn/updates/CliAccountService';
 import { UsageService } from '@/process/services/workbarn/updates/UsageService';
 import { runCommand } from '@/process/services/workbarn/processTools';
-import { agentDisplayName, CURSOR_DISPLAY_NAME, withAgentDisplayNames } from '@/common/types/agent/assistantTypes';
+import {
+  agentDisplayName,
+  CURSOR_DISPLAY_NAME,
+  GEMINI_DISPLAY_NAME,
+  withAgentDisplayNames,
+} from '@/common/types/agent/assistantTypes';
 
 const agent = (
   id: string,
@@ -277,6 +282,16 @@ describe('the built-in Cursor agent is shown as Grok Build', () => {
     // A user's own agent and an assistant built on Cursor keep the names they were given.
     expect(custom.name).toBe('My Cursor');
     expect(preset.name).toBe('Cursor helper');
+  });
+
+  it('shows the built-in Antigravity agent as Gemini', () => {
+    const [gemini, own] = withAgentDisplayNames([
+      row('Antigravity', 'antigravity', 'builtin'),
+      row('My Antigravity', 'antigravity', 'custom'),
+    ]) as Array<{ name: string }>;
+    expect(gemini.name).toBe(GEMINI_DISPLAY_NAME);
+    expect(own.name).toBe('My Antigravity');
+    expect(agentDisplayName('Antigravity', 'antigravity', 'builtin')).toBe('Gemini');
   });
 
   it('names agent-management rows the same way', () => {

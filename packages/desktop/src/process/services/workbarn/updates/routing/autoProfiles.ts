@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { AUTO_BRANDS, type AutoBrand, type CliEngine } from '@/common/platformTypes';
+import { AUTO_BRANDS, type AutoBrand, type AutoMainBrand, type CliEngine } from '@/common/platformTypes';
 import { atomicWrite, readJson } from '../../memory/io';
 
 /** What one CLI brand is good at, as the Auto agent's brain reads it. Editable by the user. */
@@ -29,7 +29,7 @@ export type AutoScenario = {
   note?: string;
 };
 export type AutoProfiles = {
-  version: 3;
+  version: 4;
   note: string;
   brands: Record<AutoBrand, AutoBrandProfile>;
   /** Scenario → brand, model, effort (user decision 2026-12-11). */
@@ -67,6 +67,41 @@ export const GEMINI_SCENARIOS: AutoScenario[] = [
     model: GEMINI_STANDARD_MODEL,
     effort: '',
     note: 'never for parts that write code',
+  },
+];
+
+/** Grok's models for Auto (the strength is part of the id). Higher ones gain nothing on the chores it is given. */
+export const GROK_STANDARD_MODEL = 'grok-4.7-low-fast';
+export const GROK_STRONG_MODEL = 'grok-4.7-medium-fast';
+
+/**
+ * What Grok is given (user decision 2026-12-24: many tiny unimportant chores, to spare the main agents' usage).
+ * Measured here 2026-12-25 on made-up data: extracting 40 records, editing 12 files by five rules, eight counts over
+ * 241 files, a web look-up and six subagents at once were all right, but two to three times slower than Sonnet. Users
+ * report that it drops instructions, changes more than asked and says "done" too early, so whoever hands it a chore
+ * checks the result.
+ */
+export const GROK_SCENARIOS: AutoScenario[] = [
+  {
+    when: 'handing out a batch of tiny, unimportant, independent chores in the background: extracting, sorting, tagging, renaming, converting or counting many small items (put the whole batch into ONE task: it splits it over its own subagents)',
+    brand: 'cursor',
+    model: GROK_STANDARD_MODEL,
+    effort: '',
+    note: 'only as a background worker; check the result; never when a mistake would matter',
+  },
+  {
+    when: 'in the background: many small public web look-ups at once (versions, links, dates, prices), each with its source',
+    brand: 'cursor',
+    model: GROK_STANDARD_MODEL,
+    effort: '',
+    note: 'check the ones that matter',
+  },
+  {
+    when: 'in the background: a first draft of a web page or small interface from a clear step-by-step description, or a throw-away second look for more ideas or possible bugs',
+    brand: 'cursor',
+    model: GROK_STRONG_MODEL,
+    effort: '',
+    note: 'a draft only: Claude or Codex finishes and checks it',
   },
 ];
 
@@ -125,6 +160,7 @@ export const DEFAULT_AUTO_SCENARIOS: AutoScenario[] = [
     note: 'not for high-risk changes, which stay on Claude fable',
   },
   ...GEMINI_SCENARIOS,
+  ...GROK_SCENARIOS,
 ];
 
 /** Models that never answer the user in Auto (background classification and summaries only). */
@@ -147,7 +183,7 @@ export function scenarioText(scenarios: AutoScenario[] = DEFAULT_AUTO_SCENARIOS)
 }
 
 export const DEFAULT_AUTO_PROFILES: AutoProfiles = {
-  version: 3,
+  version: 4,
   note: 'Brand strengths and the scenario table for the Auto agent. Edit freely; the brain reads this file before every routed message.',
   brands: {
     claude: {
@@ -212,6 +248,24 @@ export const DEFAULT_AUTO_PROFILES: AutoProfiles = {
         strong: [GEMINI_STRONG_MODEL],
       },
     },
+    cursor: {
+      strengths: [
+        'Grok 4.7: many tiny independent chores at once (it splits a batch over up to eight subagents of its own)',
+        'quick public web look-ups with sources',
+        'following a clear step-by-step plan another model wrote; first drafts of web pages',
+        'uses its own subscription: spares the usage of Claude, Codex and Gemini',
+      ],
+      weaknesses: [
+        'drops instructions, changes more than asked, says "done" too early: its results must be checked',
+        'slower than Sonnet on the same chore: only for background work nobody waits for',
+        'never the main worker: no project code, no important or risky work, no private data',
+      ],
+      relativeCost: 0.5,
+      canDrawImages: false,
+      canUseBrowser: false,
+      contextWindow: '256k tokens',
+      tiers: { light: [GROK_STANDARD_MODEL], standard: [GROK_STANDARD_MODEL], strong: [GROK_STRONG_MODEL] },
+    },
   },
   scenarios: DEFAULT_AUTO_SCENARIOS,
 };
@@ -244,8 +298,9 @@ const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON
 /**
  * The brand-strengths and scenario table in `<stateRoot>/routing/auto-profiles.json`. Created with the defaults when
  * missing; a damaged file (or a brand missing from it) falls back to the defaults without overwriting what the user
- * wrote. An older file is upgraded once: version 1 gets the scenario table and the new default model tiers, version 2
- * gets Gemini (its strengths and its scenario rows, after the user's own); everything the user edited stays.
+ * wrote. An older file is upgraded once: version 1 gets the scenario table and the new default model tiers; brands
+ * added since (version 3 Gemini, version 4 Grok) get their strengths and their scenario rows, after the user's own;
+ * everything the user edited stays.
  */
 export function loadAutoProfiles(directory: string): AutoProfiles {
   const file = path.join(directory, AUTO_PROFILES_FILE);
@@ -264,23 +319,34 @@ export function loadAutoProfiles(directory: string): AutoProfiles {
   } catch {
     return DEFAULT_AUTO_PROFILES;
   }
-  const upgrade = stored.version !== 3;
-  const fromV1 = upgrade && stored.version !== 2;
+  const upgrade = stored.version !== 4;
+  const fromV1 = upgrade && stored.version !== 2 && stored.version !== 3;
+  const fromBeforeGemini = upgrade && stored.version !== 3;
   const brands = (stored.brands ?? {}) as Partial<Record<AutoBrand, unknown>>;
   const brand = (engine: AutoBrand): AutoBrandProfile => {
     const row = brands[engine];
     if (!isProfile(row)) return DEFAULT_AUTO_PROFILES.brands[engine];
-    return fromV1 && engine !== 'antigravity' && sameJson(row.tiers, V1_TIERS[engine])
+    return fromV1 && (engine === 'claude' || engine === 'codex') && sameJson(row.tiers, V1_TIERS[engine])
       ? { ...row, tiers: DEFAULT_AUTO_PROFILES.brands[engine].tiers }
       : row;
   };
   const kept = Array.isArray(stored.scenarios) ? stored.scenarios.filter(isScenario) : [];
-  const scenarios =
-    upgrade && kept.length && !kept.some((row) => row.brand === 'antigravity') ? [...kept, ...GEMINI_SCENARIOS] : kept;
+  const added = (brandId: AutoBrand, rows: AutoScenario[]): AutoScenario[] =>
+    kept.length && !kept.some((row) => row.brand === brandId) ? rows : [];
+  const scenarios = [
+    ...kept,
+    ...(fromBeforeGemini ? added('antigravity', GEMINI_SCENARIOS) : []),
+    ...(upgrade ? added('cursor', GROK_SCENARIOS) : []),
+  ];
   const profiles: AutoProfiles = {
-    version: 3,
+    version: 4,
     note: upgrade || typeof stored.note !== 'string' ? DEFAULT_AUTO_PROFILES.note : stored.note,
-    brands: { claude: brand('claude'), codex: brand('codex'), antigravity: brand('antigravity') },
+    brands: {
+      claude: brand('claude'),
+      codex: brand('codex'),
+      antigravity: brand('antigravity'),
+      cursor: brand('cursor'),
+    },
     scenarios: scenarios.length ? scenarios : DEFAULT_AUTO_SCENARIOS,
   };
   if (upgrade) {
@@ -296,15 +362,19 @@ export function loadAutoProfiles(directory: string): AutoProfiles {
 /** The table for the brands on offer now: rows and strengths of the others would only mislead the brain. */
 export function profilesFor(
   profiles: AutoProfiles,
-  offered: AutoBrand[]
+  offered: AutoMainBrand[]
 ): Pick<AutoProfiles, 'scenarios'> & {
   brands: Partial<Record<AutoBrand, AutoBrandProfile>>;
 } {
   return {
     brands: Object.fromEntries(offered.map((brand) => [brand, profiles.brands[brand]])),
-    scenarios: profiles.scenarios.filter((row) => offered.includes(row.brand)),
+    scenarios: profiles.scenarios.filter((row) => offered.some((brand) => brand === row.brand)),
   };
 }
+
+/** The Grok model a chore runs on: the asked one when it is one Auto uses, else the everyday one. */
+export const grokModel = (asked: string): string =>
+  asked.trim() === GROK_STRONG_MODEL ? GROK_STRONG_MODEL : GROK_STANDARD_MODEL;
 
 /** The Gemini models Auto offers: the ones of its strengths table (the CLI reports no catalog to Workbarn's updater). */
 export const geminiModels = (profiles: AutoProfiles): string[] => {

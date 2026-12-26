@@ -334,7 +334,7 @@ describe('the dispatcher MCP tools', () => {
     ]);
     const dispatch = tools[0].inputSchema as { required: string[]; properties: Record<string, { enum?: string[] }> };
     expect(dispatch.required).toEqual(['title', 'brand', 'model', 'prompt', 'kind']);
-    expect(dispatch.properties.brand.enum).toEqual(['claude', 'codex', 'antigravity']);
+    expect(dispatch.properties.brand.enum).toEqual(['claude', 'codex', 'antigravity', 'cursor']);
     expect(dispatch.properties.kind.enum).toEqual(['code', 'other']);
     expect(Object.keys(dispatch.properties)).toEqual(expect.arrayContaining(['dependsOn', 'fallbackBrand', 'effort']));
     // The cross-brand review is explained to the dispatcher.

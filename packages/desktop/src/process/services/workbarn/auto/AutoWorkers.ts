@@ -12,7 +12,7 @@ import {
   type MergeResult,
 } from './types';
 import { AUTO_BRANDS } from '@/common/platformTypes';
-import { AUTO_NEVER_EFFORTS, GEMINI_STANDARD_MODEL } from '../updates/routing/autoProfiles';
+import { AUTO_NEVER_EFFORTS, GEMINI_STANDARD_MODEL, grokModel } from '../updates/routing/autoProfiles';
 import { enforceCodexModel } from '../updates/routing/codexPolicy';
 import { otherBrand, parseVerdict, reviewPrompt } from './review';
 import type { MergeOptions } from './worktrees';
@@ -49,6 +49,8 @@ export type AutoWorkersDeps = {
   freeMemory: () => number;
   /** Highest usage percent of a brand's limit windows; null when unknown. */
   quota: (brand: AutoBrand) => Promise<number | null>;
+  /** Whether another login of the brand, not one of `tried`, still has room. */
+  otherLogin?: (brand: AutoBrand, tried: readonly string[]) => boolean;
   settings: () => AutoSettings;
   /** Prepares the task's place (worktree or output folder) and opens its worker conversation; returns its id. */
   start: (task: AutoTask) => Promise<string>;
@@ -128,13 +130,18 @@ export class AutoWorkers {
     const title = input.title.trim().slice(0, 120);
     const prompt = input.prompt.trim();
     if (!title || !prompt) throw new Error('A task needs a title and a prompt.');
-    if (!AUTO_BRANDS.includes(input.brand)) throw new Error('brand must be "claude", "codex" or "antigravity".');
+    if (!AUTO_BRANDS.includes(input.brand)) throw new Error(`brand must be one of: ${AUTO_BRANDS.join(', ')}.`);
     if (input.kind !== 'code' && input.kind !== 'other') throw new Error('kind must be "code" or "other".');
     const gemini = input.brand === 'antigravity';
     if (gemini && input.kind === 'code')
       throw new Error('antigravity (Gemini) takes no code parts; use claude or codex for them.');
-    // A dispatcher that names no stand-in for Gemini gets Claude: Gemini may be signed out or out of usage.
-    const fallbackBrand = input.fallbackBrand ?? (gemini && extra.startedBy !== 'user' ? 'claude' : undefined);
+    const grok = input.brand === 'cursor';
+    if (grok && input.kind === 'code')
+      throw new Error('cursor (Grok) takes no code parts, only small chores; use claude or codex for them.');
+    // A dispatcher that names no stand-in for Gemini or Grok gets Claude: they may be signed out or out of usage.
+    const asked = input.fallbackBrand ?? ((gemini || grok) && extra.startedBy !== 'user' ? 'claude' : undefined);
+    // Grok never stands in for the brand a part was meant for.
+    const fallbackBrand = asked === 'cursor' ? undefined : asked;
     const dependsOn = [...new Set(input.dependsOn ?? [])];
     for (const id of dependsOn)
       if (this.tasks.get(id)?.rootId !== origin.rootId) throw new Error(`Unknown task in dependsOn: ${id}`);
@@ -149,11 +156,13 @@ export class AutoWorkers {
       model:
         input.brand === 'codex'
           ? (enforceCodexModel(input.model.trim(), 'moderate', []) ?? input.model.trim())
-          : input.model.trim() || (gemini ? GEMINI_STANDARD_MODEL : ''),
+          : grok
+            ? grokModel(input.model)
+            : input.model.trim() || (gemini ? GEMINI_STANDARD_MODEL : ''),
       // Auto never runs a worker above high effort (user decision 2026-12-11); a message the user sent while the agent
       // was busy keeps the effort the user picked.
-      // Gemini has no separate effort (it is part of the model id).
-      ...(input.effort && !gemini
+      // Gemini and Grok have no separate effort (it is part of the model id).
+      ...(input.effort && !gemini && !grok
         ? {
             effort:
               extra.startedBy !== 'user' && AUTO_NEVER_EFFORTS.includes(input.effort.trim())
@@ -373,11 +382,26 @@ export class AutoWorkers {
   private complete(task: AutoTask, turn: WorkerTurn | null): void {
     if (task.state !== 'running') return;
     if (turn === null) return this.finish(task, { state: 'failed', error: 'The worker conversation was deleted.' });
+    if (turn.quota && task.agentId) {
+      const tried = [...(task.triedLogins ?? []), task.agentId];
+      if (this.deps.otherLogin?.(task.brand, tried)) {
+        // This login is used up but the brand has another one: start again there, with the same model.
+        Object.assign(task, { triedLogins: tried, state: 'queued' });
+        task.agentId = undefined;
+        task.conversationId = undefined;
+        task.startedAt = undefined;
+        this.save();
+        this.changed(task.rootId);
+        return;
+      }
+    }
     if (turn.quota && task.fallbackBrand && !task.switchedFrom) {
       // Out of usage: start again on the fallback brand (a new conversation; the worktree stays).
       task.switchedFrom = task.brand;
       task.brand = task.fallbackBrand;
       task.state = 'queued';
+      task.agentId = undefined;
+      task.triedLogins = undefined;
       task.conversationId = undefined;
       task.startedAt = undefined;
       this.save();
@@ -522,6 +546,8 @@ export class AutoWorkers {
     );
     const same =
       previous.conversationId &&
+      // A Grok chore is a single run without a conversation to go on in.
+      task.brand !== 'cursor' &&
       (previous.state === 'done' || previous.state === 'waiting_user') &&
       previous.brand === task.brand &&
       previous.model === task.model &&
@@ -540,6 +566,7 @@ export class AutoWorkers {
         // A fix continuing a change that waited for the user: the old question is moot (the HEAD will change).
         if (previous.state === 'waiting_user') Object.assign(previous, { state: 'done', pending: undefined });
         task.conversationId = previous.conversationId;
+        task.agentId = previous.agentId;
         if (previous.worktree) task.worktree = previous.worktree;
         if (previous.outputDir) task.outputDir = previous.outputDir;
         await this.deps.continueIn(task, previous.conversationId);

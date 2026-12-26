@@ -16,7 +16,7 @@ import type { HandOffSettings } from './NextAgentSettings';
 
 /**
  * The "Auto" entry of the agent switcher. In an Auto conversation (root `extra.workbarn_auto: true`) the main
- * process picks, before each message, the agent (Claude Code, Codex or Gemini), model and effort that answer it; a concrete
+ * process picks, before each message, the agent (Claude Code with the login that has room, Codex or Gemini), model and effort that answer it; a concrete
  * agent picked in the switcher turns Auto off again.
  */
 export const AUTO_AGENT_ID = '__workbarn_auto__';
@@ -265,12 +265,13 @@ export async function autoStartChoice({
   const decision = await requestAutoDecision({
     rootId: decisionId,
     backend: assistantRuntimeKey(assistant),
+    ...(assistant.agent_id ? { agentId: assistant.agent_id } : {}),
     text,
     hasImage: hasImageFile(files),
     ...(hasMediaFile(files) ? { hasMedia: true } : {}),
   });
   if (!decision) return { assistant, extra: { workbarn_auto: true }, decisionId };
-  const target = agentForBackend(agents, decision.backend, assistant) ?? assistant;
+  const target = agentForLogin(agents, decision) ?? agentForBackend(agents, decision.backend, assistant) ?? assistant;
   // A model or effort only means something to the brand it was chosen for.
   const same = assistantRuntimeKey(target) === decision.backend;
   // The conversation does not exist yet: its first turn takes this choice (matched by agent).
@@ -357,6 +358,16 @@ export function agentForBackend(agents: Assistant[], backend: string, current?: 
   if (current && assistantRuntimeKey(current) === backend) return current;
   return agents.find((row) => assistantRuntimeKey(row) === backend);
 }
+
+/** The agent of the login a decision names (another account of the same CLI), when this page offers it. */
+export const agentForLogin = (agents: Assistant[], decision: AutoDecision): Assistant | undefined =>
+  decision.agentId
+    ? agents.find((row) => row.agent_id === decision.agentId && assistantRuntimeKey(row) === decision.backend)
+    : undefined;
+
+/** The login a part answers with (recorded by the backend when the part was created). */
+const loginOf = (part: Part): string | undefined =>
+  text((part.conversation.extra as { agent_id?: unknown } | undefined)?.agent_id);
 
 /** Rules that only keep the current agent leave no reason on the part (nothing was chosen). */
 const KEEPING_RULES: ReadonlySet<AutoRuleHit | null> = new Set<AutoRuleHit | null>(['followUp', 'short', 'fallback']);
@@ -451,6 +462,7 @@ export function autoRequestOf(rootId: string, part: Part, input: string, files: 
   return {
     rootId,
     backend: part.backend,
+    ...(loginOf(part) ? { agentId: loginOf(part) } : {}),
     model,
     effort,
     text: input,
@@ -479,13 +491,18 @@ export async function runAutoTurn(turn: AutoTurn): Promise<boolean | string> {
   if (!decision) return false;
   const note = decisionNote(decision);
   const sendInput = decision.parallel ? buildEditedInput(input, AUTO_DISPATCH_NOTE) : input;
-  if (decision.backend !== part.backend) {
-    const target = agentForBackend(agents, decision.backend);
+  // The login answering now is used up: the next login of the same CLI goes on.
+  const nextLogin = decision.agentId !== loginOf(part) ? agentForLogin(agents, decision) : undefined;
+  if (decision.backend !== part.backend || nextLogin) {
+    const target = nextLogin ?? agentForBackend(agents, decision.backend);
     // The chosen brand has no usable agent here: the current one answers.
     if (!target) return false;
     noteAutoPick({ ...pickOf(decision), rootId });
-    const settings =
-      decision.model || decision.effort ? { model: decision.model, thoughtLevel: decision.effort } : undefined;
+    // Another login of the same CLI keeps the model and effort in use unless the decision changes them.
+    const kept = decision.backend === part.backend ? currentSettingsOf(part) : {};
+    const model = decision.model ?? kept.model;
+    const thoughtLevel = decision.effort ?? kept.effort;
+    const settings = model || thoughtLevel ? { model, thoughtLevel } : undefined;
     await turn.handOff(
       target,
       settings,

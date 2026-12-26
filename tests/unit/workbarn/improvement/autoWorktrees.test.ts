@@ -10,7 +10,7 @@ import {
   detectTests,
   parseChanges,
   type ChangedFile,
-} from '@process/services/workbarn/auto/risk';
+} from '@process/services/workbarn/auto/review/risk';
 import type { AutoTask } from '@process/services/workbarn/auto/types';
 import {
   addWorktree,

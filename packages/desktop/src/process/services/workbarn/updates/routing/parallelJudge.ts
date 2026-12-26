@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import type { AutoBrand } from '@/common/platformTypes';
+import type { AutoMainBrand } from '@/common/platformTypes';
 import { CHECK_TIER_TEXT, GEMINI_POLICY_TEXT, excerpt, type BrainCandidate } from './brain';
 import { CODEX_POLICY_TEXT, codexChoices, enforceCodexModel } from './codexPolicy';
 import { isFollowUp, isProgressCheck } from './autoRules';
@@ -37,7 +37,7 @@ export type ParallelJudgement = {
   /** Short reason in simple Chinese (shown to the user). */
   reason: string;
   /** Set when mode is parallel. */
-  task?: { title: string; brand: AutoBrand; model: string; effort?: string; kind: 'code' | 'other' };
+  task?: { title: string; brand: AutoMainBrand; model: string; effort?: string; kind: 'code' | 'other' };
   /** Which rule decided, or null for the brain. */
   rule: 'followUp' | 'progress' | 'short' | 'noGit' | 'fallback' | null;
 };

@@ -292,10 +292,17 @@ export type PlatformAction =
  * The agents Auto shares work between: a message, or a background worker task. `antigravity` is Google's CLI that
  * serves Gemini; its id is the backend id, so a decision can name the agent directly.
  */
-export type AutoBrand = 'claude' | 'codex' | 'antigravity';
-export const AUTO_BRANDS: readonly AutoBrand[] = ['claude', 'codex', 'antigravity'];
+export type AutoMainBrand = 'claude' | 'codex' | 'antigravity';
+/**
+ * `cursor` is Grok, run by Cursor's CLI. It only takes small background chores another agent hands out
+ * (user decision 2026-12-24): it never answers the user's own messages and never writes project code.
+ */
+export type AutoBrand = AutoMainBrand | 'cursor';
+export const AUTO_MAIN_BRANDS: readonly AutoMainBrand[] = ['claude', 'codex', 'antigravity'];
+export const AUTO_BRANDS: readonly AutoBrand[] = [...AUTO_MAIN_BRANDS, 'cursor'];
+const AUTO_BRAND_LABELS: Record<string, string> = { antigravity: 'Gemini', cursor: 'Grok' };
 /** The name the user knows a brand by. */
-export const autoBrandLabel = (brand: string): string => (brand === 'antigravity' ? 'Gemini' : brand);
+export const autoBrandLabel = (brand: string): string => AUTO_BRAND_LABELS[brand] ?? brand;
 /**
  * State of one background worker task: waiting to start, working, its answer is in, it failed or was stopped,
  * its changes wait for the user's confirmation before merging, its changes were merged into the project, or the
@@ -471,6 +478,8 @@ export type AutoRouteRequest = {
   rootId: string;
   /** The backend answering now (`claude`, `codex`, or another ACP agent). */
   backend: string;
+  /** The agent (CLI login) answering now, when known: Claude Code and Codex may have several logins. */
+  agentId?: string;
   model?: string;
   effort?: string;
   text: string;
@@ -481,6 +490,8 @@ export type AutoRouteRequest = {
 /** The Auto agent's choice for one message. `backend` is the current one when nothing changes. */
 export type AutoDecision = {
   backend: string;
+  /** Which login of that CLI answers; undefined: the one answering now, or the CLI's normal login. */
+  agentId?: string;
   /** Undefined: keep the current (or the agent's default) model. */
   model?: string;
   effort?: string;
@@ -640,7 +651,12 @@ export type CliUsage = {
   /** The CLI reports no limits at all; they are only shown on this website (Cursor: `cursor.com`). */
   limitsOnWeb?: string;
 };
-export type CliUsageState = Record<CliEngine, CliUsage> & { gemini?: CliUsage; cursor?: CliUsage };
+export type CliUsageState = Record<CliEngine, CliUsage> & {
+  gemini?: CliUsage;
+  cursor?: CliUsage;
+  /** The extra logins of Claude Code and Codex, by their config folder, as last read. */
+  accounts?: Array<{ engine: CliEngine; dir: string; usage: CliUsage }>;
+};
 /** A source Workbarn reads for the Messages page: one of its own Gmail, Outlook (+Teams) or WhatsApp connections. */
 export type InboxProvider = 'gmail' | 'outlook' | 'teams' | 'whatsapp';
 /** A mailbox the user can add on the Messages page: a work or school Microsoft account, a personal one, or Gmail. */
@@ -914,7 +930,8 @@ export const CLI_EFFORTS = {
 } as const;
 
 /** The efforts a brand takes. Gemini has none: its reasoning strength is part of the model id (`…-high`). */
-export const autoEfforts = (brand: AutoBrand): readonly string[] => (brand === 'antigravity' ? [] : CLI_EFFORTS[brand]);
+export const autoEfforts = (brand: AutoBrand): readonly string[] =>
+  brand === 'claude' || brand === 'codex' ? CLI_EFFORTS[brand] : [];
 
 /** Models listed by `codex debug models` (Codex CLI 0.162.1); the live runtime catalog takes precedence. */
 export const CODEX_CLI_MODELS: ReadonlyArray<{ id: string; label: string; efforts: readonly string[] }> = [

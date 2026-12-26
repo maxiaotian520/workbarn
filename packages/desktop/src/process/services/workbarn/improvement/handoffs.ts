@@ -120,18 +120,22 @@ export type ChosenAgent = { assistant: Row; permission: string; engine: string; 
 
 /**
  * Picks the generated assistant of `engine` and its full auto permission mode (the agent's own auto-approve mode,
- * like a conversation started in the workbench). With `strict`, only that engine's assistant is accepted.
+ * like a conversation started in the workbench). With `strict`, only that engine's assistant is accepted; `agentId`
+ * names the login to use when the CLI has several.
  */
 export async function chooseAgent(
   backend: HandoffDeps['backend'],
   engine: AutoBrand,
-  strict = false
+  strict = false,
+  agentId?: string
 ): Promise<ChosenAgent> {
   const assistants = rows(await backend('GET', '/api/assistants')).filter(
     (row) => row.source === 'generated' && row.enabled !== false && record(row.agent).acp_backend
   );
+  const usable = assistants.filter((row) => record(row.agent).acp_backend === engine && row.agent_status !== 'missing');
   const assistant =
-    assistants.find((row) => record(row.agent).acp_backend === engine && row.agent_status !== 'missing') ??
+    (agentId ? usable.find((row) => row.agent_id === agentId) : undefined) ??
+    usable[0] ??
     (strict ? undefined : assistants.find((row) => row.agent_status !== 'missing'));
   if (!assistant)
     throw new Error(strict ? `No ${engine} agent is available.` : 'No Claude Code or Codex agent is available.');

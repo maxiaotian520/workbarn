@@ -2,7 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { runCommand } from '../processTools';
-import { addedLinesOf, classifyChanges, detectTests, parseChanges, type ChangedFile, type TestCommand } from './risk';
+import {
+  addedLinesOf,
+  classifyChanges,
+  detectTests,
+  parseChanges,
+  type ChangedFile,
+  type TestCommand,
+} from './review/risk';
 import type { AutoTask, AutoWorktree, MergeResult } from './types';
 
 /**

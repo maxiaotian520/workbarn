@@ -1,4 +1,4 @@
-import type { AutoBrand, AutoTask } from './types';
+import type { AutoBrand, AutoTask } from '../types';
 
 /**
  * Cross-brand reviews of risky Auto code changes. When auto_merge meets a risky change that no review approved,
@@ -9,7 +9,7 @@ import type { AutoBrand, AutoTask } from './types';
 
 export type ReviewVerdict = 'approve' | 'changes_needed';
 
-/** The brand that reviews a change written by `brand` (never Gemini: it is the weakest of the three at code). */
+/** The brand that reviews a change written by `brand` (never Gemini or Grok: they are weaker at code). */
 export const otherBrand = (brand: AutoBrand): AutoBrand => (brand === 'claude' ? 'codex' : 'claude');
 
 /** What the review task is asked to do: read the change of `task` at `head` and give a verdict. */

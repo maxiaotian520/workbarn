@@ -2,10 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   AUTO_SIGNALS,
+  CLI_ACCOUNT_ENV,
   CLI_EFFORTS,
   autoBrandLabel,
   autoEfforts,
-  type AutoBrand,
+  type AutoMainBrand,
   DEFAULT_ROUTING_SETTINGS,
   type AutoDecision,
   type AutoRouteRequest,
@@ -62,7 +63,12 @@ import {
   type ParallelJudgement,
 } from './parallelJudge';
 
-type Deps = { run: typeof runCommand; now: () => Date };
+type Deps = {
+  run: typeof runCommand;
+  now: () => Date;
+  /** The config folder of the Claude login the small deciding calls use; null for the CLI's normal login. */
+  claudeDir: () => string | null;
+};
 type CachedRoutine = { at: string; selection: ExecutionSelection };
 /** `returnTo` stays in the decision log (the `progress` rule's way back); the renderer never sees it. */
 type AutoOutcome = Omit<AutoDecision, 'latencyMs'> & { returnTo?: { model?: string; effort?: string } };
@@ -102,7 +108,12 @@ export class TaskRouter {
     deps: Partial<Deps> = {}
   ) {
     this.directory = path.join(stateRoot, 'routing');
-    this.deps = { run: runCommand, now: () => new Date(), ...deps };
+    this.deps = { run: runCommand, now: () => new Date(), claudeDir: () => null, ...deps };
+  }
+  /** Once the normal Claude login is used up, the deciding calls go through the login that still has room. */
+  private brainLogin(): Record<string, string> {
+    const dir = this.deps.claudeDir();
+    return dir ? { [CLI_ACCOUNT_ENV.claude]: dir } : {};
   }
   settings(): RoutingSettings {
     return { ...DEFAULT_ROUTING_SETTINGS, ...readJson<Partial<RoutingSettings>>(this.file('settings.json'), {}) };
@@ -174,6 +185,7 @@ export class TaskRouter {
           CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
           CLAUDE_CODE_TMPDIR: this.file('cache/temp'),
+          ...this.brainLogin(),
         },
       });
       const result = validateBrainResult(brainOutput(raw), request);
@@ -408,7 +420,7 @@ export class TaskRouter {
     ]);
   }
   /** The models of a brand: the CLI's own catalog, or the strengths table for Gemini. */
-  private brandModels(brand: AutoBrand, profiles: AutoProfiles): BrainChoice[] {
+  private brandModels(brand: AutoMainBrand, profiles: AutoProfiles): BrainChoice[] {
     return brand === 'antigravity' ? geminiModels(profiles).map((value) => ({ value })) : this.safeCatalog(brand);
   }
   /**
@@ -419,7 +431,7 @@ export class TaskRouter {
     const gemini =
       (current === 'antigravity' || geminiReady(usage)) &&
       (usedPercent(usage, 'antigravity') ?? 0) < AUTO_QUOTA_PERCENT;
-    const brands: AutoBrand[] = gemini ? ['claude', 'codex', 'antigravity'] : ['claude', 'codex'];
+    const brands: AutoMainBrand[] = gemini ? ['claude', 'codex', 'antigravity'] : ['claude', 'codex'];
     return brands.map((brand) => ({
       brand,
       models: this.brandModels(brand, profiles),
@@ -488,6 +500,7 @@ export class TaskRouter {
               CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
               CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
               CLAUDE_CODE_TMPDIR: this.file('cache/temp'),
+              ...this.brainLogin(),
             },
           }
         );
@@ -533,6 +546,7 @@ export class TaskRouter {
             CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
             CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
             CLAUDE_CODE_TMPDIR: this.file('cache/temp'),
+            ...this.brainLogin(),
           },
         }
       );

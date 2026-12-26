@@ -19,7 +19,7 @@ pub(crate) fn explain_turn_error(raw: &str) -> String {
     let lower = raw.to_ascii_lowercase();
     if lower.contains("authentication") || lower.contains("not logged in") || lower.contains("sign in") {
         return format!(
-            "Antigravity is not signed in. Run `agy` in a terminal to log in with your Google account, then try again. (agy: {raw})"
+            "Gemini is not signed in. Run `agy` in a terminal to log in with your Google account, then try again. (agy: {raw})"
         );
     }
     raw.to_owned()

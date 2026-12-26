@@ -195,7 +195,7 @@ export function initApplicationBridge(): void {
     projectName: (workspace) => service.knowledge.store.find(workspace)?.name ?? '',
     prepare: (endpoint, body) => service.knowledge.prepare('POST', endpoint, body),
     auto: {
-      route: (request) => service.router.autoRoute(request, () => service.usage.read()),
+      route: (request) => service.autoRoute(request),
       adopt: (from, to) => void service.router.autoAdopt(from, to),
     },
     task: (conversationId) => taskLoop()?.status(conversationId) ?? null,
@@ -291,7 +291,8 @@ export function initApplicationBridge(): void {
     startAutoWorkers({
       stateDir: process.env.WORKBARN_TEST_STATE_ROOT || path.join(root, 'data', 'platform'),
       knowledge: service.knowledge,
-      usage: service.usage,
+      logins: service.logins,
+      cursorLauncher: () => service.usage.cursorLauncher(),
       locale: () => i18n.language || 'zh-CN',
       emit: (view) => ipcBridge.autoTasks.changed.emit(view),
     });

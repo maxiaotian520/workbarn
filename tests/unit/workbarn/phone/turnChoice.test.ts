@@ -65,6 +65,7 @@ beforeEach(async () => {
     '/api/assistants': [
       agent('a-claude', 'Claude Code', 'claude'),
       agent('a-gemini', 'Antigravity', 'antigravity'),
+      agent('a-claude-2', 'Claude Code 2', 'claude', { agent_id: 'claude-2' }),
       agent('a-qwen', 'Qwen', 'qwen'),
       agent('a-off', 'Off', 'codex', { enabled: false }),
       agent('a-gone', 'Gone', 'codex', { agent_status: 'missing' }),
@@ -75,6 +76,11 @@ beforeEach(async () => {
         id: 'claude',
         yolo_id: 'bypass',
         config_options: [select('model', 'opus', ['opus', 'sonnet']), select('thought_level', '', ['low', 'high'])],
+      },
+      {
+        id: 'claude-2',
+        yolo_id: 'bypass',
+        config_options: [select('model', 'opus', ['opus']), select('thought_level', '', ['low', 'high'])],
       },
       {
         id: 'antigravity',
@@ -118,6 +124,13 @@ describe('who answers a message from the phone', () => {
           { id: 'neon', name: 'Neon', efforts: ['low', 'high'], effort: 'low' },
           { id: 'pro', name: 'Pro', efforts: [] },
         ],
+      },
+      {
+        id: 'a-claude-2',
+        name: 'Claude 2',
+        backend: 'claude',
+        model: 'opus',
+        models: [{ id: 'opus', name: 'opus', efforts: ['low', 'high'] }],
       },
       { id: 'a-qwen', name: 'Qwen', backend: 'qwen', models: [] },
     ]);
@@ -173,6 +186,7 @@ describe('who answers a message from the phone', () => {
     expect(route.mock.calls[0][0]).toEqual({
       rootId: 'c1',
       backend: 'claude',
+      agentId: 'claude',
       model: 'opus',
       effort: 'high',
       text: 'quick one',
@@ -197,6 +211,16 @@ describe('who answers a message from the phone', () => {
     expect(writesTo('/api/conversations/c1/messages').at(-1)).toEqual({ content: 'still there?' });
     await phone.send('c1', 'you', { agent: 'a-claude', model: 'opus' });
     expect(writesTo('/api/conversations/c1')).toContainEqual({ extra: { workbarn_auto: false }, merge_extra: true });
+  });
+
+  it('goes on with the next login of the same CLI when Auto names one', async () => {
+    chat.extra.workbarn_auto = true;
+    route.mockResolvedValue({ backend: 'claude', agentId: 'claude-2', reason: 'used up', ruleHit: 'quota' });
+    await phone.send('c1', 'next');
+    expect(writesTo('/api/conversations')).toMatchObject([
+      { assistant: { id: 'a-claude-2' }, extra: { workbarn_auto_reason: 'used up', current_model_id: 'opus' } },
+    ]);
+    expect(writesTo('/api/conversations/c1/messages')).toEqual([]);
   });
 
   it('starts an Auto conversation with the agent Auto picks', async () => {

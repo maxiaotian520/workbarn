@@ -1,11 +1,11 @@
-import type { AutoBrand, RoutingComplexity, RoutingKind, RoutingSettings } from '@/common/platformTypes';
+import type { AutoMainBrand, RoutingComplexity, RoutingKind, RoutingSettings } from '@/common/platformTypes';
 import { AUTO_NEVER_ANSWER_MODELS, AUTO_NEVER_EFFORTS, GEMINI_STANDARD_MODEL } from './autoProfiles';
 import { CODEX_POLICY_TEXT, codexChoices, codexMainModel, enforceCodexModel } from './codexPolicy';
 
 /** One selectable model; `efforts` empty means "use the request-wide effort list". */
 export type BrainChoice = { value: string; label?: string; efforts?: string[] };
 /** One CLI brand the Auto agent may hand a message to, with its own models and efforts. */
-export type BrainCandidate = { brand: AutoBrand; models: BrainChoice[]; efforts: string[] };
+export type BrainCandidate = { brand: AutoMainBrand; models: BrainChoice[]; efforts: string[] };
 export type BrainRequest = {
   kind: RoutingKind;
   engine: string;
@@ -236,7 +236,7 @@ export function validateBrainResult(value: unknown, request: BrainRequest): Brai
 }
 
 export type AutoBrainResult = {
-  brand: AutoBrand;
+  brand: AutoMainBrand;
   model?: string;
   effort?: string;
   /** A big job to split into parallel workers: the chosen agent acts as dispatcher. */

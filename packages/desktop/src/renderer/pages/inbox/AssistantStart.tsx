@@ -5,7 +5,12 @@ import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import { ipcBridge } from '@/common';
 import { CLI_EFFORTS, type CliDefaults } from '@/common/platformTypes';
-import { assistantRuntimeKey, CURSOR_DISPLAY_NAME, type Assistant } from '@/common/types/agent/assistantTypes';
+import {
+  assistantRuntimeKey,
+  CURSOR_DISPLAY_NAME,
+  GEMINI_DISPLAY_NAME,
+  type Assistant,
+} from '@/common/types/agent/assistantTypes';
 import { type ChatFileRef, chatFileRefPath, localFileRef, uploadFileRef } from '@/common/types/chatFile';
 import AgentModeSelector from '@/renderer/components/agent/AgentModeSelector';
 import { permissionLabel } from '@/renderer/components/agent/permissionLevels';
@@ -97,6 +102,7 @@ const AGENT_LABEL: Record<string, string> = {
   claude: 'Claude Code',
   codex: 'Codex CLI',
   cursor: CURSOR_DISPLAY_NAME,
+  antigravity: GEMINI_DISPLAY_NAME,
 };
 /** The agent's name for a conversation's backend. */
 export const agentLabel = (backend: string): string => AGENT_LABEL[backend] ?? backend;

@@ -165,7 +165,7 @@ export const shell = {
 // ---------------------------------------------------------------------------
 
 export const assistants = {
-  // The built-in Cursor agent is shown under its new name, Grok Build (see `agentDisplayName`).
+  // Built-in Cursor and Antigravity are shown as Grok Build and Gemini (see `agentDisplayName`).
   list: withResponseMap(httpGet<Assistant[], void>('/api/assistants'), (rows) =>
     Array.isArray(rows) ? withAgentDisplayNames(rows) : rows
   ),
@@ -1117,7 +1117,10 @@ export const acpConversation = {
       Array.isArray(rows)
         ? rows.map((row) => {
             const name = agentDisplayName(row.name, row.backend, row.agent_source);
-            return name === row.name ? row : { ...row, name, name_i18n: undefined };
+            // The backend's description repeats the old name.
+            return name === row.name
+              ? row
+              : { ...row, name, name_i18n: undefined, description: undefined, description_i18n: undefined };
           })
         : rows
   ),

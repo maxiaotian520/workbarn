@@ -25,6 +25,8 @@ import {
   DEFAULT_AUTO_PROFILES,
   DEFAULT_AUTO_SCENARIOS,
   GEMINI_SCENARIOS,
+  GROK_SCENARIOS,
+  profilesFor,
   loadAutoProfiles,
   scenarioText,
 } from '@/process/services/workbarn/updates/routing/autoProfiles';
@@ -683,12 +685,12 @@ describe('TaskRouter.autoRoute', () => {
     v1.brands.codex.tiers = { light: ['x'], standard: ['y'], strong: ['z'] };
     fs.writeFileSync(file, JSON.stringify(v1));
     const loaded = loadAutoProfiles(routing);
-    expect(loaded.version).toBe(3);
+    expect(loaded.version).toBe(4);
     expect(loaded.scenarios).toEqual(DEFAULT_AUTO_SCENARIOS);
     expect(loaded.brands.claude.tiers.strong).toEqual(['opus', 'fable']);
     expect(loaded.brands.claude.strengths).toEqual(['only poetry']);
     expect(loaded.brands.codex.tiers).toEqual({ light: ['x'], standard: ['y'], strong: ['z'] });
-    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ version: 3, scenarios: DEFAULT_AUTO_SCENARIOS });
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ version: 4, scenarios: DEFAULT_AUTO_SCENARIOS });
     // A user's own scenario table is kept as written.
     const mine = {
       ...loaded,
@@ -697,26 +699,43 @@ describe('TaskRouter.autoRoute', () => {
     fs.writeFileSync(file, JSON.stringify(mine));
     expect(loadAutoProfiles(routing).scenarios).toEqual(mine.scenarios);
   });
-  it('upgrades a version 2 file once: adds Gemini after the user’s own rows and keeps the rest', () => {
+  it('upgrades a version 2 file once: adds Gemini and Grok after the user’s own rows and keeps the rest', () => {
     const routing = path.join(dir, 'routing');
     fs.mkdirSync(routing, { recursive: true });
     const file = path.join(routing, 'auto-profiles.json');
-    const { antigravity: _gemini, ...two } = JSON.parse(
-      JSON.stringify(DEFAULT_AUTO_PROFILES.brands)
-    ) as typeof DEFAULT_AUTO_PROFILES.brands;
+    const {
+      antigravity: _gemini,
+      cursor: _grok,
+      ...two
+    } = JSON.parse(JSON.stringify(DEFAULT_AUTO_PROFILES.brands)) as typeof DEFAULT_AUTO_PROFILES.brands;
     const own = { when: 'poems', brand: 'codex', model: 'gpt-6.1-sol', effort: 'low' };
     two.claude.strengths = ['only poetry'];
     // Tiers equal to the version 1 defaults were the user's choice in version 2: they stay.
     two.claude.tiers = { light: ['haiku'], standard: ['sonnet'], strong: ['opus'] };
     fs.writeFileSync(file, JSON.stringify({ version: 2, note: 'mine', brands: two, scenarios: [own] }));
     const loaded = loadAutoProfiles(routing);
-    expect(loaded.version).toBe(3);
-    expect(loaded.scenarios).toEqual([own, ...GEMINI_SCENARIOS]);
+    expect(loaded.version).toBe(4);
+    expect(loaded.scenarios).toEqual([own, ...GEMINI_SCENARIOS, ...GROK_SCENARIOS]);
     expect(loaded.brands.claude).toEqual(two.claude);
     expect(loaded.brands.antigravity).toEqual(DEFAULT_AUTO_PROFILES.brands.antigravity);
     // Rows removed afterwards stay removed.
     fs.writeFileSync(file, JSON.stringify({ ...loaded, scenarios: [own] }));
     expect(loadAutoProfiles(routing).scenarios).toEqual([own]);
+  });
+  it('upgrades a version 3 file with Grok only: Gemini rows the user removed stay removed', () => {
+    const routing = path.join(dir, 'routing');
+    fs.mkdirSync(routing, { recursive: true });
+    const file = path.join(routing, 'auto-profiles.json');
+    const { cursor: _grok, ...three } = structuredClone(DEFAULT_AUTO_PROFILES.brands);
+    three.antigravity.strengths = ['only films'];
+    const own = { when: 'poems', brand: 'codex', model: 'gpt-6.1-sol', effort: 'low' };
+    fs.writeFileSync(file, JSON.stringify({ version: 3, note: 'mine', brands: three, scenarios: [own] }));
+    const loaded = loadAutoProfiles(routing);
+    expect(loaded.scenarios).toEqual([own, ...GROK_SCENARIOS]);
+    expect(loaded.brands.antigravity.strengths).toEqual(['only films']);
+    expect(loaded.brands.cursor).toEqual(DEFAULT_AUTO_PROFILES.brands.cursor);
+    // The brain that answers the user never sees Grok.
+    expect(profilesFor(loaded, ['claude', 'codex', 'antigravity'])).toEqual({ brands: three, scenarios: [own] });
   });
   it('falls back to the default table when the file is damaged', () => {
     const routing = path.join(dir, 'routing');

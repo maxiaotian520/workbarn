@@ -4,7 +4,7 @@ import { Login, Refresh } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import type { CliUsage, CliUsageState, CliUsageWindow, UsageEngine } from '@/common/platformTypes';
-import { CURSOR_DISPLAY_NAME } from '@/common/types/agent/assistantTypes';
+import { CURSOR_DISPLAY_NAME, GEMINI_DISPLAY_NAME } from '@/common/types/agent/assistantTypes';
 import WorkbarnScrollArea from '@/renderer/components/base/WorkbarnScrollArea';
 import { useSettingsViewMode } from '@/renderer/components/settings/SettingsModal/settingsViewContext';
 import SettingsPageWrapper from '../../components/SettingsPageWrapper';
@@ -16,7 +16,7 @@ const USAGE_POLL_MS = 60_000;
 const NAMES: Record<UsageEngine, string> = {
   claude: 'Claude Code',
   codex: 'Codex',
-  gemini: 'Gemini (Antigravity)',
+  gemini: GEMINI_DISPLAY_NAME,
   cursor: CURSOR_DISPLAY_NAME,
 };
 /** Without the Antigravity CLI the card shows the older Gemini CLI, the one whose limits cannot be read. */

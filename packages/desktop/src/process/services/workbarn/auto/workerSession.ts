@@ -2,8 +2,7 @@ import WebSocket from 'ws';
 import { WORKBARN_CONTEXT_END, WORKBARN_CONTEXT_START, isQuotaReply, stripTaskMarker } from '@/common/platformTypes';
 import { readTurn } from '@process/startup/taskLoop/rules';
 import { chooseAgent } from '../improvement/handoffs';
-import { GEMINI_STANDARD_MODEL } from '../updates/routing/autoProfiles';
-import { workerEffort, type AutoTask } from './types';
+import { workerSettings, type AutoTask } from './types';
 
 /**
  * Worker conversations on Workbarn's conversation backend (WorkbarnCore), made like a 「改进 Workbarn」 hand-over
@@ -71,12 +70,10 @@ export async function openWorker(deps: SessionDeps, task: AutoTask, workspace: s
   const { assistant, permission } = await chooseAgent(
     (method, relative, body) => deps.backend(method, relative, body),
     task.brand,
-    true
+    true,
+    task.agentId
   );
-  // After a switch the dispatcher's model means nothing to the new brand: its default, or Gemini's everyday model.
-  const fallbackModel = task.brand === 'antigravity' ? GEMINI_STANDARD_MODEL : undefined;
-  const model = task.switchedFrom ? fallbackModel : task.model || undefined;
-  const effort = workerEffort(task);
+  const { model, effort } = workerSettings(task);
   const body = {
     name: `Auto · ${task.title}`,
     assistant: {

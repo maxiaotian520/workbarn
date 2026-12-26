@@ -90,7 +90,7 @@ export function cliEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
 }
 
 /** One key per config folder, however its path is written (the interface and the folder list may differ). */
-const accountKey = (dir: string): string => {
+export const accountKey = (dir: string): string => {
   const resolved = path.resolve(dir);
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 };
@@ -382,6 +382,8 @@ export class UsageService {
   private readonly deps: Deps;
   /** Working directory for the CLI calls so they never run inside a user project. */
   private readonly scratch: string;
+  /** The extra logins there are now (set by `start`). */
+  private accounts: () => UsageAccount[] = () => [];
 
   constructor(stateRoot: string, deps: Partial<Deps> = {}) {
     this.scratch = path.join(stateRoot, 'usage-scratch');
@@ -414,7 +416,17 @@ export class UsageService {
       agy ? this.get(GEMINI_KEY, () => this.antigravity(agy), force) : this.gemini(),
       launcher ? this.get(CURSOR_KEY, () => this.cursor(launcher), force) : undefined,
     ]);
-    return { claude, codex, gemini, ...(cursor ? { cursor } : {}) };
+    // The extra logins come from what the background refresh read: asking their CLIs here would hold the reader.
+    const accounts = this.accounts().flatMap(({ engine, dir }) => {
+      const known = this.logins.get(accountKey(dir));
+      return known ? [{ engine, dir, usage: known.usage }] : [];
+    });
+    return { claude, codex, gemini, ...(cursor ? { cursor } : {}), ...(accounts.length ? { accounts } : {}) };
+  }
+
+  /** Workbarn's launcher of Cursor's CLI, or null when Cursor is not set up here. */
+  cursorLauncher(): string | null {
+    return this.deps.cursorLauncher();
   }
 
   /** Usage of one extra account: the same CLI calls, pointed at that account's config folder. */
@@ -432,6 +444,7 @@ export class UsageService {
    * that stops it. `accounts` lists the extra accounts there are at that moment.
    */
   start(accounts: () => UsageAccount[]): () => void {
+    this.accounts = accounts;
     let busy = false;
     const tick = async (): Promise<void> => {
       if (busy) return;

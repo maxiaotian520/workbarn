@@ -12,6 +12,8 @@ import { FINAL_STATES, taskView, type AutoBrand, type AutoTask } from './types';
 
 export type AutoApiDeps = {
   workers: AutoWorkers;
+  /** Whether Grok may read the dispatcher's project (Cursor's Privacy Mode is on). */
+  grokReadsProject?: () => boolean;
   /** The conversation a caller key means (`new:<uuid>` keys once linked); undefined when unknown. */
   resolveCaller: (key: string) => string | undefined;
   /** A conversation's thread root, whether it is a worker itself, and its project folder. */
@@ -70,7 +72,7 @@ export async function handleAutoRequest(deps: AutoApiDeps, pathname: string, inp
     case '/auto/dispatch': {
       if (origin.worker) return fail(403, 'Workers cannot dispatch tasks; use your own subagents (at most 3) instead.');
       const chosen = brand(input.brand);
-      if (!chosen) return fail(400, 'brand must be "claude" or "codex".');
+      if (!chosen) return fail(400, `brand must be one of: ${AUTO_BRANDS.join(', ')}.`);
       const kind = input.kind === 'code' ? 'code' : input.kind === 'other' ? 'other' : null;
       if (!kind) return fail(400, 'kind must be "code" or "other".');
       const dependsOn = Array.isArray(input.dependsOn) ? input.dependsOn.map((id) => String(id)) : [];
@@ -92,7 +94,17 @@ export async function handleAutoRequest(deps: AutoApiDeps, pathname: string, inp
             fallbackBrand: brand(input.fallbackBrand),
           }
         );
-        return ok({ taskId: task.id, state: task.state, next: 'Use auto_wait / auto_status, then auto_result.' });
+        const blind = task.brand === 'cursor' && deps.grokReadsProject?.() !== true;
+        return ok({
+          taskId: task.id,
+          state: task.state,
+          next: 'Use auto_wait / auto_status, then auto_result.',
+          ...(blind
+            ? {
+                note: "Grok sees only your prompt and the public web, no project files: Cursor's Privacy Mode is off. If this chore needs project files, cancel it and give it to claude (sonnet, low) instead.",
+              }
+            : {}),
+        });
       } catch (error) {
         return fail(400, (error as Error).message);
       }

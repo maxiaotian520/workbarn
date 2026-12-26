@@ -1,4 +1,10 @@
-import { AUTO_BRANDS, type AutoBrand, type CliUsage, type CliUsageState } from '@/common/platformTypes';
+import {
+  AUTO_MAIN_BRANDS,
+  type AutoBrand,
+  type AutoMainBrand,
+  type CliUsage,
+  type CliUsageState,
+} from '@/common/platformTypes';
 import { codexMainModel } from './codexPolicy';
 
 /** A follow-up this short counts as "carry on" when a busy agent is judged (parallelJudge). */
@@ -114,7 +120,7 @@ export function isProgressCheck(text: string): boolean {
  * one stays.
  */
 export function progressSettings(
-  brand: AutoBrand,
+  brand: AutoMainBrand,
   catalog: Array<{ value: string; efforts?: string[] }>
 ): { model?: string; effort?: string } {
   if (brand === 'antigravity') return { model: catalog[0]?.value };
@@ -124,20 +130,34 @@ export function progressSettings(
   return { model, effort: !efforts.length || efforts.includes('low') ? 'low' : undefined };
 }
 
-/** The usage card of a brand. */
+/** The usage card of a brand (its normal login). */
 export const brandUsage = (usage: CliUsageState | null | undefined, brand: AutoBrand): CliUsage | undefined =>
   brand === 'antigravity' ? usage?.gemini : usage?.[brand];
 
 /**
- * The highest share of any usage window of a CLI, or undefined when unknown (not signed in, never read). The Gemini
- * login also reports the limits of the other makers' models it resells (`window`); those say nothing about Gemini.
+ * The highest share of any usage window of one login, or undefined when unknown (not signed in, never read). The
+ * Gemini login also reports the limits of the other makers' models it resells (`window`); those say nothing about
+ * Gemini.
  */
-export function usedPercent(usage: CliUsageState | null | undefined, brand: AutoBrand): number | undefined {
-  const windows = (brandUsage(usage, brand)?.windows ?? []).filter(
-    (window) => brand !== 'antigravity' || window.kind !== 'window'
-  );
+export function loginUsedPercent(card: CliUsage | undefined, gemini = card?.engine === 'gemini'): number | undefined {
+  const windows = (card?.windows ?? []).filter((window) => !gemini || window.kind !== 'window');
   if (!windows.length) return undefined;
   return Math.max(...windows.map((window) => window.usedPercent));
+}
+
+/**
+ * How much of a brand is used up: a brand with several logins (two Claude Code accounts) is only as full as its
+ * emptiest one, because the next login takes over from a full one. Undefined when unknown, also when a signed-in extra
+ * login has not been read yet.
+ */
+export function usedPercent(usage: CliUsageState | null | undefined, brand: AutoBrand): number | undefined {
+  const main = loginUsedPercent(brandUsage(usage, brand), brand === 'antigravity');
+  const extra = (usage?.accounts ?? []).filter((row) => row.engine === brand && row.usage.loggedIn);
+  if (!extra.length) return main;
+  const all = extra.map((row) => loginUsedPercent(row.usage));
+  // A main login that is signed out does not count: the extra ones carry the brand.
+  if (brandUsage(usage, brand)?.loggedIn !== false) all.push(main);
+  return all.some((used) => used === undefined) ? undefined : Math.min(...(all as number[]));
 }
 
 /**
@@ -148,28 +168,30 @@ export const geminiReady = (usage: CliUsageState | null | undefined): boolean =>
   usage?.gemini?.loggedIn === true && !usage.gemini.limitsInteractiveOnly;
 
 /** Who takes over from a brand that is out of usage, best first. Gemini comes last: it is the weakest at code. */
-const STAND_INS: Record<AutoBrand, readonly AutoBrand[]> = {
+const STAND_INS: Record<AutoMainBrand, readonly AutoMainBrand[]> = {
   claude: ['codex', 'antigravity'],
   codex: ['claude', 'antigravity'],
   antigravity: ['claude', 'codex'],
 };
 
 /** The first stand-in of `brand` that has room (unknown usage counts as room), or undefined. */
-export const standInFor = (brand: AutoBrand, usage: CliUsageState | null | undefined): AutoBrand | undefined =>
+export const standInFor = (brand: AutoMainBrand, usage: CliUsageState | null | undefined): AutoMainBrand | undefined =>
   STAND_INS[brand].find((other) => {
     if (other === 'antigravity' && !geminiReady(usage)) return false;
     const used = usedPercent(usage, other);
     return used === undefined || used < AUTO_QUOTA_PERCENT;
   });
 
-export const asBrand = (backend: string): AutoBrand | undefined => AUTO_BRANDS.find((brand) => brand === backend);
+/** The brand of a conversation's agent, when it is one that answers the user's messages in Auto. */
+export const asBrand = (backend: string): AutoMainBrand | undefined =>
+  AUTO_MAIN_BRANDS.find((brand) => brand === backend);
 
 /**
  * The dispatcher of a big job (mode "parallel"): Claude's strongest model (Opus) when offered, high effort when the
  * model offers it. Codex uses its main model under the temporary Codex rule (gpt-6.1-sol).
  */
 export function dispatcherSettings(
-  brand: Exclude<AutoBrand, 'antigravity'>,
+  brand: Exclude<AutoMainBrand, 'antigravity'>,
   catalog: Array<{ value: string; efforts?: string[] }>
 ): { model?: string; effort?: string } {
   const offered = catalog.map((choice) => choice.value);

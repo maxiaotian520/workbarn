@@ -27,13 +27,20 @@ export function assistantRuntimeKey(assistant?: Pick<Assistant, 'agent'> | null)
  * this name everywhere (user decision 2026-12-12: one entry, called "Grok Build（Cursor）").
  */
 export const CURSOR_DISPLAY_NAME = 'Grok Build（Cursor）';
+/**
+ * Gemini runs through Google's Antigravity CLI; the user knows it as Gemini (user decision 2026-12-24). Its backend id
+ * stays `antigravity`, so existing conversations keep working.
+ */
+export const GEMINI_DISPLAY_NAME = 'Gemini';
+/** Built-in agents shown under another name than the backend's, by backend id. */
+const DISPLAY_NAMES: Record<string, string> = { cursor: CURSOR_DISPLAY_NAME, antigravity: GEMINI_DISPLAY_NAME };
 
-/** The name to show for an agent: the built-in Cursor agent gets its new name, every other name is kept. */
+/** The name to show for an agent: a renamed built-in agent gets its new name, every other name is kept. */
 export function agentDisplayName(name: string, backend: string | undefined, source: string | undefined): string {
-  return backend === 'cursor' && source === 'builtin' ? CURSOR_DISPLAY_NAME : name;
+  return (source === 'builtin' && backend && DISPLAY_NAMES[backend]) || name;
 }
 
-/** `assistants.list` rows with the built-in Cursor agent renamed (its translated names would hide the new one). */
+/** `assistants.list` rows with the renamed built-in agents (their translated names would hide the new ones). */
 export function withAgentDisplayNames<Row extends Pick<Assistant, 'name' | 'name_i18n' | 'agent' | 'source'>>(
   rows: Row[]
 ): Row[] {

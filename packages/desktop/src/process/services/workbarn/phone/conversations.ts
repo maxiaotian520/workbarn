@@ -175,7 +175,7 @@ export class PhoneConversations {
 
   /** The agents and models a message can be sent to. */
   async agents(): Promise<AgentChoice[]> {
-    return (await this.chooser.agents()).map(({ joined: _joined, yolo: _yolo, ...agent }) => agent);
+    return (await this.chooser.agents()).map(({ joined: _joined, yolo: _yolo, login: _login, ...agent }) => agent);
   }
 
   /** What the conversation is set to, for a program that shows it. */

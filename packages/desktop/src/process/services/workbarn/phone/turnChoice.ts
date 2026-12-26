@@ -78,23 +78,33 @@ export class TurnChooser {
 
   /** Auto's pick for one message; without an answer from it the agent answering now goes on. */
   async routed(rootId: string, text: string, now?: Answering): Promise<TurnPlan> {
+    const agents = await this.agents().catch((): PhoneAgent[] => []);
+    const login = agents.find((row) => row.id === now?.agentId)?.login;
     const decision = await this.auto
       ?.route({
         rootId,
         backend: now?.backend ?? 'claude',
+        ...(login ? { agentId: login } : {}),
         ...(now?.model ? { model: now.model } : {}),
         ...(now?.effort ? { effort: now.effort } : {}),
         text,
         hasImage: false,
       })
       .catch((error: unknown): undefined => void console.warn('[PhoneRemote] Auto did not decide:', error));
-    const stay = decision && decision.backend === now?.backend;
-    const agent = stay ? undefined : await this.find(decision?.backend ?? 'claude');
+    // A used-up login of the same CLI hands the conversation to its next one.
+    const other = decision?.agentId && decision.agentId !== login ? decision.agentId : undefined;
+    const next = other ? agents.find((row) => row.login === other) : undefined;
+    const stay = decision && decision.backend === now?.backend && !next;
+    const agent = stay ? undefined : (next ?? (await this.find(decision?.backend ?? 'claude')));
     if (!decision || (!stay && !agent)) return { ...(now ? {} : { agent }), settings: {}, extra: {} };
     const keeps = KEEPING.has(decision.ruleHit) && stay;
     return {
       ...(agent ? { agent } : {}),
-      settings: { model: decision.model, effort: decision.effort },
+      // The next login of the same CLI goes on with the settings of the one before it.
+      settings:
+        next && decision.backend === now?.backend
+          ? { model: decision.model ?? now.model, effort: decision.effort ?? now.effort }
+          : { model: decision.model, effort: decision.effort },
       extra: keeps ? {} : { workbarn_auto_reason: decision.reason, workbarn_auto_rule: decision.ruleHit },
       ...(decision.parallel ? { note: AUTO_DISPATCH_NOTE } : {}),
     };

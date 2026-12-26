@@ -1,4 +1,5 @@
-import { autoEfforts } from '@/common/platformTypes';
+import { DEFAULT_CODEX_MODEL, autoEfforts } from '@/common/platformTypes';
+import { GEMINI_STANDARD_MODEL } from '../updates/routing/autoProfiles';
 import type {
   AutoBrand,
   AutoPendingView,
@@ -65,8 +66,11 @@ export type AutoTask = {
   createdAt: number;
   startedAt?: number;
   endedAt?: number;
-  /** The worker conversation. */
+  /** The worker conversation (Grok: its headless run, see grokRunner.ts). */
   conversationId?: string;
+  /** The login (agent) the worker runs on, and the brand's logins that turned out to be used up. */
+  agentId?: string;
+  triedLogins?: string[];
   worktree?: AutoWorktree;
   /** Non-code tasks write what they produce here. */
   outputDir?: string;
@@ -145,6 +149,21 @@ export function workerEffort(task: Pick<AutoTask, 'brand' | 'effort' | 'switched
   if (!task.effort) return undefined;
   if (!task.switchedFrom) return task.effort;
   return autoEfforts(task.brand).includes(task.effort) ? task.effort : undefined;
+}
+
+/**
+ * Model and effort a worker runs with. After a switch to the fallback brand the dispatcher's model means nothing any
+ * more: that brand's default, Gemini's everyday model, or, for a chore Grok could not take, the light setting.
+ */
+export function workerSettings(task: Pick<AutoTask, 'brand' | 'model' | 'effort' | 'switchedFrom'>): {
+  model?: string;
+  effort?: string;
+} {
+  if (!task.switchedFrom) return { model: task.model || undefined, effort: workerEffort(task) };
+  if (task.brand === 'antigravity') return { model: GEMINI_STANDARD_MODEL };
+  if (task.switchedFrom === 'cursor')
+    return { model: task.brand === 'claude' ? 'sonnet' : DEFAULT_CODEX_MODEL, effort: 'low' };
+  return { effort: workerEffort(task) };
 }
 
 /** What the progress card shows of a task. */

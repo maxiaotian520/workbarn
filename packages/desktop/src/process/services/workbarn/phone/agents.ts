@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { CURSOR_DISPLAY_NAME } from '@/common/types/agent/assistantTypes';
+import { CURSOR_DISPLAY_NAME, GEMINI_DISPLAY_NAME } from '@/common/types/agent/assistantTypes';
 
 /** The choice that lets Workbarn pick the agent, model and effort of every message (the chat's "Auto"). */
 export const AUTO_CHOICE = 'auto';
@@ -21,6 +21,8 @@ export type AgentChoice = {
 };
 /** The agent as Workbarn starts it. */
 export type PhoneAgent = AgentChoice & {
+  /** The CLI login it runs on (Claude Code may have several). */
+  login: string;
   /** Its own name for full auto. */
   yolo?: string;
   /** Model ids that hold the effort in their name (Gemini): shown id → effort → real id. */
@@ -33,7 +35,7 @@ const object = (value: unknown): Json =>
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 const list = (value: unknown): Json[] => (Array.isArray(value) ? value.map(object) : []);
 
-const NAMES: Record<string, string> = { antigravity: 'Gemini', cursor: CURSOR_DISPLAY_NAME };
+const NAMES: Record<string, string> = { antigravity: GEMINI_DISPLAY_NAME, cursor: CURSOR_DISPLAY_NAME };
 const EFFORT_NAME = /^(.*?)\s*\((low|medium|high|xhigh)\)$/i;
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh'];
 
@@ -86,6 +88,7 @@ export function phoneAgents(assistants: unknown, managed: unknown): PhoneAgent[]
       const model = Object.keys(joined).find((base) => Object.values(joined[base]).includes(current)) ?? current;
       return {
         id: text(row.id),
+        login: text(row.agent_id),
         name: NAMES[backend] ?? text(row.name).replace(/ (?:Code|CLI)\b/, ''),
         backend,
         models,

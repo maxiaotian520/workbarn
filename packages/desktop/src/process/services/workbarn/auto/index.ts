@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AutoTasksView, AutoTaskView, CliUsageState } from '@/common/platformTypes';
 import { brandUsage, geminiReady, usedPercent } from '../updates/routing/autoRules';
+import type { BrandLogins } from '../updates/routing/brandLogins';
 import { registerAiRoutes } from '../fleet/aiApi';
 import type { KnowledgeService } from '../memory/KnowledgeService';
 import { handleAutoRequest } from './api';
@@ -14,6 +15,7 @@ import {
 } from '../updates/routing/parallelJudge';
 import { BUSY_PERCENT, cpuBusyPercent, gpuBusyPercent } from './resources';
 import { AutoWorkers } from './AutoWorkers';
+import { GrokRunner, cursorPrivacyOn, grokMessage, isGrokRun } from './grokRunner';
 import { DEFAULT_SETTINGS, taskView, type AutoBrand, type AutoSettings, type AutoTask } from './types';
 import {
   chainMessage,
@@ -63,7 +65,10 @@ export type AutoStartInput = {
   /** Workbarn's state folder (`data/platform`); the queue lives in its `auto` folder. */
   stateDir: string;
   knowledge: KnowledgeService;
-  usage: { read: () => Promise<CliUsageState> };
+  /** The logins of Claude Code and Codex, with the usage of each. */
+  logins: Pick<BrandLogins, 'usage' | 'pick'>;
+  /** Workbarn's launcher of Cursor's CLI (Grok), or null when it is not set up. */
+  cursorLauncher: () => string | null;
   locale: () => string;
   /** Sends a root conversation's tasks to the renderer (progress card). */
   emit: (view: AutoTasksView) => void;
@@ -262,10 +267,14 @@ export function readSettings(dir: string): AutoSettings {
 }
 
 /**
- * Highest usage percent of a brand's limit windows, from what the usage service read last (≤ 3 s). Gemini that is not
- * signed in counts as used up, so its task goes to the fallback brand instead of failing.
+ * Highest usage percent of a brand's limit windows, from what the usage service read last (≤ 3 s); of a brand with
+ * several logins the emptiest one counts. Gemini or Grok that is not signed in counts as used up, so its task goes to
+ * the fallback brand instead of failing.
  */
-export async function brandQuota(usage: AutoStartInput['usage'], brand: AutoBrand): Promise<number | null> {
+export async function brandQuota(
+  usage: { read: () => Promise<CliUsageState> },
+  brand: AutoBrand
+): Promise<number | null> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), QUOTA_WAIT_MS);
@@ -273,7 +282,12 @@ export async function brandQuota(usage: AutoStartInput['usage'], brand: AutoBran
   try {
     const state = await Promise.race([usage.read(), late]);
     if (state && brand === 'antigravity' && !geminiReady(state)) return 100;
-    return brandUsage(state, brand)?.loggedIn ? (usedPercent(state, brand) ?? null) : null;
+    // Cursor reports no percentages: Grok is either signed in or not.
+    if (state && brand === 'cursor') return state.cursor?.loggedIn ? null : 100;
+    const signedIn =
+      brandUsage(state, brand)?.loggedIn ||
+      state?.accounts?.some((row) => row.engine === brand && row.usage.loggedIn) === true;
+    return signedIn ? (usedPercent(state, brand) ?? null) : null;
   } catch {
     return null;
   } finally {
@@ -325,8 +339,30 @@ export function startAutoWorkers(input: AutoStartInput): () => void {
     write();
   };
 
+  const grok = new GrokRunner({
+    launcher: input.cursorLauncher,
+    ended: (id) => void workers.turnEnded(id).catch(() => {}),
+  });
+  /**
+   * A Grok chore works in its own output folder. The project may only be read while Cursor's Privacy Mode is on: with
+   * it off Cursor may keep the code it sees and train on it.
+   */
+  const startGrok = async (task: AutoTask): Promise<string> => {
+    const project = task.project && cursorPrivacyOn(input.cursorLauncher()) ? task.project : undefined;
+    task.outputDir = project ? path.join(project, OUTPUT_DIR, task.id) : path.join(dir, 'outputs', task.id);
+    fs.mkdirSync(task.outputDir, { recursive: true });
+    const repo = project ? await repoRoot(git, project) : null;
+    if (repo) await excludeWorkbarn(git, repo).catch((): undefined => undefined);
+    return grok.start(task, task.outputDir, grokMessage(task, project));
+  };
+
   /** Prepares the task's place and opens its worker conversation. */
   const start = async (task: AutoTask): Promise<string> => {
+    if (task.brand === 'cursor') return startGrok(task);
+    if (task.brand === 'claude' || task.brand === 'codex') {
+      await input.logins.usage().catch((): undefined => undefined);
+      task.agentId = input.logins.pick(task.brand, undefined, task.triedLogins)?.agentId;
+    }
     const repo = task.project ? await repoRoot(git, task.project) : null;
     let workspace: string;
     if (task.kind === 'code') {
@@ -350,14 +386,19 @@ export function startAutoWorkers(input: AutoStartInput): () => void {
     {
       now: () => Date.now(),
       freeMemory: () => os.freemem(),
-      quota: (brand) => brandQuota(input.usage, brand),
+      quota: (brand) => brandQuota({ read: () => input.logins.usage() }, brand),
+      otherLogin: (brand, tried) =>
+        (brand === 'claude' || brand === 'codex') && input.logins.pick(brand, undefined, tried) !== undefined,
       settings: () => readSettings(dir),
       start,
       continueIn: (task, conversationId) => send(session, conversationId, chainMessage(task)),
-      read: (conversationId) => readWorker(session, conversationId),
-      cancel: (conversationId) => endAgent(session, conversationId),
+      read: async (conversationId) =>
+        isGrokRun(conversationId) ? grok.read(conversationId) : readWorker(session, conversationId),
+      cancel: (conversationId) =>
+        isGrokRun(conversationId) ? grok.cancel(conversationId) : endAgent(session, conversationId),
       dispose: async (task) => {
-        if (task.conversationId)
+        if (task.conversationId && isGrokRun(task.conversationId)) grok.forget(task.conversationId);
+        else if (task.conversationId)
           await deleteWorker(session, task.conversationId).catch((error: unknown) => {
             if (!/\(404\)/.test(String(error))) throw error;
           });
@@ -380,6 +421,7 @@ export function startAutoWorkers(input: AutoStartInput): () => void {
     handleAutoRequest(
       {
         workers,
+        grokReadsProject: () => cursorPrivacyOn(input.cursorLauncher()),
         resolveCaller: (key) => (key.startsWith('new:') ? stored.callers[key]?.id : key),
         conversation: (conversationId) => conversationRoot(session, conversationId),
         diff: (task) => (task.worktree ? diffSummary(git, task.worktree) : Promise.resolve('')),
@@ -418,6 +460,7 @@ export function startAutoWorkers(input: AutoStartInput): () => void {
     clearInterval(sweepTimer);
     clearTimeout(cleanup);
     stopTurns();
+    void grok.stopAll();
     removeRoutes();
     knowledge.memoryCallerLinked = undefined;
     if (current === workers) {
