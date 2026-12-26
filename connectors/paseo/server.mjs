@@ -7,7 +7,8 @@
  * WORKBARN_BRIDGE_STATE    folder that remembers which Paseo session is which Workbarn conversation
  * WORKBARN_BRIDGE_GROUPS   folder whose subfolders only stand for groups in Paseo; Workbarn is not given them. Its
  *                          `groups.json` says where a group's new conversations belong: `{ "<subfolder>": { "group":
- *                          "inbox" } }` (Messages assistant) or `{ "workspace": "<project folder>" }`. Any other
+ *                          "inbox" } }` (Messages assistant), `{ "account": "<id from /inbox/accounts>" }`,
+ *                          `{ "app": "<id from /apps>" }` or `{ "workspace": "<project folder>" }`. Any other
  *                          subfolder: general chats, without a project.
  */
 import { randomUUID } from 'node:crypto';
@@ -15,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { BASIC_AGENTS, configOptions, defaultChoice, pick, valueOf } from './choices.mjs';
-import { chatText, mailText, tailOf } from './mail.mjs';
+import { accountText, chatText, mailText, tailOf, tailOfAccount } from './mail.mjs';
 import { narrow } from './narrow.mjs';
 
 const BUSY_MS = Number(process.env.WORKBARN_BRIDGE_BUSY_MS) || 1500;
@@ -161,8 +162,10 @@ async function agentsNow() {
   return agentsKept.agents ?? recall(file) ?? BASIC_AGENTS;
 }
 
-/** Sessions of a mail or chat: they show it, and become a Workbarn conversation with the first message. */
-const isMail = (id) => id.startsWith('mail-');
+/** An account's own session shows its newest messages; what is said there is about all of them. */
+const isAccount = (id) => id.startsWith('account-');
+/** Sessions of a mail, chat or account: they show it, and become a Workbarn conversation with the first message. */
+const isMail = (id) => id.startsWith('mail-') || isAccount(id);
 
 /** While a reply is being written its hidden ending may be half there. */
 const visible = (text) => text.replace(/<!--(?:(?!-->)[\s\S])*$/, '').replace(/<!?-?$/, '');
@@ -218,11 +221,22 @@ class Session {
     const item = await workbarn('GET', `/inbox/${this.id}`);
     if (this.closed) return;
     const { pieces, tail } = this.mail;
-    const text = item.kind === 'email' ? (pieces.length ? '' : mailText(item)) : chatText(item, tail);
+    const account = isAccount(this.id);
+    const isEmail = item.kind === 'email';
+    const text = account
+      ? accountText(item, tail)
+      : isEmail
+        ? pieces.length
+          ? ''
+          : mailText(item)
+        : chatText(item, tail);
     if (text) {
       const piece = { id: `piece-${randomUUID()}`, text };
       this.give(piece);
-      this.mail = { pieces: [...pieces, piece].slice(-PIECES_MAX), tail: tailOf(item.body) };
+      this.mail = {
+        pieces: [...pieces, piece].slice(-PIECES_MAX),
+        tail: account ? tailOfAccount(item, tail) : tailOf(item.body),
+      };
       this.note();
     }
     this.adopt(item.conversation);

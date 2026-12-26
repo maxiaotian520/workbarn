@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InboxMessage, InboxState } from '@/common/platformTypes';
 import { stripWorkbarnContext } from '@/common/platformTypes';
 import { PhoneConversations } from '@process/services/workbarn/phone/conversations';
-import { inboxItemId, PhoneMessages } from '@process/services/workbarn/phone/messages';
+import { inboxAccountId, inboxItemId, PhoneMessages } from '@process/services/workbarn/phone/messages';
 import { startBackend } from './phoneBackend';
 
 const DAY = 24 * 60 * 60_000;
@@ -27,6 +27,19 @@ const rows = [
   row('box:old', 30),
   row('box:waiting', 30, { awaitingReply: true }),
   row('box:talked', 30),
+  row('chats:one', 3, {
+    accountId: 'chats#teams',
+    provider: 'teams',
+    unread: true,
+    awaitingReply: true,
+    version: 'v1',
+  }),
+  row('chats:two', 0, { accountId: 'chats#teams', provider: 'teams', fromMe: true }),
+];
+const accounts = [
+  { id: 'box', provider: 'outlook', email: 'me@x.com', checkedAt: null, error: null },
+  { id: 'chats#teams', provider: 'teams', email: 'me@x.com', checkedAt: null, error: 'expired' },
+  { id: 'empty', provider: 'gmail', email: 'me@g.com', checkedAt: null, error: null },
 ];
 const agent = (id: string, acp: string) => ({ id, source: 'generated', agent: { acp_backend: acp }, agent_id: acp });
 const talk = { id: 't1', status: 'finished', extra: { workbarn_inbox: 'box:talked' }, assistant: { id: 'a-claude' } };
@@ -69,8 +82,9 @@ beforeEach(async () => {
     stopFollowing: () => {},
     t: (key) => key,
     messageContext: (key, more) => messages.context(key, more),
+    inboxContext: (account) => messages.assistantContext(account),
   });
-  const read = () => ({ accounts: [], messages: rows }) as unknown as InboxState;
+  const read = () => ({ accounts, messages: rows }) as unknown as InboxState;
   messages = new PhoneMessages({ read, readMessage }, conversations, () => 'Mail');
 });
 afterEach(() => backend.close());
@@ -81,13 +95,53 @@ const sent = (): { path: string; content: string } => {
 };
 
 describe('PhoneMessages', () => {
-  it('lists recent mail and chats, and older ones that wait or were talked about', async () => {
-    const list = await messages.list();
-    expect(list.map((item) => item.subject)).toEqual(['box:talked', 'box:new', 'box:chat', 'box:waiting']);
+  it('lists what the inbox of each account has, however old, without advertising and notices', async () => {
+    const all = await messages.list();
+    const list = all.filter((item) => item.account === inboxAccountId('box'));
+    expect(list.map((item) => item.subject)).toEqual(['box:talked', 'box:new', 'box:chat', 'box:old', 'box:waiting']);
+    expect(all.filter((item) => item.account === inboxAccountId('chats#teams'))).toMatchObject([
+      { subject: 'chats:two', unread: false },
+      { subject: 'chats:one', unread: true, awaitingReply: true },
+    ]);
+    expect(all).toHaveLength(7);
     expect(list[0]).toMatchObject({ id: inboxItemId('box:talked'), conversation: 't1', kind: 'email' });
     // A part whose conversation was deleted is none.
     expect(list[1].conversation).toBe('');
     expect(list[2]).toMatchObject({ kind: 'teams', version: 'v2' });
+  });
+
+  it('tells every account with its counts, also an empty one and one that cannot be read', async () => {
+    expect(await messages.accounts()).toMatchObject([
+      { id: inboxAccountId('box'), email: 'me@x.com', listed: 5, unread: 0, awaitingReply: 1, failed: false },
+      { id: inboxAccountId('chats#teams'), provider: 'teams', listed: 2, unread: 1, awaitingReply: 1, failed: true },
+      { id: inboxAccountId('empty'), listed: 0, updatedAt: 0, conversation: '' },
+    ]);
+    const view = await messages.overview(inboxAccountId('chats#teams'));
+    expect(view.messages.map((item) => [item.subject, item.fromMe])).toEqual([
+      ['chats:two', true],
+      ['chats:one', false],
+    ]);
+    await expect(messages.overview('account-000000000000000000000000')).rejects.toMatchObject({ code: 'notFound' });
+  });
+
+  it('starts the lasting conversation of an account, which is told of that account only, and goes on in it', async () => {
+    const id = inboxAccountId('chats#teams');
+    expect(await messages.talk(id, 'What is new?', { agent: 'claude' })).toBe('made');
+    const mark = { workbarn_inbox: 'all', workbarn_inbox_account: 'chats#teams', workbarn_inbox_total: true };
+    const created = backend.writes.find((write) => write.path === '/api/conversations')!.body;
+    expect(created).toMatchObject({ name: 'Teams me@x.com', extra: mark });
+    expect(stripWorkbarnContext(sent().content).trim()).toBe('What is new?');
+    expect(sent().content).toContain('key: chats:one');
+    expect(sent().content).not.toContain('key: box:new');
+    const total = { id: 't1', status: 'finished', modified_at: Date.now(), extra: mark, assistant: { id: 'a-claude' } };
+    backend.answers['/api/conversations'] = { items: [total], id: 'made' };
+    backend.answers['/api/conversations/t1'] = total;
+    expect(await messages.talk(id, 'And now?', {})).toBe('t1');
+    expect((await messages.accounts())[1].conversation).toBe('t1');
+    // One more beside it is not taken for the lasting one.
+    await messages.start(id, 'Something else', { agent: 'claude' });
+    const second = backend.writes.findLast((write) => write.path === '/api/conversations')!.body;
+    expect(second).toMatchObject({ extra: { workbarn_inbox_account: 'chats#teams', workbarn_inbox_total: false } });
   });
 
   it('reads one with its text only, and nothing that is not listed in the inbox', async () => {

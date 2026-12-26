@@ -11,6 +11,8 @@ let folder: string;
 let backend: Awaited<ReturnType<typeof startBackend>>;
 let bridge: LocalBridge;
 const onCreated = vi.fn();
+const chatContext = vi.fn(() => ({ mcp: ['Desk '], permission: 'auto' as const, context: 'APP RULES', missing: [] }));
+const apps = { list: () => [{ id: 'app_1', name: 'Lab', workspace: folder }], chatContext };
 const switchFile = () => path.join(folder, 'bridge.json');
 const sessionFile = () => path.join(folder, 'session.json');
 const session = () => JSON.parse(readFileSync(sessionFile(), 'utf8')) as { url: string; secret: string };
@@ -31,11 +33,16 @@ beforeEach(async () => {
     '/api/conversations/made': { id: 'made', status: 'pending' },
     '/api/assistants': [agent('a-codex', 'codex'), agent('a-claude', 'claude')],
     '/api/agents/management': [{ id: 'claude', yolo_id: 'bypassPermissions' }],
+    '/api/mcp/servers': [
+      { id: 's1', name: 'desk', enabled: true, transport: { type: 'stdio' }, description: 'x' },
+      { id: 's2', name: 'other', enabled: true, transport: { type: 'stdio' } },
+    ],
   });
   onCreated.mockClear();
   bridge = new LocalBridge({
     switchFile: switchFile(),
     sessionFile: sessionFile(),
+    apps,
     conversations: new PhoneConversations({
       backendPort: () => backend.port,
       projectName: () => 'Project',
@@ -44,6 +51,7 @@ beforeEach(async () => {
       stopFollowing: () => {},
       t: (key) => key,
       onCreated,
+      apps,
     }),
   });
   writeFileSync(switchFile(), '{"enabled":true}');
@@ -93,6 +101,39 @@ describe('LocalBridge', () => {
     expect(extras).toEqual([plain, { workbarn_inbox: 'all', ...plain }, plain]);
     const mixed = { workspace: folder, group: 'inbox', agent: 'claude', text: 'Hi' };
     expect((await call('/conversations', mixed)).status).toBe(400);
+  });
+
+  it('starts a conversation of an app as its own panel does: folder, rules, connections and permission', async () => {
+    await bridge.start();
+    expect(await (await call('/apps')).json()).toEqual([{ id: 'app_1', name: 'Lab' }]);
+    const request = { workspace: '', app: 'app_1', agent: 'claude', text: 'Hi' };
+    expect((await call('/conversations', request)).status).toBe(200);
+    const [created, , sent] = backend.writes;
+    expect(created.body).toMatchObject({
+      assistant: { conversation_overrides: { mcp_ids: ['s1'], permission: 'bypassPermissions' } },
+      extra: {
+        workspace: path.normalize(folder),
+        workbarn_app: 'app_1',
+        selected_mcp_server_ids: ['s1'],
+        selected_session_mcp_servers: [{ id: 's1', name: 'desk', transport: { type: 'stdio' } }],
+      },
+    });
+    expect((sent.body as { content: string }).content).toContain('APP RULES');
+    expect((await call('/conversations', { ...request, app: 'gone' })).status).toBe(404);
+    expect((await call('/inbox/accounts')).status).toBe(404);
+  });
+
+  it('lists an app conversation however many newer ones there are', async () => {
+    const row = (id: string, extra: object) => ({ id, name: id, status: 'finished', modified_at: 5, extra });
+    const newer = Array.from({ length: 200 }, (_, index) => row(`n${index}`, { workbarn_thread: 'n0' }));
+    const old = [row('old-app', { workspace: folder, workbarn_app: 'app_1' }), row('old', { workspace: folder })];
+    backend.answers['/api/conversations'] = { items: [...newer, ...old] };
+    await bridge.start();
+    const rows = (await (await call('/conversations')).json()) as Array<{ id: string; app: string }>;
+    expect(rows.map(({ id, app }) => [id, app])).toEqual([
+      ['n0', ''],
+      ['old-app', 'app_1'],
+    ]);
   });
 
   it('refuses a wrong secret, web pages and other host names', async () => {

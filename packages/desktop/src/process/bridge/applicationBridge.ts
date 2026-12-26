@@ -192,6 +192,7 @@ export function initApplicationBridge(): void {
           },
         }),
     inbox: service.inbox,
+    apps: service.apps,
     onCreated: (body, response) => service.knowledge.linkBrowserCaller(body, response),
     backendPort: () => (globalThis as typeof globalThis & { __backendPort?: number }).__backendPort ?? 0,
     database: service.knowledge.database,

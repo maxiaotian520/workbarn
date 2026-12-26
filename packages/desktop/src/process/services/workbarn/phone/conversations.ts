@@ -7,7 +7,14 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { parseAskBlock, stripTaskMarker, stripWorkbarnContext, type AskBlockQuestion } from '@/common/platformTypes';
+import {
+  parseAskBlock,
+  stripTaskMarker,
+  stripWorkbarnContext,
+  type AppChatContext,
+  type AskBlockQuestion,
+  type InstalledApp,
+} from '@/common/platformTypes';
 import type {
   PhoneApproval,
   PhoneConversation,
@@ -45,6 +52,12 @@ export function readAnswers(value: unknown): string[][] | null {
   throw new PhoneError('invalid');
 }
 
+/** The registered apps, and what a conversation of an app's 「项目对话」 panel starts with. */
+export type PhoneApps = {
+  list: () => Array<Pick<InstalledApp, 'id' | 'name' | 'workspace'>>;
+  chatContext: (id: string) => AppChatContext;
+};
+
 export type PhoneConversationDeps = {
   backendPort: () => number;
   projectName: (workspace: string) => string;
@@ -67,6 +80,10 @@ export type PhoneConversationDeps = {
    * conversations about a mail or chat be opened: the phone page is not given them.
    */
   messageContext?: (key: string, more: string) => Promise<string>;
+  /** What a conversation of the Messages assistant is told; with an account, that account's messages. */
+  inboxContext?: (account: string) => string;
+  /** Without them no app conversation can be started. */
+  apps?: PhoneApps;
   /** A conversation was created here instead of by the interface. */
   onCreated?: (body: unknown, response: unknown) => void;
 };
@@ -101,7 +118,7 @@ type MessageRow = {
 type MessagePage = { items?: MessageRow[]; oldest_cursor?: string | null; has_more_before?: boolean };
 
 const LIST_FETCH = 200;
-/** Conversations looked through for those about a mail or chat. */
+/** Conversations looked through for those about a mail, chat or account, and for those of an app. */
 const MESSAGE_FETCH = 1000;
 /** Messages of each part that an agent taking over is given (the text is cut to HANDOFF_CHARS). */
 const HANDOFF_FETCH = 200;
@@ -133,7 +150,15 @@ const FROM_PHONE =
 const hiddenNotes = (...notes: Array<string | undefined>): string => notes.filter(Boolean).join('\n\n');
 /** Conversations without a project: those of the Messages assistant, and chats that only have a folder of their own. */
 export type ConversationGroup = 'inbox' | 'general' | '';
-export type FolderConversation = PhoneConversation & { workspace: string; group: ConversationGroup };
+export type FolderConversation = PhoneConversation & {
+  workspace: string;
+  group: ConversationGroup;
+  /** The app whose 「项目对话」 panel holds it. */
+  app: string;
+  /** The account of the Messages page it is about, and whether it is that account's own lasting conversation. */
+  account: string;
+  total: boolean;
+};
 /** What a conversation is set to, and why Auto chose the agent that answers now. */
 export type ConversationSetup = Required<PhoneChoice> & {
   /** The agent and model answering now, in words. */
@@ -146,11 +171,22 @@ export type NewConversation = {
   group?: 'inbox' | '';
   text: string;
   choice: PhoneChoice;
-  /** The mail or chat it is about, and the conversation's name. */
-  about?: { key: string; name: string };
+  name?: string;
+  /** The mail or chat it is about, by its key. */
+  about?: string;
+  /** With `group`: the account it is about; `total` marks that account's own lasting conversation. */
+  account?: { id: string; total: boolean };
+  /** The registered app it belongs to; its folder is the app's. */
+  app?: string;
 };
 const groupOf = (extra: Json): ConversationGroup =>
   extra.workbarn_inbox === 'all' ? 'inbox' : extra.is_temporary_workspace === true ? 'general' : '';
+/** The account whose own lasting conversation this is. */
+const totalOf = (row: Row): string => {
+  const extra = object(row.extra);
+  return extra.workbarn_inbox_total === true ? text(extra.workbarn_inbox_account) : '';
+};
+const appOf = (row: Row): string => text(object(row.extra).workbarn_app);
 const rootOf = (row: Row): string => text(object(row.extra).workbarn_thread) || row.id;
 
 const isAutoThread = (root: Row): boolean => object(root.extra).workbarn_auto === true;
@@ -248,13 +284,31 @@ export class PhoneConversations {
   }
 
   async list(): Promise<PhoneConversation[]> {
-    return (await this.listWithFolders(LIST_MAX)).map(({ workspace: _workspace, group: _group, ...view }) => view);
+    const rows = await this.listWithFolders(LIST_MAX);
+    return rows.map(({ id, title, project, state, updatedAt }) => ({ id, title, project, state, updatedAt }));
+  }
+
+  private async latest(limit: number): Promise<Row[]> {
+    const data = object(await this.backend('GET', `/api/conversations?limit=${limit}`));
+    return Array.isArray(data.items) ? (data.items as Row[]) : [];
+  }
+
+  /** The recent conversations, and every one of an app: those are few and must not fall behind the busy projects. */
+  async listForGroups(): Promise<FolderConversation[]> {
+    const rows = await this.latest(MESSAGE_FETCH);
+    return this.folders(
+      rows.filter((row, index) => index < LIST_FETCH || appOf(row)),
+      FOLDER_LIST_MAX
+    );
   }
 
   /** The list with each conversation's folder, for a program on this computer; the phone page is not told paths. */
   async listWithFolders(max = FOLDER_LIST_MAX): Promise<FolderConversation[]> {
-    const data = object(await this.backend('GET', `/api/conversations?limit=${LIST_FETCH}`));
-    const rows = (Array.isArray(data.items) ? (data.items as Row[]) : []).filter(isShown);
+    return this.folders(await this.latest(LIST_FETCH), max);
+  }
+
+  private async folders(found: Row[], max: number): Promise<FolderConversation[]> {
+    const rows = found.filter(isShown);
     const known = new Map(rows.map((row) => [row.id, row]));
     const newest = new Map<string, number>();
     for (const row of rows) {
@@ -272,22 +326,37 @@ export class PhoneConversations {
         // The list has no live state; only a row that is not finished is worth asking about.
         const live = row.status === 'finished' ? row : await this.conversation(last).catch(() => row);
         const extra = object(root.extra);
-        return { ...this.summary(root, live, updatedAt), workspace: text(extra.workspace), group: groupOf(extra) };
+        return {
+          ...this.summary(root, live, updatedAt),
+          workspace: text(extra.workspace),
+          group: groupOf(extra),
+          app: appOf(root),
+          account: text(extra.workbarn_inbox_account),
+          total: totalOf(root) !== '',
+        };
       })
     );
     return views.filter((view) => view !== null);
   }
 
   /** The conversation about each mail or chat that has one (the latest one), by the message's key. */
-  async aboutMessages(): Promise<Map<string, { id: string; at: number }>> {
-    const data = object(await this.backend('GET', `/api/conversations?limit=${MESSAGE_FETCH}`));
-    const rows = (Array.isArray(data.items) ? (data.items as Row[]) : []).filter((row) => messageOf(row));
+  aboutMessages(): Promise<Map<string, { id: string; at: number }>> {
+    return this.latestAbout(messageOf);
+  }
+
+  /** The lasting conversation of each account that has one, by the account. */
+  aboutAccounts(): Promise<Map<string, { id: string; at: number }>> {
+    return this.latestAbout(totalOf);
+  }
+
+  private async latestAbout(subject: (row: Row) => string): Promise<Map<string, { id: string; at: number }>> {
+    const rows = (await this.latest(MESSAGE_FETCH)).filter((row) => subject(row));
     const known = new Set(rows.map((row) => row.id));
     const found = new Map<string, { id: string; at: number }>();
     for (const row of rows) {
       const at = row.modified_at || row.created_at || 0;
-      if (known.has(rootOf(row)) && at >= (found.get(messageOf(row))?.at ?? 0))
-        found.set(messageOf(row), { id: rootOf(row), at });
+      if (known.has(rootOf(row)) && at >= (found.get(subject(row))?.at ?? 0))
+        found.set(subject(row), { id: rootOf(row), at });
     }
     return found;
   }
@@ -439,8 +508,8 @@ export class PhoneConversations {
     const before = await this.chooser.find(createdWith(current).agentId);
     const permission = carriedPermission(text(previous.session_mode) || undefined, before?.yolo, agent.yolo);
     const said = hiddenNotes(buildTranscriptHint(turns, HANDOFF_CHARS, SWITCH_INTRO), plan.note);
-    // The mail itself was given to the first agent out of sight, so what was said does not hold it.
-    const hidden = messageOf(root) ? await this.aboutMessage(messageOf(root), said) : said;
+    // What the first agent was given out of sight (a mail, an app's rules) is not in what was said.
+    const hidden = await this.startingContext(object(root.extra), said);
     const id = await this.make(
       text(root.name),
       agent,
@@ -455,9 +524,39 @@ export class PhoneConversations {
     await this.start(id, buildEditedInput(content, hidden));
   }
 
-  private async aboutMessage(key: string, more: string): Promise<string> {
-    const context = await this.deps.messageContext?.(key, more);
-    return hiddenNotes(context ?? more, FROM_PHONE);
+  /** What an agent that begins to work in such a conversation is told out of sight; `more` goes with it. */
+  private async startingContext(extra: Json, more?: string): Promise<string> {
+    const inbox = text(extra.workbarn_inbox);
+    if (inbox && inbox !== 'all') {
+      const context = await this.deps.messageContext?.(inbox, more ?? '');
+      return hiddenNotes(context ?? more, FROM_PHONE);
+    }
+    if (inbox) return hiddenNotes(this.deps.inboxContext?.(text(extra.workbarn_inbox_account)), more);
+    const app = this.app(text(extra.workbarn_app));
+    return hiddenNotes(app && this.deps.apps?.chatContext(app.id).context, more);
+  }
+
+  private app(id: string): ReturnType<PhoneApps['list']>[number] | undefined {
+    return id ? this.deps.apps?.list().find((row) => row.id === id) : undefined;
+  }
+
+  /** The connections and permission mode an app gives its conversations, as its panel does (renderer `appChat`). */
+  private async appSetup(id: string, yolo?: string): Promise<{ extra: Json; overrides: Json }> {
+    const { mcp, permission } = this.deps.apps!.chatContext(id);
+    const wanted = new Set(mcp.map((name) => name.trim().toLowerCase()));
+    const known = wanted.size ? await this.backend('GET', '/api/mcp/servers') : [];
+    const servers = (Array.isArray(known) ? known : [])
+      .map(object)
+      .filter((row) => row.enabled !== false && wanted.has(text(row.name).trim().toLowerCase()));
+    const ids = servers.map((row) => text(row.id));
+    return {
+      extra: {
+        workbarn_app: id,
+        selected_mcp_server_ids: ids,
+        selected_session_mcp_servers: servers.map((row) => ({ id: row.id, name: row.name, transport: row.transport })),
+      },
+      overrides: { mcp_ids: ids, ...(permission === 'auto' ? { permission: yolo || 'yolo' } : {}) },
+    };
   }
 
   /** Creates a backend conversation as the interface does. */
@@ -504,7 +603,11 @@ export class PhoneConversations {
   }
 
   /** Starts a conversation with the user's default permission mode, and sends the first message. */
-  async create({ workspace, group = '', text: content, choice, about }: NewConversation): Promise<string> {
+  async create(request: NewConversation): Promise<string> {
+    const { group = '', text: content, choice, about, account } = request;
+    const app = this.app(request.app ?? '');
+    if (request.app && (!app || group || about)) throw new PhoneError('notFound');
+    const workspace = app?.workspace ?? request.workspace;
     if (workspace) {
       const folder = path.isAbsolute(workspace) ? await fs.stat(workspace).catch((): null => null) : null;
       if (group || about || !folder?.isDirectory()) throw new PhoneError('invalid');
@@ -513,15 +616,20 @@ export class PhoneConversations {
     const decisionId = `auto-start-${randomUUID()}`;
     const plan = auto ? await this.chooser.routed(decisionId, content) : await this.chooser.picked(choice);
     if (!plan?.agent) throw new PhoneError(auto ? 'unavailable' : 'invalid');
-    const hidden = about ? await this.aboutMessage(about.key, plan.note ?? '') : plan.note;
-    const id = await this.make(about?.name ?? content.split('\n')[0].slice(0, 40), plan.agent, plan.settings, {
+    const setup = app ? await this.appSetup(app.id, plan.agent.yolo) : undefined;
+    const extra: Json = {
       ...(workspace ? { workspace: path.normalize(workspace) } : {}),
-      ...(about ? { workbarn_inbox: about.key } : group ? { workbarn_inbox: 'all' } : {}),
+      ...(about ? { workbarn_inbox: about } : group ? { workbarn_inbox: 'all' } : {}),
+      ...(group && account ? { workbarn_inbox_account: account.id, workbarn_inbox_total: account.total } : {}),
+      ...setup?.extra,
       workbarn_engine: plan.agent.backend,
       ...(auto ? { workbarn_auto: true } : {}),
       ...(choice.search ? { workbarn_strong_search: true } : {}),
       ...plan.extra,
-    });
+    };
+    const hidden = await this.startingContext(extra, plan.note);
+    const name = request.name ?? content.split('\n')[0].slice(0, 40);
+    const id = await this.make(name, plan.agent, plan.settings, extra, setup?.overrides);
     if (auto) this.chooser.adopt(decisionId, id);
     await this.start(id, hidden ? buildEditedInput(content, hidden) : content);
     return id;

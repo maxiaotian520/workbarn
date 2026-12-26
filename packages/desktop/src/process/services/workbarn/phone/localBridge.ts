@@ -9,8 +9,14 @@ import fs from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { PHONE_MESSAGE_MAX } from '@/common/types/phoneRemote';
-import { PhoneError, readAnswers, type PhoneConversations } from './conversations';
-import type { PhoneMessages } from './messages';
+import {
+  PhoneError,
+  readAnswers,
+  type FolderConversation,
+  type PhoneApps,
+  type PhoneConversations,
+} from './conversations';
+import { inboxAccountId, type PhoneMessages } from './messages';
 import { readChoice } from './turnChoice';
 
 const WATCH_MS = 20_000;
@@ -28,6 +34,8 @@ export type LocalBridgeOptions = {
   conversations: PhoneConversations;
   /** The rows of the Messages page. */
   messages?: PhoneMessages;
+  /** The registered apps. */
+  apps?: PhoneApps;
   /** `{ "enabled": true }`, written by the user's setup; the bridge is off without it. */
   switchFile: string;
   /** Address and secret of the running bridge, for the program that connects to it. */
@@ -140,6 +148,12 @@ export class LocalBridge {
     });
   }
 
+  /** Accounts are named here as in `/inbox/accounts`. */
+  private async list(): Promise<FolderConversation[]> {
+    const rows = await this.options.conversations.listForGroups();
+    return rows.map((row) => ({ ...row, account: row.account && inboxAccountId(row.account) }));
+  }
+
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<unknown> {
     // A web page can reach loopback too; browsers name themselves with Origin, and a renamed host is not this address.
     if (request.headers.origin || `http://${request.headers.host ?? ''}` !== this.origin)
@@ -150,14 +164,21 @@ export class LocalBridge {
     const { conversations, messages } = this.options;
     const url = new URL(request.url ?? '/', this.origin);
     if (request.method === 'GET' && url.pathname === '/agents') return conversations.agents();
-    const item = /^\/inbox(?:\/(mail-[0-9a-f]{24}))?$/.exec(url.pathname);
-    if (item && messages && request.method === 'GET') return item[1] ? messages.read(item[1]) : messages.list();
+    if (request.method === 'GET' && url.pathname === '/apps')
+      return (this.options.apps?.list() ?? []).map(({ id, name }) => ({ id, name }));
+    const item = /^\/inbox(?:\/(accounts|(?:mail|account)-[0-9a-f]{24}))?$/.exec(url.pathname);
+    if (item && messages && request.method === 'GET') {
+      const [, about = ''] = item;
+      if (!about) return messages.list();
+      if (about === 'accounts') return messages.accounts();
+      return about.startsWith('account-') ? messages.overview(about) : messages.read(about);
+    }
     const match = /^\/conversations(?:\/([\w-]{1,64})(?:\/(messages|stop|approve|answer|setup))?)?$/.exec(url.pathname);
     if (!match) throw new PhoneError('notFound');
     const [, id, action] = match;
     if (request.method === 'GET' && id && action === 'setup') return conversations.setup(id);
     if (request.method === 'GET' && !action)
-      return id ? conversations.read(id, url.searchParams.get('before') ?? '') : conversations.listWithFolders();
+      return id ? conversations.read(id, url.searchParams.get('before') ?? '') : this.list();
     if (request.method !== 'POST' || (id && !action)) throw new PhoneError('notFound');
     const body = await readBody(request);
     const text = typeof body.text === 'string' ? body.text.trim() : '';
@@ -168,8 +189,14 @@ export class LocalBridge {
     }
     if (!id) {
       if (typeof body.workspace !== 'string') throw new PhoneError('invalid');
+      const choice = readChoice(body);
+      if (typeof body.account === 'string' && body.account) {
+        if (!messages) throw new PhoneError('notFound');
+        return { id: await messages.start(body.account, text, choice) };
+      }
       const group = body.group === 'inbox' ? 'inbox' : '';
-      return { id: await conversations.create({ workspace: body.workspace, group, text, choice: readChoice(body) }) };
+      const app = typeof body.app === 'string' ? body.app : '';
+      return { id: await conversations.create({ workspace: body.workspace, group, app, text, choice }) };
     }
     const approval = typeof body.approval === 'string' ? body.approval : '';
     if (action === 'messages') await conversations.send(id, text, readChoice(body));

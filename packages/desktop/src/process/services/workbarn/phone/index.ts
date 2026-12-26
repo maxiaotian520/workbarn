@@ -39,6 +39,7 @@ function entrance(deps: PhoneRemoteDeps): { conversations: PhoneConversations; m
   const conversations: PhoneConversations = new PhoneConversations({
     ...deps,
     messageContext: (key, more) => messages.context(key, more),
+    inboxContext: (account) => messages.assistantContext(account),
   });
   const messages = new PhoneMessages(deps.inbox, conversations, deps.t);
   return { conversations, messages };
@@ -65,7 +66,7 @@ export class PhoneRemoteService {
   constructor(private readonly deps: PhoneRemoteDeps) {
     this.access = new PhoneAccess(deps.devicesFile);
     this.conversations = new PhoneConversations(deps);
-    this.bridge = deps.bridge ? new LocalBridge({ ...deps.bridge, ...entrance(deps) }) : null;
+    this.bridge = deps.bridge ? new LocalBridge({ ...deps.bridge, ...entrance(deps), apps: deps.apps }) : null;
   }
 
   async start(): Promise<void> {

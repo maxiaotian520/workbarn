@@ -114,12 +114,19 @@ describe('Paseo connector', () => {
 
   it('starts a conversation of a group where the group belongs', async () => {
     mkdirSync(path.join(folder, 'groups'));
-    const groups = { Mail: { group: 'inbox' }, Fleet: { workspace: folder } };
+    const groups = {
+      Mail: { group: 'inbox' },
+      Fleet: { workspace: folder },
+      Box: { account: 'account-1' },
+      Lab: { app: 'app_1' },
+    };
     writeFileSync(path.join(folder, 'groups', 'groups.json'), JSON.stringify(groups));
     for (const [name, place] of [
       ['Chats', { workspace: '' }],
       ['Mail', { workspace: '', group: 'inbox' }],
       ['Fleet', { workspace: folder }],
+      ['Box', { workspace: '', account: 'account-1' }],
+      ['Lab', { workspace: '', app: 'app_1' }],
     ] as const) {
       const cwd = path.join(folder, 'groups', name);
       const { sessionId } = await call<{ sessionId: string }>('session/new', { cwd, mcpServers: [] });
@@ -250,6 +257,36 @@ describe('Paseo connector', () => {
     await again('mail-2');
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(text('agent_message_chunk')).toBe(`${both}|Draft`);
+  });
+
+  it('shows the messages of an account, then only newer ones from others, and talks about all of them', async () => {
+    const id = 'account-1';
+    const message = { from: 'Ann <ann@x.com>', subject: 'Offer', preview: 'Hi\n![x](http://t/p)', version: '' };
+    const one = { ...message, id: 'mail-1', receivedAt: received.receivedAt, unread: true, awaitingReply: true };
+    const counts = { listed: 1, unread: 1, awaitingReply: 1, failed: false, updatedAt: 1, conversation: '' };
+    const item = { id, provider: 'outlook', email: 'me@x.com', ...counts, messages: [{ ...one, fromMe: false }] };
+    entrance.inbox.set(id, item);
+    await open(id);
+    const first = text('agent_message_chunk');
+    expect(first).toContain('**Outlook me@x.com**\n\n未读 1 条，等你回复 1 条');
+    expect(first).toMatch(/- 🔵 \*\*Ann\*\* \d\d-\d\d \d\d:\d\d · 等你回复 {2}\n {2}Offer：Hi !\\\[x\]/);
+    const later = (minute: number, from: string, fromMe: boolean) => ({
+      ...one,
+      id: from,
+      from,
+      fromMe,
+      unread: false,
+      awaitingReply: false,
+      receivedAt: `2026-12-25T10:0${minute}:00Z`,
+    });
+    item.messages = [later(2, 'Me', true), later(1, 'Bob', false), ...item.messages];
+    await vi.waitFor(() => expect(text('agent_message_chunk')).toMatch(/\|\*\*新消息 1 条\*\*\n\n- \*\*Bob\*\*/));
+    expect(text('agent_message_chunk')).not.toContain('**Me**');
+    const turn = prompt(id, 'What matters?');
+    await vi.waitFor(() => expect(permissions).toHaveLength(1));
+    choose('proceed_once');
+    await turn;
+    expect(entrance.calls[0]).toMatchObject({ route: '/conversations', body: { message: id, text: 'What matters?' } });
   });
 
   const values = (options: Option[]) => Object.fromEntries(options.map((row) => [row.id, row.currentValue]));
