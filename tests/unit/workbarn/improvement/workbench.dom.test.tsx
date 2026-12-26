@@ -17,6 +17,8 @@ const hooks = vi.hoisted(() => ({
   team: vi.fn(),
   getTeam: vi.fn(),
   removeTeam: vi.fn(),
+  startTeam: vi.fn(),
+  autoStart: vi.fn(),
   modes: { options: [] } as { currentMode?: string; options: Array<{ value: string; label: string }> },
 }));
 
@@ -44,7 +46,33 @@ vi.mock('@/common', () => ({
 // The group chat has its own tests; here: which conversation has teammates, and what the workbench hands over.
 // The Auto progress card reads the main process's task list; the chat window's own tests cover it.
 vi.mock('@renderer/pages/conversation/PlanBar/AutoTaskCard', () => ({ default: () => null }));
-vi.mock('@renderer/pages/team/groupChat/conversationTeam', () => ({ useConversationTeam: hooks.team }));
+vi.mock('@renderer/pages/team/groupChat/conversationTeam', () => ({
+  useConversationTeam: hooks.team,
+  startConversationTeam: hooks.startTeam,
+}));
+vi.mock('@renderer/hooks/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
+// Auto's decision for the first message (the main process is not here).
+vi.mock('@/renderer/components/agentThread/autoAgent', async (original) => ({
+  ...(await original<typeof import('@/renderer/components/agentThread/autoAgent')>()),
+  autoStartChoice: hooks.autoStart,
+}));
+// The new-chat page's member picker: picks Claude and Codex, Codex leading.
+vi.mock('@/renderer/components/workspace/projectMembers/GuidTeamMembers', () => ({
+  default: ({ onTeamChange }: { onTeamChange: (team: unknown) => void }) => (
+    <span
+      data-testid='fake-pick-members'
+      onClick={() =>
+        onTeamChange({
+          members: [
+            { selectionId: 's1', assistant: { id: 'a-claude', name: 'Claude Code', backend: 'claude' } },
+            { selectionId: 's2', assistant: { id: 'a-codex', name: 'Codex', backend: 'codex' } },
+          ],
+          leaderSelectionId: 's2',
+        })
+      }
+    />
+  ),
+}));
 vi.mock('@/renderer/components/workspace/projectMembers/ConversationTeamButton', () => ({
   default: ({
     conversation,
@@ -410,6 +438,63 @@ describe('improvement workbench start composer', () => {
     renderWorkbench({ request: 'Create an app', requestCategory: 'apps' });
     const input = await screen.findByTestId('inbox-ai-request');
     expect((input.querySelector('textarea') ?? (input as HTMLTextAreaElement)).value).toBe('Create an app');
+  });
+});
+
+describe('improvement start composer: Auto and group chat, as on the new-chat page', () => {
+  const codex = { ...claude, id: 'a-codex', name: 'Codex', agent_id: 'agent-codex', agent: { acp_backend: 'codex' } };
+  beforeEach(() => {
+    hooks.listAssistants.mockResolvedValue([claude, codex]);
+  });
+
+  it('Auto: creates the conversation with the agent Auto chose, marked as Auto, with the rules and its note', async () => {
+    hooks.autoStart.mockResolvedValue({
+      assistant: codex,
+      model: 'gpt',
+      thoughtLevel: 'high',
+      extra: { workbarn_auto: true, workbarn_auto_reason: 'code' },
+      note: 'Dispatcher note',
+      decisionId: 'auto-start-1',
+    });
+    renderWorkbench();
+    fireEvent.click((await screen.findByTestId('inbox-ai-agent')).querySelector('.arco-select-view') as Element);
+    fireEvent.click(await screen.findByText('conversation.auto.option'));
+    await startWith('Fix the inbox');
+    await waitFor(() => expect(sessionStorage.getItem('acp_initial_message_new-conv')).not.toBeNull());
+    expect(hooks.create.mock.calls[0][0]).toMatchObject({
+      assistant: { id: 'a-codex', conversation_overrides: { model: 'gpt', thought_level: 'high' } },
+      extra: { workbarn_improvement: 'workbarn', workbarn_engine: 'codex', workbarn_auto: true },
+    });
+    const { input } = JSON.parse(sessionStorage.getItem('acp_initial_message_new-conv')!) as { input: string };
+    expect(input).toContain('Build-Platform.ps1');
+    expect(input).toContain('Dispatcher note');
+    expect(hooks.request).toHaveBeenCalledWith('autoAdopt', { from: 'auto-start-1', to: 'new-conv' });
+  });
+
+  it('members: starts a group chat in the platform root after the checkpoint, the rules hidden', async () => {
+    hooks.startTeam.mockResolvedValue({ id: 'team-1' });
+    renderWorkbench();
+    fireEvent.click(await screen.findByTestId('fake-pick-members'));
+    await startWith('Redesign the inbox');
+    await waitFor(() => expect(hooks.startTeam).toHaveBeenCalled());
+    expect(hooks.startTeam.mock.calls[0][0]).toMatchObject({
+      conversation: { id: 'new-conv' },
+      userId: 'u1',
+      workspace: INFO.root,
+      members: [
+        { assistantId: 'a-claude', leader: false },
+        { assistantId: 'a-codex', leader: true },
+      ],
+      message: 'Redesign the inbox',
+      context: expect.stringContaining('Build-Platform.ps1'),
+    });
+    expect(hooks.create.mock.calls[0][0].extra.workbarn_improvement).toBe('workbarn');
+    const checkpoint = hooks.request.mock.calls.findIndex(([action]) => action === 'improvementCheckpoint');
+    expect(hooks.request.mock.invocationCallOrder[checkpoint]).toBeLessThan(
+      hooks.startTeam.mock.invocationCallOrder[0]
+    );
+    // The Leader has the first message: the conversation must not send it a second time.
+    expect(sessionStorage.getItem('acp_initial_message_new-conv')).toBeNull();
   });
 });
 
