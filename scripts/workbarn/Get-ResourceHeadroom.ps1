@@ -34,7 +34,7 @@ $ErrorActionPreference = 'Stop'
 $MemStartPct = 20     # keep this share of total RAM available before starting heavy work
 $MemStartMinGB = 4    # ... and never less than this
 $MemRedPct = 10       # available RAM below this share: reduce
-$CommitStartPct = 90  # commit charge / commit limit above this: hold
+$CommitStartPct = 90  # commit charge / highest possible commit limit above this: hold
 $CommitRedPct = 95    # above this: reduce
 $CpuReservePct = 15   # share of logical processors heavy work must leave alone (min 2)
 $CpuStartPct = 85     # whole-machine CPU above this: hold
@@ -74,12 +74,27 @@ $availAfterGB = $availGB - $NeedMemoryGB
   })
 
 $commitGB = $mem.CommittedBytes / 1GB
-$commitLimitGB = $mem.CommitLimit / 1GB
+# Windows shrinks and grows a page file between its two set sizes, so the limit of the moment says little: count what
+# the page files may still grow to, but only as far as the system drive keeps its own start line free. A page file
+# without a set maximum (system-managed) counts as it is now.
+$commitNowGB = $mem.CommitLimit / 1GB
+$sysDrive = $env:SystemDrive
+$diskFreeGB = (Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='{0}'" -f $sysDrive)).FreeSpace / 1GB
+$growGB = 0.0
+if (-not $cs.AutomaticManagedPagefile) {
+  $pageFiles = @(Get-CimInstance Win32_PageFileUsage)
+  foreach ($set in @(Get-CimInstance Win32_PageFileSetting | Where-Object { $_.Name -like "$sysDrive*" })) {
+    $file = $pageFiles | Where-Object { $_.Name -eq $set.Name } | Select-Object -First 1
+    if ($file -and $set.MaximumSize -gt $file.AllocatedBaseSize) { $growGB += ($set.MaximumSize - $file.AllocatedBaseSize) / 1024 }
+  }
+}
+$growGB = [Math]::Min($growGB, [Math]::Max(0.0, $diskFreeGB - $SysDiskStartGB))
+$commitLimitGB = $commitNowGB + $growGB
 $commitAfterPct = ($commitGB + $NeedMemoryGB) / $commitLimitGB * 100
 $commitPct = $commitGB / $commitLimitGB * 100
 [void]$rows.Add([pscustomobject]@{
     Resource = 'commit'
-    Now = ('{0:N1} GB of {1:N1} ({2:N0}%)' -f $commitGB, $commitLimitGB, $commitPct)
+    Now = ('{0:N1} GB of {1:N1} ({2:N0}%), limit now {3:N1}' -f $commitGB, $commitLimitGB, $commitPct, $commitNowGB)
     StartLine = ('<= {0}%' -f $CommitStartPct)
     RedLine = ('> {0}%' -f $CommitRedPct)
     Room = ('{0:N1} GB' -f [Math]::Max(0.0,$commitLimitGB * $CommitStartPct / 100 - $commitGB))
@@ -144,9 +159,6 @@ if ($smi) {
 }
 
 # System drive: the page file lives there, so it backs the commit limit.
-$sysDrive = $env:SystemDrive
-$disk = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='{0}'" -f $sysDrive)
-$diskFreeGB = $disk.FreeSpace / 1GB
 [void]$rows.Add([pscustomobject]@{
     Resource = 'sysdisk'
     Now = ('{0:N0} GB free on {1}' -f $diskFreeGB, $sysDrive)
@@ -168,7 +180,7 @@ if ($Json) {
     needMemoryGB = $NeedMemoryGB
     needVramGB = $NeedVramGB
     memory = [pscustomobject]@{ totalGB = $totalGB; availableGB = $availGB; startLineGB = $memStartGB; redLineGB = $memRedGB; roomGB = [Math]::Max(0.0,$availGB - $memStartGB) }
-    commit = [pscustomobject]@{ usedGB = $commitGB; limitGB = $commitLimitGB; usedPct = $commitPct; startLinePct = $CommitStartPct; redLinePct = $CommitRedPct }
+    commit = [pscustomobject]@{ usedGB = $commitGB; limitGB = $commitLimitGB; limitNowGB = $commitNowGB; usedPct = $commitPct; startLinePct = $CommitStartPct; redLinePct = $CommitRedPct }
     cpu = [pscustomobject]@{ busyPct = $cpuPct; logicalProcessors = $logical; reserveThreads = $cpuReserve; maxHeavyThreads = $cpuMaxHeavy }
     gpus = $gpus
     systemDisk = [pscustomobject]@{ drive = $sysDrive; freeGB = $diskFreeGB; startLineGB = $SysDiskStartGB; redLineGB = $SysDiskRedGB }
