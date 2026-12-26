@@ -171,6 +171,8 @@ function partIds(root: Row): string[] {
   return [root.id, ...(Array.isArray(later) ? later.filter((id): id is string => typeof id === 'string') : [])];
 }
 
+/** Rows looked through for steps that still run. */
+const STEPS_PAGE = 100;
 const SETTLED: ReadonlySet<string> = new Set(['completed', 'error', 'canceled']);
 
 /** One stored message as the phone shows it, or null for what the chat hides. */
@@ -187,17 +189,14 @@ export function phoneMessage(row: MessageRow): PhoneMessage | null {
 }
 
 /**
- * Steps that go on after the reply: sub-agents and background commands. What a running sub-agent does itself is part of
- * it. A stop settles the stored rows, so they do not have to be told apart from older ones.
+ * Steps that go on after the reply: sub-agents and background commands. What a sub-agent does itself is part of it, and
+ * its rows can stay "running" after a stop, which settles only what the agent itself had started.
  */
-export function runningSteps(rows: MessageRow[]): number {
-  const running = rows
+export const runningSteps = (rows: MessageRow[]): number =>
+  rows
     .filter((row) => row.type === 'tool_call')
     .map((row) => object(row.content))
-    .filter((step) => !SETTLED.has(text(step.status)));
-  const calls = new Set(running.map((step) => text(step.call_id)));
-  return running.filter((step) => !calls.has(text(step.parent_call_id))).length;
-}
+    .filter((step) => !SETTLED.has(text(step.status)) && !text(step.parent_call_id)).length;
 
 /** The questions the latest reply ends with; gone once anything was said after it. */
 export function openQuestions(rows: MessageRow[]): AskBlockQuestion[] {
@@ -322,9 +321,13 @@ export class PhoneConversations {
     }
     const processing = current.runtime?.is_processing === true;
     const latest = !before;
-    const [approvals, activity] = latest
-      ? await Promise.all([this.approvals(current), processing ? this.activity(current.id) : ''])
-      : [[], ''];
+    const [approvals, activity, background] = latest
+      ? await Promise.all([
+          this.approvals(current),
+          processing ? this.activity(current.id) : '',
+          processing ? 0 : this.background(root, current),
+        ])
+      : [[], '', 0];
     return {
       ...this.summary(root, current, current.modified_at ?? root.modified_at ?? 0),
       agent: current.assistant?.name ?? '',
@@ -333,10 +336,7 @@ export class PhoneConversations {
       approvals,
       ask: latest && !processing ? openQuestions(rows) : [],
       activity,
-      background:
-        latest && !processing
-          ? (current.runtime?.has_task ? runningSteps(rows) : 0) + (this.deps.parallel?.(root.id) ?? 0)
-          : 0,
+      background,
       canSend: !processing || current.runtime?.supports_midturn_delivery === true,
     };
   }
@@ -615,6 +615,18 @@ export class PhoneConversations {
       const questions = parseQuestions(item.questions);
       return [{ id, title, detail: detail.join('\n'), options, ...(questions.length ? { questions } : {}) }];
     });
+  }
+
+  /** What still runs although the reply is there; without an agent process nothing of it can. */
+  private async background(root: Row, current: Row): Promise<number> {
+    const parallel = this.deps.parallel?.(root.id) ?? 0;
+    if (!current.runtime?.has_task) return parallel;
+    // The chat's own list, which `read` takes, has no tool steps in it.
+    const page = await this.backend(
+      'GET',
+      `/api/conversations/${encodeURIComponent(current.id)}/messages?limit=${STEPS_PAGE}&content_mode=compact`
+    ).catch((): null => null);
+    return parallel + runningSteps((page as MessagePage | null)?.items ?? []);
   }
 
   private async activity(id: string): Promise<string> {

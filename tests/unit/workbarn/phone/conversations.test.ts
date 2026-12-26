@@ -172,11 +172,24 @@ describe('PhoneConversations', () => {
       step('agent', 'running'),
       step('its-command', 'running', 'agent'),
       step('command', 'running'),
-      step('left-behind', 'running', 'done'),
+      // A stop leaves the steps of a sub-agent as they were.
+      step('left-behind', 'running', 'stopped'),
       step('stopped', 'canceled'),
       text('m', 'left', 'STARTED'),
     ];
-    expect(runningSteps(rows)).toBe(3);
+    expect(runningSteps(rows)).toBe(2);
+  });
+
+  it('tells how much still runs once the reply is there', async () => {
+    const step = { id: 's1', type: 'tool_call', content: { call_id: 'c1', status: 'running' } };
+    const idle = backend.answers['/api/conversations/idle'] as { runtime?: object };
+    // As WorkbarnCore: the chat's list leaves tool steps out, so only the full one has them.
+    backend.answers['/api/conversations/idle/messages?limit=100&content_mode=compact'] = { items: [step] };
+    expect((await phone.read('idle')).background).toBe(0);
+    idle.runtime = { has_task: true };
+    expect((await phone.read('idle')).background).toBe(1);
+    idle.runtime = { has_task: true, is_processing: true };
+    expect((await phone.read('idle')).background).toBe(0);
   });
 
   it('reports a backend that is not there', async () => {
