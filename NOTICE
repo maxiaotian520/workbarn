@@ -37,6 +37,9 @@ Modules rewritten independently for Workbarn (MIT License):
   core/crates/workbarn-assets    built-in logo lookup and routes
                                  (the logo images under assets/logos/ are
                                  trademarks of their respective owners)
+  core/crates/workbarn-realtime  WebSocket connections and event fan-out
+  core/crates/workbarn-team-prompts
+                                 role prompts for team mode
 
 "AionUi" and "AionCore" are names of the upstream projects. They are used here
 only to describe where the code comes from. Workbarn is an independent project
