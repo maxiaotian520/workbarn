@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { AppViews } from '@process/services/workbarn/workspace/AppViews';
 import { browserDiscoveryFile, browserEngineMode, browserService } from '@process/services/workbarn/workspace/browser';
 import { browserSessionServer } from '@process/services/workbarn/workspace/browser/sessionServer';
-import { setMemberServer } from '@process/services/workbarn/workspace/mcpHub';
+import { setMemberBrowser, setMemberServer } from '@process/services/workbarn/workspace/mcpHub';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -155,6 +155,19 @@ export function initApplicationBridge(): void {
     };
   };
   setMemberServer((extra, engine) => service.knowledge.memberMemoryServer(extra, engine));
+  // Team members (and Leaders) get the browser when their session starts: their stored connections are rebuilt
+  // from their assistant on every start, so the two places above do not reach them.
+  setMemberBrowser((conversation) => {
+    const attachment = service.knowledge.browserAttachment?.();
+    if (!attachment?.attach) return undefined;
+    const { name, transport } = attachment.server({ group: conversation });
+    return {
+      name,
+      command: String(transport.command),
+      args: (transport.args as unknown[]).map(String),
+      env: (transport.env ?? {}) as Record<string, string>,
+    };
+  });
   service.knowledge.browserCallerLinked = (key, conversationId) => browserService()?.linkCaller(key, conversationId);
   const appViews = new AppViews(service.apps, {
     transcribe: (payload) => service.speech.transcribe(payload),

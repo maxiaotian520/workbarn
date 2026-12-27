@@ -168,6 +168,71 @@ describe('MCP hub', () => {
     expect(memberServers(file, 'member', 'codex')).toEqual([]);
   });
 
+  it('gives team members the browser launcher of their own conversation, unless it is switched off', () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-member-'));
+    folders.push(folder);
+    const file = path.join(folder, 'backend.db');
+    const db = new DatabaseSync(file);
+    db.exec('CREATE TABLE conversations (id TEXT, extra TEXT)');
+    db.exec('CREATE TABLE mcp_servers (name TEXT, enabled INTEGER, deleted_at INTEGER)');
+    const add = db.prepare('INSERT INTO conversations VALUES (?,?)');
+    add.run('member', JSON.stringify({ teamId: 't', slot_id: 's', workspace: 'W:/p' }));
+    add.run('leader', JSON.stringify({ teamId: 't', role: 'leader' }));
+    add.run('ordinary', JSON.stringify({ workspace: 'W:/p' }));
+    db.close();
+    const memory = (): StdioSpec => ({ name: 'memory', command: 'node', args: [], env: {} });
+    const browser = (conversation: string): StdioSpec => ({
+      name: 'workbarn-browser',
+      command: 'node',
+      args: ['browser.js'],
+      env: { WORKBARN_BROWSER_GROUP: conversation },
+    });
+    expect(memberServers(file, 'member', 'claude', memory, browser)).toEqual([memory(), browser('member')]);
+    // The Leader is a team conversation too; without a memory server the browser still comes.
+    expect(memberServers(file, 'leader', 'codex', undefined, browser)).toEqual([browser('leader')]);
+    // Ordinary conversations store theirs.
+    expect(memberServers(file, 'ordinary', 'claude', memory, browser)).toEqual([]);
+    // No launcher (legacy engine, or agents may not control the browser): memory only.
+    expect(memberServers(file, 'member', 'claude', memory, () => undefined)).toEqual([memory()]);
+    const again = new DatabaseSync(file);
+    again.prepare('INSERT INTO mcp_servers VALUES (?,?,NULL)').run('workbarn-browser', 0);
+    again.close();
+    expect(memberServers(file, 'member', 'claude', memory, browser)).toEqual([memory()]);
+  });
+
+  it('hands a never-shared conversation server back for the session to start itself', async () => {
+    const { spec } = fakeServer();
+    const memory = { ...spec, name: 'workbarn_project_memory' };
+    const browser = { ...spec, name: 'workbarn-browser', env: { WORKBARN_BROWSER_GROUP: 'member' } };
+    const hub = new McpHub({
+      claudeServers: () => [],
+      conversationServers: (id) => (id === 'member' ? [memory, browser] : []),
+      excluded: () => new Set(),
+      log: () => {},
+    });
+    hubs.push(hub);
+    await hub.start();
+    const before = process.env.WORKBARN_BROWSER_MCP_URL;
+    // Workbarn's own browser serves the tools: the launcher is per conversation.
+    process.env.WORKBARN_BROWSER_MCP_URL = 'http://127.0.0.1:1/mcp';
+    try {
+      const answer = await fetch(`${hub.baseUrl}/route`, {
+        method: 'POST',
+        body: JSON.stringify({ backend: 'claude', conversation: 'member', servers: [] }),
+      });
+      const routed = (await answer.json()) as { extra: Array<{ name: string }>; spawn: StdioSpec[] };
+      expect(routed.extra.map((row) => row.name)).toEqual(['workbarn_project_memory']);
+      expect(routed.spawn).toEqual([browser]);
+      // The member's own entry of that name wins; other conversations get none.
+      expect(hub.route('claude', [browser], 'member').spawn).toEqual([]);
+      expect(hub.route('claude', [], 'other').spawn).toEqual([]);
+      expect(hub.status().map((row) => row.name)).not.toContain('workbarn-browser');
+    } finally {
+      if (before === undefined) delete process.env.WORKBARN_BROWSER_MCP_URL;
+      else process.env.WORKBARN_BROWSER_MCP_URL = before;
+    }
+  });
+
   it('keeps an excluded always-on connection out', async () => {
     const { spec } = fakeServer();
     const hub = await startHub([], ['shape-viewer'], [{ ...spec, name: 'shape-viewer' }]);
@@ -246,7 +311,7 @@ describe('MCP hub', () => {
       method: 'POST',
       body: JSON.stringify({ backend: 'claude', servers: [{ name: 'x' }] }),
     });
-    expect(await right.json()).toEqual({ routes: {}, extra: [] });
+    expect(await right.json()).toEqual({ routes: {}, extra: [], spawn: [] });
   });
 });
 

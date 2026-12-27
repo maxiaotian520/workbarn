@@ -47,6 +47,10 @@ pub struct RouteResponse {
     /// Extra HTTP servers to add (claude: the user's own config servers, by the same name).
     #[serde(default)]
     pub extra: Vec<ExtraServer>,
+    /// Extra stdio servers the session starts itself (a team member's in-app browser launcher: it
+    /// must know its conversation, so the hub cannot serve one shared copy).
+    #[serde(default)]
+    pub spawn: Vec<SpawnServer>,
 }
 
 #[derive(Debug, Deserialize, PartialEq)]
@@ -55,8 +59,18 @@ pub struct ExtraServer {
     pub url: String,
 }
 
-/// Applies the hub's answer: routed stdio servers become HTTP; extra servers are appended unless a
-/// server of that name is already present (the conversation's own servers win).
+#[derive(Debug, Deserialize, PartialEq)]
+pub struct SpawnServer {
+    pub name: String,
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: HashMap<String, String>,
+}
+
+/// Applies the hub's answer: routed stdio servers become HTTP; extra and spawn servers are appended
+/// unless a server of that name is already present (the conversation's own servers win).
 pub fn apply_routes(servers: &mut Vec<McpServerSpec>, response: RouteResponse) {
     for server in servers.iter_mut() {
         if !matches!(server.transport, McpTransport::Stdio { .. }) {
@@ -73,6 +87,17 @@ pub fn apply_routes(servers: &mut Vec<McpServerSpec>, response: RouteResponse) {
         servers.push(McpServerSpec {
             name: extra.name,
             transport: McpTransport::Http { url: extra.url, headers: Vec::new() },
+        });
+    }
+    for spawn in response.spawn {
+        if spawn.command.trim().is_empty() || servers.iter().any(|server| server.name == spawn.name) {
+            continue;
+        }
+        let mut env: Vec<(String, String)> = spawn.env.into_iter().collect();
+        env.sort();
+        servers.push(McpServerSpec {
+            name: spawn.name,
+            transport: McpTransport::Stdio { command: spawn.command, args: spawn.args, env },
         });
     }
 }
@@ -125,7 +150,13 @@ pub async fn route_through_hub(servers: &mut Vec<McpServerSpec>, backend: &str, 
     };
     match response {
         Ok(response) => {
-            debug!(routed = response.routes.len(), extra = response.extra.len(), backend, "workbarn hub routes");
+            debug!(
+                routed = response.routes.len(),
+                extra = response.extra.len(),
+                spawn = response.spawn.len(),
+                backend,
+                "workbarn hub routes"
+            );
             apply_routes(servers, response);
         }
         Err(error) => warn!(error = %error, "workbarn hub answer unreadable; MCP servers start directly"),
@@ -159,6 +190,7 @@ mod tests {
                 ExtraServer { name: "extra-tools".into(), url: "http://127.0.0.1:1/s/q".into() },
                 ExtraServer { name: "not-routed".into(), url: "http://127.0.0.1:1/s/dup".into() },
             ],
+            spawn: Vec::new(),
         };
         apply_routes(&mut servers, response);
         assert_eq!(
@@ -168,6 +200,35 @@ mod tests {
         assert!(matches!(servers[1].transport, McpTransport::Stdio { .. }), "not routed, not replaced");
         assert_eq!(servers.len(), 4, "extra-tools added; the duplicate name is not");
         assert_eq!(servers[3].name, "extra-tools");
+    }
+
+    #[test]
+    fn spawn_servers_are_added_as_stdio_unless_the_name_is_taken() {
+        let mut servers = vec![stdio("taken")];
+        let response: RouteResponse = serde_json::from_str(
+            r#"{"spawn":[
+                {"name":"workbarn-browser","command":"node","args":["b.js"],"env":{"WORKBARN_BROWSER_GROUP":"conv-1"}},
+                {"name":"taken","command":"other","args":[],"env":{}},
+                {"name":"no-command","command":" "}
+            ]}"#,
+        )
+        .unwrap();
+        apply_routes(&mut servers, response);
+        assert_eq!(servers.len(), 2, "the browser is added; the taken name and the empty command are not");
+        assert_eq!(servers[1].name, "workbarn-browser");
+        assert_eq!(
+            servers[1].transport,
+            McpTransport::Stdio {
+                command: "node".into(),
+                args: vec!["b.js".into()],
+                env: vec![("WORKBARN_BROWSER_GROUP".into(), "conv-1".into())],
+            }
+        );
+        assert_eq!(
+            servers[0].transport,
+            McpTransport::Stdio { command: "node".into(), args: vec!["s.js".into()], env: Vec::new() },
+            "the session's own server of that name wins"
+        );
     }
 
     #[tokio::test]

@@ -31,7 +31,12 @@ import {
 
 /** A stdio MCP server as a CLI would launch it. */
 export type StdioSpec = { name: string; command: string; args: string[]; env: Record<string, string>; cwd?: string };
-export type RouteAnswer = { routes: Record<string, string>; extra: Array<{ name: string; url: string }> };
+export type RouteAnswer = {
+  routes: Record<string, string>;
+  extra: Array<{ name: string; url: string }>;
+  /** Servers the session starts itself, one copy of its own (a team member's in-app browser launcher). */
+  spawn: StdioSpec[];
+};
 export type HubServerState = {
   name: string;
   state: 'starting' | 'running' | 'failed' | 'idle';
@@ -143,7 +148,7 @@ export class McpHub {
       claudeServers: () => StdioSpec[];
       /** Connections every Claude Code and Codex conversation gets, whatever it selected (`mcp-hub.json` `always`). */
       alwaysServers?: () => StdioSpec[];
-      /** Servers this one conversation gets on top of its own (a team member's project memory). */
+      /** Servers this one conversation gets on top of its own (a team member's project memory and browser). */
       conversationServers?: (conversation: string, backend: 'claude' | 'codex') => StdioSpec[];
       /** Server names the user keeps out of the hub. */
       excluded: () => Set<string>;
@@ -191,7 +196,8 @@ export class McpHub {
   /**
    * Which of a session's stdio servers go through the hub, plus the servers the session gets on top: its
    * conversation's own extras and the always-on connections (Claude Code, Codex and Gemini's agy) and, for Claude Code, the user config's own. A session's own server of the
-   * same name wins.
+   * same name wins. A conversation's extra that is never shared (the in-app browser's launcher, which must know its
+   * conversation) or that the user keeps out of the hub is handed back in `spawn`: the session starts its own copy.
    */
   route(backend: string, servers: StdioSpec[], conversation = ''): RouteAnswer {
     const excluded = this.options.excluded();
@@ -199,6 +205,7 @@ export class McpHub {
     const routes: Record<string, string> = {};
     for (const spec of servers) if (shareable(spec.name)) routes[spec.name] = this.urlFor(this.register(spec));
     const extra: RouteAnswer['extra'] = [];
+    const spawn: StdioSpec[] = [];
     const present = new Set(servers.map((spec) => spec.name));
     const add = (specs: StdioSpec[]): void => {
       for (const spec of specs) {
@@ -209,11 +216,19 @@ export class McpHub {
     };
     if (['claude', 'codex', 'antigravity'].includes(backend)) {
       const engine = backend === 'claude' ? 'claude' : 'codex';
-      if (conversation) add(this.options.conversationServers?.(conversation, engine) ?? []);
+      if (conversation) {
+        const own = this.options.conversationServers?.(conversation, engine) ?? [];
+        add(own);
+        for (const spec of own) {
+          if (present.has(spec.name)) continue;
+          present.add(spec.name);
+          spawn.push(spec);
+        }
+      }
       add(this.options.alwaysServers?.() ?? []);
     }
     if (backend === 'claude') add(this.options.claudeServers());
-    return { routes, extra };
+    return { routes, extra, spawn };
   }
 
   /**

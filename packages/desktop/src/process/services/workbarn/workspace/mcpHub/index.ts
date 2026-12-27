@@ -127,33 +127,62 @@ function readConnections(database: string, wanted: string[] | 'all'): StdioSpec[
 }
 
 type MemberServer = (extra: Record<string, unknown>, backend: 'claude' | 'codex') => StdioSpec | undefined;
+/** The in-app browser's launcher for one conversation; none while agents do not get the browser. */
+type MemberBrowser = (conversation: string) => StdioSpec | undefined;
 let memberServer: MemberServer | undefined;
+let memberBrowser: MemberBrowser | undefined;
 
 /** Says which memory server a team member gets (set once the memory service exists; see `memberServers`). */
 export function setMemberServer(server: MemberServer | undefined): void {
   memberServer = server;
 }
 
-/** The servers a team member's session gets on top of its own; none for ordinary conversations, which store theirs. */
+/** Says which browser launcher a team member gets (see `memberServers`). */
+export function setMemberBrowser(browser: MemberBrowser | undefined): void {
+  memberBrowser = browser;
+}
+
+/** The user switched this connection off in Settings → Tools (no row, or no such table, counts as on). */
+function switchedOff(db: DatabaseSync, name: string): boolean {
+  try {
+    const row = db.prepare('SELECT enabled FROM mcp_servers WHERE name=? AND deleted_at IS NULL').get(name);
+    return row !== undefined && Number(row.enabled) === 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The servers a team member's session (its Leader's too) gets on top of its own: the project's memory and the in-app
+ * browser. WorkbarnCore rebuilds a member's connections from its assistant on every start, so they cannot be stored
+ * on the conversation the way ordinary conversations store theirs; none for ordinary conversations. No browser when
+ * the user switched its connection off in the MCP settings.
+ */
 export function memberServers(
   database: string,
   conversation: string,
   backend: 'claude' | 'codex',
-  server: MemberServer | undefined = memberServer
+  server: MemberServer | undefined = memberServer,
+  browser: MemberBrowser | undefined = memberBrowser
 ): StdioSpec[] {
-  if (!server || !fs.existsSync(database)) return [];
+  if ((!server && !browser) || !fs.existsSync(database)) return [];
   try {
     const db = new DatabaseSync(database, { readOnly: true });
     try {
       const row = db.prepare('SELECT extra FROM conversations WHERE id=?').get(conversation);
       const extra = JSON.parse(String(row?.extra ?? '{}')) as Record<string, unknown>;
-      const spec = extra.teamId ? server(extra, backend) : undefined;
-      return spec ? [spec] : [];
+      if (!extra.teamId) return [];
+      const specs: StdioSpec[] = [];
+      const memory = server?.(extra, backend);
+      if (memory) specs.push(memory);
+      const launcher = browser?.(conversation);
+      if (launcher && !switchedOff(db, launcher.name)) specs.push(launcher);
+      return specs;
     } finally {
       db.close();
     }
   } catch (error) {
-    console.warn('[McpHub] team member memory not attached:', (error as Error)?.message);
+    console.warn('[McpHub] team member servers not attached:', (error as Error)?.message);
     return [];
   }
 }
