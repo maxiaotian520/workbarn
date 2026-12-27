@@ -375,14 +375,16 @@ impl ConversationTurnOrchestrator {
             tokio::spawn(async move {
                 if let Err(e) = send_agent.send_message(current_send).await {
                     let failure_message = send_error_display_message(&e);
-                    record_agent_session_failure(
-                        &feedback_service,
-                        &feedback_user_id,
-                        feedback_agent_id.as_deref(),
-                        "session_send_failed",
-                        &failure_message,
-                    )
-                    .await;
+                    if !is_conversation_scoped_failure(e.code()) {
+                        record_agent_session_failure(
+                            &feedback_service,
+                            &feedback_user_id,
+                            feedback_agent_id.as_deref(),
+                            "session_send_failed",
+                            &failure_message,
+                        )
+                        .await;
+                    }
                     let task_status = send_agent.status();
                     let agent_type = send_agent.agent_type();
                     error!(
@@ -812,6 +814,20 @@ fn turn_attempt_error_message(summary: &TurnAttemptSummary) -> Option<String> {
             .unwrap_or(error.message.as_str())
             .to_owned()
     })
+}
+
+/// Failures that say something about ONE conversation (its stored session is gone, it is busy, its context is
+/// full), not about the agent: every other conversation of that agent still works, so they must not mark it offline.
+fn is_conversation_scoped_failure(code: Option<AgentErrorCode>) -> bool {
+    matches!(
+        code,
+        Some(
+            AgentErrorCode::WorkbarnConversationBusy
+                | AgentErrorCode::UserAgentSessionNotFound
+                | AgentErrorCode::UserAgentNoPreviousSession
+                | AgentErrorCode::UserLlmProviderContextTooLarge
+        )
+    )
 }
 
 async fn record_agent_session_failure(

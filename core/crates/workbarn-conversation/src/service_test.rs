@@ -6354,6 +6354,42 @@ async fn send_message_records_agent_availability_feedback_on_send_failure() {
 }
 
 #[tokio::test]
+async fn a_lost_session_of_one_conversation_does_not_mark_the_agent_offline() {
+    let (svc, _broadcaster, _repo, _default_task_mgr) = make_service();
+    let task_mgr = Arc::new(MockTaskManager::new());
+    let feedback = Arc::new(RecordingAvailabilityFeedback::default());
+    svc.with_agent_availability_feedback(feedback.clone());
+
+    let mut create_req = make_create_req();
+    create_req.name = Some("Lost Session Conversation".into());
+    create_req.source = Some(ConversationSource::Workbarn);
+    create_req.extra = json!({
+        "backend": "codex",
+        "agent_id": "agent-feedback-1",
+        "agent_source": "custom",
+        "workspace": ensure_test_workspace_path()
+    });
+    let conv = svc.create("user_1", create_req).await.unwrap();
+
+    let scripted_agent = Arc::new(
+        ScriptedAgent::new(&conv.id, vec![vec![]])
+            .with_status(None)
+            .with_send_error(AgentSendError::from_agent_error(AgentError::not_found(
+                "Session not found: codex thread/resume failed: no rollout found for thread id 0199-dead",
+            ))),
+    );
+    task_mgr.insert_agent(&conv.id, AgentInstance::Mock(scripted_agent));
+
+    let task_mgr_dyn: Arc<dyn IWorkerTaskManager> = task_mgr.clone();
+    svc.send_message("user_1", &conv.id, make_send_req(), &task_mgr_dyn)
+        .await
+        .unwrap();
+    wait_for_turn_released(&svc, &conv.id).await;
+
+    assert_eq!(feedback.failures.lock().unwrap().clone(), vec![]);
+}
+
+#[tokio::test]
 async fn send_message_records_agent_availability_feedback_on_send_success() {
     let (svc, _broadcaster, _repo, _default_task_mgr) = make_service();
     let task_mgr = Arc::new(MockTaskManager::new());

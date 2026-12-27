@@ -2840,6 +2840,12 @@ fn assistant_projection_for_definition(
             .clone()
             .or_else(|| row.last_check_guidance.clone())
     });
+    // One message that failed to send does not make an installed agent unusable (a normal conversation with it is not
+    // refused either), so only a failed check or a missing sign-in keeps it out of a team.
+    let offline_blocks_team = |row: &AgentManagementRow| {
+        matches!(row.status, AgentManagementStatus::Offline)
+            && !(row.installed && row.last_check_error_code.as_deref() == Some("session_send_failed"))
+    };
     let team_block_reason = if !enabled {
         Some("Assistant is disabled.".to_string())
     } else {
@@ -2847,7 +2853,7 @@ fn assistant_projection_for_definition(
             Some(row) if matches!(row.status, AgentManagementStatus::Missing) => {
                 Some("This assistant's agent is not installed.".to_string())
             }
-            Some(row) if matches!(row.status, AgentManagementStatus::Offline) => Some(
+            Some(row) if offline_blocks_team(row) => Some(
                 row.last_check_error_message
                     .clone()
                     .or_else(|| row.last_check_guidance.clone())
@@ -2866,10 +2872,7 @@ fn assistant_projection_for_definition(
         agent_status_message,
         team_selectable: enabled
             && agent_row.is_some_and(|row| {
-                matches!(
-                    row.status,
-                    AgentManagementStatus::Online | AgentManagementStatus::Unchecked
-                ) && row.team_capable
+                !matches!(row.status, AgentManagementStatus::Missing) && !offline_blocks_team(row) && row.team_capable
             }),
         team_block_reason,
         deletable: matches!(source, AssistantSource::User),
@@ -4248,6 +4251,39 @@ mod tests {
         assert_eq!(detail.defaults.skills.mode, "fixed");
         assert!(detail.defaults.skills.value.is_empty());
         assert!(detail.capabilities.default_disabled_builtin_skill_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn one_failed_message_keeps_an_installed_agent_selectable_for_teams() {
+        for (error_code, installed, selectable) in [
+            ("session_send_failed", true, true),
+            ("session_send_failed", false, false),
+            ("auth_required", true, false),
+            ("health_check_failed", true, false),
+        ] {
+            let mut row = mk_agent_row(
+                "agent-codex",
+                "codex",
+                workbarn_api_types::AgentManagementStatus::Offline,
+            );
+            row.installed = installed;
+            row.last_check_error_code = Some(error_code.into());
+            row.last_check_error_message = Some("Session not found".into());
+            let fx = fixture_with_options(FixtureOpts {
+                agent_rows: vec![row],
+                ..Default::default()
+            })
+            .await;
+            insert_generated_definition(&fx, "asstdef-generated-codex", "bare:agent-codex", "agent-codex").await;
+
+            let list = fx.service.list().await.unwrap();
+            let codex = list.iter().find(|assistant| assistant.id == "bare:agent-codex");
+            assert_eq!(
+                codex.is_some_and(|assistant| assistant.team_selectable && assistant.team_block_reason.is_none()),
+                selectable,
+                "{error_code} installed={installed}"
+            );
+        }
     }
 
     #[tokio::test]
