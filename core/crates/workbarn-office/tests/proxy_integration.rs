@@ -1,14 +1,14 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use tokio::io::AsyncWriteExt;
+use tokio::net::TcpListener;
 use workbarn_api_types::WebSocketMessage;
 use workbarn_office::OfficeError;
 use workbarn_office::proxy::{ProxyError, ProxyService};
 use workbarn_office::types::DocType;
 use workbarn_office::watch_manager::{OfficecliWatchManager, ProcessHandle, ProcessSpawner};
 use workbarn_realtime::EventBroadcaster;
-use tokio::io::AsyncWriteExt;
-use tokio::net::TcpListener;
 
 // ---------------------------------------------------------------------------
 // Test infrastructure
@@ -73,10 +73,6 @@ impl ProcessSpawner for HttpMockSpawner {
     async fn is_officecli_installed(&self) -> bool {
         true
     }
-
-    async fn check_update(&self, _doc_type: DocType) -> Result<(), OfficeError> {
-        Ok(())
-    }
 }
 
 struct TcpOnlySpawner;
@@ -101,10 +97,6 @@ impl ProcessSpawner for TcpOnlySpawner {
 
     async fn is_officecli_installed(&self) -> bool {
         true
-    }
-
-    async fn check_update(&self, _doc_type: DocType) -> Result<(), OfficeError> {
-        Ok(())
     }
 }
 

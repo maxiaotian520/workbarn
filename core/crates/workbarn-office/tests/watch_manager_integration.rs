@@ -78,10 +78,6 @@ impl ProcessSpawner for TestSpawner {
     async fn is_officecli_installed(&self) -> bool {
         self.installed.load(Ordering::SeqCst)
     }
-
-    async fn check_update(&self, _doc_type: DocType) -> Result<(), OfficeError> {
-        Ok(())
-    }
 }
 
 struct TestBroadcaster {

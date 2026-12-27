@@ -80,9 +80,6 @@ fn build_test_office_state(
         async fn is_officecli_installed(&self) -> bool {
             false
         }
-        async fn check_update(&self, _doc_type: DocType) -> Result<(), OfficeError> {
-            Ok(())
-        }
     }
 
     struct NoopBroadcaster;
