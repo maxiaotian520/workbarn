@@ -86,8 +86,14 @@ export const PAGE_AGENT_CORE = String.raw`
     return active;
   }
 
-  function shown(el) {
-    return !el.checkVisibility || el.checkVisibility();
+  /**
+   * Whether an element lets its content show. checkVisibility() says no for every display:contents element, because it
+   * has no box of its own; what is inside it (whole feeds on sites built from web components) is on the page all the same.
+   */
+  function shown(el, options) {
+    if (!el.checkVisibility || el.checkVisibility(options)) return true;
+    const style = getComputedStyle(el);
+    return style.display === 'contents' && (!(options && options.visibilityProperty) || style.visibility === 'visible');
   }
   /** A page on no window has no viewport: everything lays out at zero size, so sizes say nothing there. */
   function noViewport() {
@@ -95,14 +101,15 @@ export const PAGE_AGENT_CORE = String.raw`
   }
   function visible(el) {
     if (!el.isConnected) return false;
-    if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true }))
+    if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true })) {
+      // No box of its own: it is visible when something in it is.
+      if (getComputedStyle(el).display === 'contents')
+        for (let i = 0; i < el.children.length; i++) if (visible(el.children[i])) return true;
       return false;
+    }
     if (noViewport()) return true;
     const rect = el.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) return true;
-    if (getComputedStyle(el).display === 'contents')
-      for (let i = 0; i < el.children.length; i++) if (visible(el.children[i])) return true;
-    return false;
+    return rect.width > 0 && rect.height > 0;
   }
   // A page on no window has no viewport; since its engine keeps parked pages drawing it still calls itself visible.
   function notShown() {

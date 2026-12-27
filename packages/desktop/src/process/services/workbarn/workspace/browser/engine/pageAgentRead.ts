@@ -103,7 +103,7 @@ export const PAGE_AGENT_READ = String.raw`
     const el = node;
     const tag = el.localName;
     if (DROP[tag] || t.attr(el, 'aria-hidden') === 'true') return '';
-    if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true })) return '';
+    if (!t.shown(el, { visibilityProperty: true })) return '';
     switch (tag) {
       case 'br':
         return '\n';

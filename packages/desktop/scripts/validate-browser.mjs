@@ -162,6 +162,15 @@ function pages(state) {
        document.getElementById('change').onclick = () => { document.getElementById('status').textContent = 'Status: changed by click ' + (++n); };
        document.getElementById('ask').onclick = () => { document.getElementById('asked').textContent = 'Asked: ' + confirm('Really continue?'); };`
     ),
+    '/boxless': page(
+      'Boxless',
+      `<x-feed><div style="display:contents"><article><h2>Slotted post title</h2><button>Upvote post</button></article></div></x-feed>
+<div style="display:none"><div style="display:contents"><p>secret-none</p></div></div>
+<div style="display:contents;visibility:hidden">secret-hidden<p>secret-hidden-child</p></div>
+<script>customElements.define('x-feed', class extends HTMLElement {
+  connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = '<div style="display:contents"><slot></slot></div>'; }
+});</script>`
+    ),
     '/late': page(
       'Late',
       '<h1>Late button</h1><div id="slot"></div><p id="out">nothing yet</p>',
@@ -767,6 +776,18 @@ export async function harness(lib, dir) {
     await core.closeGroup('user');
     return 'not listed, not readable, not closable';
   });
+
+  await check(
+    '22 extra: content inside display:contents elements is read and listed, hidden content is not',
+    async () => {
+      await go('/boxless');
+      const read = await call('browser_read');
+      expect(read.text.includes('Slotted post title'), read.text.slice(0, 400));
+      const listed = await call('browser_snapshot');
+      expect(listed.text.includes('Upvote post'), listed.text.slice(0, 400));
+      expect(!/secret-/.test(read.text + listed.text), `hidden text shown: ${read.text}`);
+    }
+  );
 
   await check('18 extra: an agent reaches the tools through the launcher (env, then discovery file)', async () => {
     const endpoint = await lib.startBrowserMcpServer({
