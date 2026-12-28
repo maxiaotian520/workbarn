@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  openQuestions,
-  PhoneConversations,
-  phoneMessage,
-  runningSteps,
-} from '@process/services/workbarn/phone/conversations';
+import { PhoneConversations } from '@process/services/workbarn/phone/conversations';
+import { openQuestions, phoneMessage, runningSteps } from '@process/services/workbarn/phone/rows';
 import { startBackend } from './phoneBackend';
 
 const text = (id: string, position: string, content: string, at = 1) => ({

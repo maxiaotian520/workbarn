@@ -343,6 +343,26 @@ describe('Paseo connector', () => {
     expect(await answered('Go')).toEqual({ text: 'Go' });
   });
 
+  it('names the members of a group chat where each begins to speak, and offers only them', async () => {
+    const row = entrance.chat('c1', 'Existing');
+    row.messages = [
+      { id: 'm1', role: 'user', text: 'Hi', createdAt: 1 },
+      { id: 'm2', role: 'assistant', text: 'One', from: 'Codex', createdAt: 2 },
+      { id: 'm3', role: 'assistant', text: 'Two', from: 'Codex', createdAt: 3 },
+      { id: 'm4', role: 'assistant', text: 'Three', from: 'Claude', createdAt: 4 },
+    ];
+    const members = [
+      { id: 'slot-1', name: 'Codex', backend: 'codex', models: [] },
+      { id: 'slot-2', name: 'Claude', backend: 'claude', models: [] },
+    ];
+    entrance.setups.set('c1', { ...entrance.plain, agent: 'slot-1', model: '', effort: '', agents: members });
+    const configOptions = await load();
+    expect(text('agent_message_chunk')).toBe('**Codex：**\n\nOne|Two|**Claude：**\n\nThree');
+    expect(configOptions[0].options.map((option) => option.value)).toEqual(['slot-1|', 'slot-2|']);
+    await set('model', 'slot-2|');
+    expect(await answered('Go')).toEqual({ text: 'Go', agent: 'slot-2', model: '', effort: '' });
+  });
+
   it('gives a wide table as a list once it is complete', async () => {
     const row = entrance.chat('c1', 'Existing');
     await load();

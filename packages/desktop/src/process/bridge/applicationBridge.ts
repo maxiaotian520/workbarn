@@ -220,6 +220,8 @@ export function initApplicationBridge(): void {
     stopOthers: (rootId, currentId) => stopConversationAgents(rootId, true, currentId),
     parallel: countLiveTasks,
     t: (key, options) => String(i18n.t(key, options)),
+    transcribe: async (audio, mimeType) =>
+      (await service.speech.transcribe({ audio: audio.toString('base64'), mimeType })).text,
     language: () => i18n.language || 'zh-CN',
     enabled: {
       get: async () => (await ProcessConfig.get('phoneRemote.enabled')) === true,

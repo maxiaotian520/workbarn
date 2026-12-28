@@ -43,6 +43,8 @@ export type PhoneMessage = {
   role: 'user' | 'assistant' | 'notice';
   text: string;
   createdAt: number;
+  /** In a group chat: the member who wrote it. */
+  from?: string;
 };
 
 /** An action the agent wants the user to allow. */

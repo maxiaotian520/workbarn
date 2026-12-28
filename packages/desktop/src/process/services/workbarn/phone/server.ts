@@ -11,7 +11,8 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { PHONE_MESSAGE_MAX, type PhoneDevice, type PhoneErrorCode } from '@/common/types/phoneRemote';
 import { DEVICE_IDLE_MS, type PhoneAccess } from './access';
-import { PhoneError, readAnswers, type PhoneConversations } from './conversations';
+import { readAnswers, type PhoneConversations } from './conversations';
+import { PhoneError } from './rows';
 
 const COOKIE = 'workbarn_phone';
 const BODY_MAX = 128 * 1024;

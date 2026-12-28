@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PhoneConversations, type PhoneConversationDeps } from '@process/services/workbarn/phone/conversations';
-import { readChoice } from '@process/services/workbarn/phone/turnChoice';
+import { readChoice } from '@process/services/workbarn/phone/choice/turnChoice';
 import { startBackend } from './phoneBackend';
 
 const select = (category: string, currentValue: string, values: string[], names = values) => ({

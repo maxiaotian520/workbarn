@@ -1,16 +1,10 @@
+import { catchUpText, DIRECT_NOTE } from '@/common/chat/agentHandOff';
 import { buildEditedInput } from '@renderer/hooks/editResend/editedTurns';
 import { messageText } from '@renderer/hooks/editResend/useEditResend';
 import type { GroupMember } from './groupRound';
 import type { GroupItem } from './timelineItems';
 
-/** Intro of the conversation history a member receives the first time it is addressed in the group. */
-export const JOINED_CONVERSATION_INTRO =
-  'You were added to an existing conversation with the user. Below is that conversation so far, for context only:';
-
-/** Every direct message in the group conversation: the member addressed answers, it does not coordinate. */
-export const DIRECT_NOTE =
-  'The user is talking to you directly in a group conversation with your teammates. Answer the user yourself. ' +
-  'Do not delegate, create tasks, spawn agents or message teammates unless the user asks you to involve them.';
+export { CATCH_UP_INTRO, CATCH_UP_LIMIT, DIRECT_NOTE, JOINED_CONVERSATION_INTRO } from '@/common/chat/agentHandOff';
 
 type Handoff = { context: string; delivered: string[] };
 const key = (teamId: string): string => `workbarn.teamHandoff.${teamId}`;
@@ -55,20 +49,8 @@ export function directMemberInput(teamId: string, slotId: string, input: string)
   return withHandoff(teamId, slotId, buildEditedInput(input, DIRECT_NOTE));
 }
 
-/** Intro of the group messages a member missed since it last took part. */
-export const CATCH_UP_INTRO =
-  'Shared group chat record: these are the messages in this group conversation since you last took part, which you ' +
-  'have not seen. Treat them as what everyone in the chat already knows; answer the request above.';
-/**
- * Hidden catch-up is capped so a long absence cannot flood the member's context; the newest messages win. A single
- * answer (e.g. a full research report the others are asked to review) must fit whole, or reviewers see it cut off.
- */
-export const CATCH_UP_LIMIT = 48_000;
-const LINE_LIMIT = 24_000;
-
 const sameMember = (a: GroupMember, b: GroupMember): boolean =>
   a.slotId === b.slotId && a.conversationId === b.conversationId;
-const clipLine = (text: string): string => (text.length > LINE_LIMIT ? `${text.slice(0, LINE_LIMIT)}…` : text);
 
 /**
  * The group messages `member` has not seen: everything the user said to other members and every other member's
@@ -100,25 +82,16 @@ export function catchUpContext(
     if (item.at <= lastOwn) continue;
     if (item.kind === 'user' && !sameMember(item.to, member)) {
       const text = messageText(item.message);
-      if (text) lines.push(`User → ${item.to.name}: ${clipLine(text)}`);
+      if (text) lines.push(`User → ${item.to.name}: ${text}`);
     } else if (item.kind === 'reply' && !sameMember(item.from, member) && item.message.type === 'text') {
       const text = messageText(item.message);
-      if (text) lines.push(`${item.from.name}: ${clipLine(text)}`);
+      if (text) lines.push(`${item.from.name}: ${text}`);
     } else if (item.kind === 'scheduled' && !sameMember(item.to, member)) {
       const text = item.messages.map(messageText).findLast(Boolean);
-      if (text) lines.push(`${item.to.name} (scheduled task "${item.name}"): ${clipLine(text)}`);
+      if (text) lines.push(`${item.to.name} (scheduled task "${item.name}"): ${text}`);
     }
   }
-  if (!lines.length) return '';
-  const kept: string[] = [];
-  let size = 0;
-  for (let index = lines.length - 1; index >= 0; index--) {
-    size += lines[index].length + 2;
-    if (size > CATCH_UP_LIMIT && kept.length) break;
-    kept.unshift(lines[index]);
-  }
-  const omitted = kept.length < lines.length ? '(Earlier messages omitted.)\n\n' : '';
-  return `${CATCH_UP_INTRO}\n\n${omitted}${kept.join('\n\n')}`;
+  return catchUpText(lines);
 }
 
 /** Adds the member's missed group messages as hidden context; slash commands go out bare. */

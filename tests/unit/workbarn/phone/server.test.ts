@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PhoneAccess } from '@process/services/workbarn/phone/access';
-import { PhoneError, type PhoneConversations } from '@process/services/workbarn/phone/conversations';
+import type { PhoneConversations } from '@process/services/workbarn/phone/conversations';
+import { PhoneError } from '@process/services/workbarn/phone/rows';
 import { deviceName, PhoneServer } from '@process/services/workbarn/phone/server';
 
 type Reply = { status: number; headers: http.IncomingHttpHeaders; body: string };

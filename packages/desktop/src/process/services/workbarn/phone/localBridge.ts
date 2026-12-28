@@ -9,18 +9,15 @@ import fs from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { PHONE_MESSAGE_MAX } from '@/common/types/phoneRemote';
-import {
-  PhoneError,
-  readAnswers,
-  type FolderConversation,
-  type PhoneApps,
-  type PhoneConversations,
-} from './conversations';
+import { readAnswers, type FolderConversation, type PhoneApps, type PhoneConversations } from './conversations';
 import { inboxAccountId, type PhoneMessages } from './messages';
-import { readChoice } from './turnChoice';
+import { readChoice } from './choice/turnChoice';
+import { PhoneError } from './rows';
 
 const WATCH_MS = 20_000;
 const BODY_MAX = 128 * 1024;
+/** A recording: as much as the chat window's microphone takes. */
+const AUDIO_MAX = 25 * 1024 * 1024;
 const STATUS: Partial<Record<PhoneError['code'], number>> = {
   unauthorized: 401,
   forbidden: 403,
@@ -30,12 +27,17 @@ const STATUS: Partial<Record<PhoneError['code'], number>> = {
   invalid: 400,
 };
 
+/** The words of a recording; `mimeType` says how it was recorded. */
+export type Transcribe = (audio: Buffer, mimeType: string) => Promise<string>;
+
 export type LocalBridgeOptions = {
   conversations: PhoneConversations;
   /** The rows of the Messages page. */
   messages?: PhoneMessages;
   /** The registered apps. */
   apps?: PhoneApps;
+  /** Turns a recording into text with Workbarn's own speech engine. */
+  transcribe?: Transcribe;
   /** `{ "enabled": true }`, written by the user's setup; the bridge is off without it. */
   switchFile: string;
   /** Address and secret of the running bridge, for the program that connects to it. */
@@ -154,6 +156,24 @@ export class LocalBridge {
     return rows.map((row) => ({ ...row, account: row.account && inboxAccountId(row.account) }));
   }
 
+  /**
+   * Voice input of the phone. Paseo hands a recording to a speech service as OpenAI's is asked: a form with a `file`,
+   * answered with `{ text }`. A GET tells whether there is one here.
+   */
+  private async dictated(request: IncomingMessage): Promise<{ text: string } | { ready: boolean }> {
+    const { transcribe } = this.options;
+    if (!transcribe) throw new PhoneError('notFound');
+    if (request.method === 'GET') return { ready: true };
+    if (request.method !== 'POST') throw new PhoneError('notFound');
+    const body = await readBytes(request, AUDIO_MAX);
+    const headers = { 'content-type': request.headers['content-type'] ?? '' };
+    const form = await new Response(new Uint8Array(body), { headers }).formData().catch((): null => null);
+    const file = form?.get('file');
+    if (!(file instanceof Blob) || !file.size) throw new PhoneError('invalid');
+    const mimeType = file.type.startsWith('audio/') ? file.type : 'audio/wav';
+    return { text: await transcribe(Buffer.from(await file.arrayBuffer()), mimeType) };
+  }
+
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<unknown> {
     // A web page can reach loopback too; browsers name themselves with Origin, and a renamed host is not this address.
     if (request.headers.origin || `http://${request.headers.host ?? ''}` !== this.origin)
@@ -166,6 +186,7 @@ export class LocalBridge {
     if (request.method === 'GET' && url.pathname === '/agents') return conversations.agents();
     if (request.method === 'GET' && url.pathname === '/apps')
       return (this.options.apps?.list() ?? []).map(({ id, name }) => ({ id, name }));
+    if (url.pathname === '/audio/transcriptions') return this.dictated(request);
     const item = /^\/inbox(?:\/(accounts|(?:mail|account)-[0-9a-f]{24}))?$/.exec(url.pathname);
     if (item && messages && request.method === 'GET') {
       const [, about = ''] = item;
@@ -224,16 +245,21 @@ function reply(response: ServerResponse, status: number, value: unknown): void {
   response.end(JSON.stringify(value));
 }
 
-async function readBody(request: IncomingMessage): Promise<Record<string, unknown>> {
+async function readBytes(request: IncomingMessage, max: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request) {
     size += (chunk as Buffer).length;
-    if (size > BODY_MAX) throw new PhoneError('invalid');
+    if (size > max) throw new PhoneError('invalid');
     chunks.push(chunk as Buffer);
   }
+  return Buffer.concat(chunks);
+}
+
+async function readBody(request: IncomingMessage): Promise<Record<string, unknown>> {
+  const body = await readBytes(request, BODY_MAX);
   try {
-    const value: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    const value: unknown = JSON.parse(body.toString('utf8') || '{}');
     if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
   } catch {
     // Answered below.

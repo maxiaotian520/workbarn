@@ -7,21 +7,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import {
-  parseAskBlock,
-  stripTaskMarker,
-  stripWorkbarnContext,
-  type AppChatContext,
-  type AskBlockQuestion,
-  type InstalledApp,
-} from '@/common/platformTypes';
+import { parseAskBlock, type AppChatContext, type AskBlockQuestion, type InstalledApp } from '@/common/platformTypes';
 import type {
   PhoneApproval,
   PhoneConversation,
   PhoneConversationState,
   PhoneConversationView,
-  PhoneErrorCode,
-  PhoneMessage,
 } from '@/common/types/phoneRemote';
 import {
   buildEditedInput,
@@ -29,19 +20,44 @@ import {
   carriedPermission,
   continueWith,
   HANDOFF_CHARS,
+  JOINED_CONVERSATION_INTRO,
   SWITCH_INTRO,
 } from '@/common/chat/agentHandOff';
 import { isFollowed, type TaskEntry } from '@process/startup/taskLoop';
 import { endAgent } from '../auto/workerSession';
-import { AUTO_CHOICE, shownSettings, type AgentChoice, type AgentSettings, type PhoneAgent } from './agents';
-import { liveSettings, storedSettings } from './sessionSettings';
-import { isAuto, TurnChooser, type Answering, type AutoRouting, type PhoneChoice, type TurnPlan } from './turnChoice';
+import {
+  AUTO_CHOICE,
+  agentSettings,
+  shownSettings,
+  type AgentChoice,
+  type AgentSettings,
+  type PhoneAgent,
+} from './choice/agents';
+import { liveSettings, storedSettings } from './choice/sessionSettings';
+import {
+  isAuto,
+  TurnChooser,
+  type Answering,
+  type AutoRouting,
+  type PhoneChoice,
+  type TurnPlan,
+} from './choice/turnChoice';
 
-export class PhoneError extends Error {
-  constructor(readonly code: PhoneErrorCode) {
-    super(code);
-  }
-}
+import { GroupChats, type Group, type GroupMember, type GroupPage } from './groupChat';
+import {
+  object,
+  openQuestions,
+  partIds,
+  PhoneError,
+  phoneMessage,
+  rootOf,
+  runningSteps,
+  text,
+  type Json,
+  type MessagePage,
+  type MessageRow,
+  type Row,
+} from './rows';
 
 /** The answers of a request body: the chosen labels per question, or null to dismiss the questions. */
 export function readAnswers(value: unknown): string[][] | null {
@@ -88,57 +104,23 @@ export type PhoneConversationDeps = {
   onCreated?: (body: unknown, response: unknown) => void;
 };
 
-type Json = Record<string, unknown>;
-type Row = {
-  id: string;
-  name?: string;
-  status?: string;
-  modified_at?: number;
-  created_at?: number;
-  assistant?: { id?: string; name?: string; backend?: string } | null;
-  source?: string | null;
-  extra?: Json | null;
-  runtime?: {
-    /** The agent is running, also when it has nothing to do. */
-    has_task?: boolean;
-    is_processing?: boolean;
-    pending_confirmations?: number;
-    turn_id?: string | null;
-    supports_midturn_delivery?: boolean;
-  } | null;
-};
-type MessageRow = {
-  id: string;
-  type?: string;
-  position?: string;
-  hidden?: boolean;
-  created_at?: number;
-  content?: unknown;
-};
-type MessagePage = { items?: MessageRow[]; oldest_cursor?: string | null; has_more_before?: boolean };
-
 const LIST_FETCH = 200;
-/** Conversations looked through for those about a mail, chat or account, and for those of an app. */
+/** Conversations looked through for the whole list, and for those about a mail, chat or account. */
 const MESSAGE_FETCH = 1000;
 /** Messages of each part that an agent taking over is given (the text is cut to HANDOFF_CHARS). */
 const HANDOFF_FETCH = 200;
 const LIST_MAX = 40;
-/** A program on this computer sorts the list into groups, so it is given more of it. */
-const FOLDER_LIST_MAX = 100;
+/** A program on this computer keeps a list of its own, so it is given all that Workbarn's sidebar has. */
+const FOLDER_LIST_MAX = 300;
 const PAGE = 30;
 /** Parts looked through for one page: a conversation continued by many agents has short parts. */
 const PAGE_PARTS = 6;
 const REQUEST_MS = 20_000;
 
-const object = (value: unknown): Json =>
-  value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {};
-const text = (value: unknown): string => (typeof value === 'string' ? value : '');
-
-/** Chats about one mail or chat message live on the Messages page; team chats and workers have their own views. */
-const isShown = (row: Row): boolean => {
-  const inbox = text(object(row.extra).workbarn_inbox);
-  return isFollowed(row) && (inbox === '' || inbox === 'all');
-};
+/** Workers have their own views, and what a member of a group chat writes, also a removed one, is part of that chat. */
+const isOwn = (row: Row): boolean => isFollowed(row) && !object(row.extra).workbarn_former_team_id;
+/** Chats about one mail or chat message live on the Messages page. */
+const isShown = (row: Row): boolean => isOwn(row) && !messageOf(row);
 /** The mail or chat the conversation is about, by its key; empty for every other conversation. */
 const messageOf = (row: Row): string => {
   const inbox = text(object(row.extra).workbarn_inbox);
@@ -164,6 +146,8 @@ export type ConversationSetup = Required<PhoneChoice> & {
   /** The agent and model answering now, in words. */
   by: string;
   reason: string;
+  /** In a group chat its members, the only ones that can answer there. */
+  agents?: AgentChoice[];
 };
 export type NewConversation = {
   /** Empty: a general chat, or with `group` one of the Messages assistant's. */
@@ -187,7 +171,14 @@ const totalOf = (row: Row): string => {
   return extra.workbarn_inbox_total === true ? text(extra.workbarn_inbox_account) : '';
 };
 const appOf = (row: Row): string => text(object(row.extra).workbarn_app);
-const rootOf = (row: Row): string => text(object(row.extra).workbarn_thread) || row.id;
+
+/** The next place in a list of parts. */
+type PartPage = { rows: MessageRow[]; older: string };
+/** What an id of the phone stands for. */
+type Opened = { group: Group | null; root: Row; current: Row };
+
+/** An agent as a choice: how Workbarn starts it stays here. */
+const offered = ({ joined: _joined, yolo: _yolo, login: _login, ...agent }: PhoneAgent): AgentChoice => agent;
 
 const isAutoThread = (root: Row): boolean => object(root.extra).workbarn_auto === true;
 /** As created; `PhoneConversations.now` knows what was changed since. */
@@ -201,57 +192,25 @@ const createdWith = (row: Row): Answering => {
   };
 };
 
-/** Root first: switching agents continues a conversation in a new part (see renderer `agentThread`). */
-function partIds(root: Row): string[] {
-  const later = object(root.extra).workbarn_thread_parts;
-  return [root.id, ...(Array.isArray(later) ? later.filter((id): id is string => typeof id === 'string') : [])];
-}
-
 /** Rows looked through for steps that still run. */
 const STEPS_PAGE = 100;
-const SETTLED: ReadonlySet<string> = new Set(['completed', 'error', 'canceled']);
-
-/** One stored message as the phone shows it, or null for what the chat hides. */
-export function phoneMessage(row: MessageRow): PhoneMessage | null {
-  if (row.hidden) return null;
-  const content = object(row.content);
-  const raw = text(content.content);
-  const base = { id: row.id, createdAt: row.created_at ?? 0 };
-  if (row.type === 'tips')
-    return content.type === 'error' && raw.trim() ? { ...base, role: 'notice', text: raw.trim() } : null;
-  if (row.type !== 'text') return null;
-  const shown = (row.position === 'right' ? stripWorkbarnContext(raw) : stripTaskMarker(raw)).trim();
-  return shown ? { ...base, role: row.position === 'right' ? 'user' : 'assistant', text: shown } : null;
-}
-
-/**
- * Steps that go on after the reply: sub-agents and background commands. What a sub-agent does itself is part of it, and
- * its rows can stay "running" after a stop, which settles only what the agent itself had started.
- */
-export const runningSteps = (rows: MessageRow[]): number =>
-  rows
-    .filter((row) => row.type === 'tool_call')
-    .map((row) => object(row.content))
-    .filter((step) => !SETTLED.has(text(step.status)) && !text(step.parent_call_id)).length;
-
-/** The questions the latest reply ends with; gone once anything was said after it. */
-export function openQuestions(rows: MessageRow[]): AskBlockQuestion[] {
-  const last = rows.findLast((row) => row.type === 'text' && !row.hidden && text(object(row.content).content).trim());
-  if (!last || last.position === 'right') return [];
-  return parseAskBlock(text(object(last.content).content))?.questions ?? [];
-}
-
 /** What a paired phone can do with conversations, on top of the local backend. Nothing else is reachable. */
 export class PhoneConversations {
   private readonly chooser: TurnChooser;
+  private readonly groups: GroupChats;
 
   constructor(private readonly deps: PhoneConversationDeps) {
     this.chooser = new TurnChooser((method, endpoint) => this.backend(method, endpoint), deps.auto);
+    this.groups = new GroupChats({
+      backend: (method, endpoint, body) => this.backend(method, endpoint, body),
+      prepare: deps.prepare,
+      database: deps.database,
+    });
   }
 
   /** The agents and models a message can be sent to. */
   async agents(): Promise<AgentChoice[]> {
-    return (await this.chooser.agents()).map(({ joined: _joined, yolo: _yolo, login: _login, ...agent }) => agent);
+    return (await this.chooser.agents()).map(offered);
   }
 
   /**
@@ -262,13 +221,18 @@ export class PhoneConversations {
     const live = current.runtime?.has_task
       ? await this.backend('POST', `/api/conversations/${current.id}/runtime/ensure`, {}).catch((): null => null)
       : null;
-    const stored = this.deps.database ? storedSettings(this.deps.database, current.id) : {};
-    return { ...createdWith(current), ...stored, ...liveSettings(live) };
+    return { ...createdWith(current), ...this.stored(current.id), ...liveSettings(live) };
+  }
+
+  private stored(id: string): AgentSettings {
+    return this.deps.database ? storedSettings(this.deps.database, id) : {};
   }
 
   /** What the conversation is set to, for a program that shows it. */
   async setup(id: string): Promise<ConversationSetup> {
-    const { root, current } = await this.open(id);
+    const opened = await this.open(id);
+    if (opened.group) return this.groupSetup(opened.group);
+    const { root, current } = opened;
     const extra = object(current.extra);
     const now = await this.now(current);
     const agent = await this.chooser.find(now.agentId || now.backend).catch((): undefined => undefined);
@@ -293,13 +257,9 @@ export class PhoneConversations {
     return Array.isArray(data.items) ? (data.items as Row[]) : [];
   }
 
-  /** The recent conversations, and every one of an app: those are few and must not fall behind the busy projects. */
+  /** Every conversation, for a program that keeps a list of its own. */
   async listForGroups(): Promise<FolderConversation[]> {
-    const rows = await this.latest(MESSAGE_FETCH);
-    return this.folders(
-      rows.filter((row, index) => index < LIST_FETCH || appOf(row)),
-      FOLDER_LIST_MAX
-    );
+    return this.folders(await this.latest(MESSAGE_FETCH), FOLDER_LIST_MAX);
   }
 
   /** The list with each conversation's folder, for a program on this computer; the phone page is not told paths. */
@@ -315,28 +275,49 @@ export class PhoneConversations {
       const at = row.modified_at || row.created_at || 0;
       newest.set(rootOf(row), Math.max(newest.get(rootOf(row)) ?? 0, at));
     }
+    const chats = await this.groups.all().catch((error: unknown): Group[] => {
+      // The other conversations are shown all the same.
+      console.warn('[PhoneRemote] The group chats could not be read:', error);
+      return [];
+    });
+    const groups = new Map(chats.filter(({ root }) => !messageOf(root)).map((group) => [group.root.id, group]));
+    const written = new Map(found.map((row) => [row.id, row]));
+    for (const [id, group] of groups) {
+      const rows = group.members.map((member) => written.get(member.conversationId)).filter((row) => row !== undefined);
+      newest.set(id, Math.max(...rows.map((row) => row.modified_at || row.created_at || 0), 0) || group.updatedAt);
+    }
     const roots = [...newest].toSorted((a, b) => b[1] - a[1]).slice(0, max);
+    // The list has no live state; only a row that is not finished is worth asking about.
+    const live = (row: Row): Promise<Row> | Row =>
+      row.status === 'finished' ? row : this.conversation(row.id).catch(() => row);
     const views = await Promise.all(
       roots.map(async ([id, updatedAt]): Promise<FolderConversation | null> => {
+        const group = groups.get(id);
+        if (group) {
+          const rows = group.members.map((member) => written.get(member.conversationId));
+          const state = this.groupState(group, await Promise.all(rows.filter((row) => row !== undefined).map(live)));
+          return this.placed(group.root, state, updatedAt);
+        }
         // An old conversation that a new agent continues: its root may lie beyond the rows that were read.
         const root = known.get(id) ?? (await this.conversation(id).catch((): null => null));
         if (!root || !isShown(root)) return null;
         const last = partIds(root).at(-1)!;
-        const row = known.get(last) ?? root;
-        // The list has no live state; only a row that is not finished is worth asking about.
-        const live = row.status === 'finished' ? row : await this.conversation(last).catch(() => row);
-        const extra = object(root.extra);
-        return {
-          ...this.summary(root, live, updatedAt),
-          workspace: text(extra.workspace),
-          group: groupOf(extra),
-          app: appOf(root),
-          account: text(extra.workbarn_inbox_account),
-          total: totalOf(root) !== '',
-        };
+        return this.placed(root, this.state(await live(known.get(last) ?? { ...root, id: last })), updatedAt);
       })
     );
     return views.filter((view) => view !== null);
+  }
+
+  private placed(root: Row, state: PhoneConversationState, updatedAt: number): FolderConversation {
+    const extra = object(root.extra);
+    return {
+      ...this.summary(root, state, updatedAt),
+      workspace: text(extra.workspace),
+      group: groupOf(extra),
+      app: appOf(root),
+      account: text(extra.workbarn_inbox_account),
+      total: totalOf(root) !== '',
+    };
   }
 
   /** The conversation about each mail or chat that has one (the latest one), by the message's key. */
@@ -361,9 +342,8 @@ export class PhoneConversations {
     return found;
   }
 
-  async read(id: string, before = ''): Promise<PhoneConversationView> {
-    const { root, current } = await this.open(id);
-    const parts = partIds(root);
+  /** One page of a conversation's parts; `before` as `older` of the page after it. */
+  private async partPage(parts: string[], before = ''): Promise<PartPage> {
     const separator = before.indexOf('|');
     let index = before ? parts.indexOf(before.slice(0, separator)) : parts.length - 1;
     if (index < 0 || (before && separator < 0)) throw new PhoneError('invalid');
@@ -388,17 +368,25 @@ export class PhoneConversations {
       }
       if (!older || rows.filter((row) => phoneMessage(row)).length >= PAGE / 2) break;
     }
+    return { rows, older };
+  }
+
+  async read(id: string, before = ''): Promise<PhoneConversationView> {
+    const opened = await this.open(id);
+    if (opened.group) return this.readGroup(opened.group, before);
+    const { root, current } = opened;
+    const { rows, older } = await this.partPage(partIds(root), before);
     const processing = current.runtime?.is_processing === true;
     const latest = !before;
     const [approvals, activity, background] = latest
       ? await Promise.all([
           this.approvals(current),
           processing ? this.activity(current.id) : '',
-          processing ? 0 : this.background(root, current),
+          processing ? 0 : this.background(current, this.deps.parallel?.(root.id)),
         ])
       : [[], '', 0];
     return {
-      ...this.summary(root, current, current.modified_at ?? root.modified_at ?? 0),
+      ...this.summary(root, this.state(current), current.modified_at ?? root.modified_at ?? 0),
       agent: current.assistant?.name ?? '',
       messages: rows.map(phoneMessage).filter((message) => message !== null),
       older,
@@ -412,7 +400,9 @@ export class PhoneConversations {
 
   /** Sends a message; `choice` changes who answers it and how, from this message on. */
   async send(id: string, content: string, choice: PhoneChoice = {}): Promise<void> {
-    const { root, current } = await this.open(id);
+    const opened = await this.open(id);
+    if (opened.group) return this.sendToGroup(opened.group, content, choice);
+    const { root, current } = opened;
     const picks = Boolean(choice.agent || choice.model || choice.effort);
     const note = messageOf(root) ? FROM_PHONE : '';
     if (current.runtime?.is_processing) {
@@ -490,24 +480,12 @@ export class PhoneConversations {
    */
   private async handOff(root: Row, current: Row, agent: PhoneAgent, plan: TurnPlan, content: string): Promise<void> {
     const parts = partIds(root);
-    const pages = await Promise.all(
-      parts.map((part) => this.backend('GET', `/api/conversations/${part}/messages?limit=${HANDOFF_FETCH}`))
-    );
-    const turns = pages
-      .flatMap((page) => (page as MessagePage | null)?.items ?? [])
-      .map(phoneMessage)
-      .filter((message) => message !== null && message.role !== 'notice')
-      .toSorted((a, b) => a.createdAt - b.createdAt)
-      .map(({ role, text: said }) => ({
-        role: role === 'user' ? ('user' as const) : ('assistant' as const),
-        text: said,
-      }));
     const previous = object(current.extra);
     const { settings } = plan;
     const { extra, mcpIds } = continueWith(previous, root.id, agent.backend, settings.model);
     const before = await this.chooser.find(createdWith(current).agentId);
     const permission = carriedPermission(text(previous.session_mode) || undefined, before?.yolo, agent.yolo);
-    const said = hiddenNotes(buildTranscriptHint(turns, HANDOFF_CHARS, SWITCH_INTRO), plan.note);
+    const said = hiddenNotes(await this.transcript(parts, SWITCH_INTRO), plan.note);
     // What the first agent was given out of sight (a mail, an app's rules) is not in what was said.
     const hidden = await this.startingContext(object(root.extra), said);
     const id = await this.make(
@@ -522,6 +500,23 @@ export class PhoneConversations {
     );
     await this.note(root.id, { workbarn_thread_parts: [...parts.slice(1), id] });
     await this.start(id, buildEditedInput(content, hidden));
+  }
+
+  /** What was said in these parts, for an agent that was not there. */
+  private async transcript(parts: string[], intro: string): Promise<string> {
+    const pages = await Promise.all(
+      parts.map((part) => this.backend('GET', `/api/conversations/${part}/messages?limit=${HANDOFF_FETCH}`))
+    );
+    const turns = pages
+      .flatMap((page) => (page as MessagePage | null)?.items ?? [])
+      .map(phoneMessage)
+      .filter((message) => message !== null && message.role !== 'notice')
+      .toSorted((a, b) => a.createdAt - b.createdAt)
+      .map(({ role, text: said }) => ({
+        role: role === 'user' ? ('user' as const) : ('assistant' as const),
+        text: said,
+      }));
+    return buildTranscriptHint(turns, HANDOFF_CHARS, intro);
   }
 
   /** What an agent that begins to work in such a conversation is told out of sight; `more` goes with it. */
@@ -636,7 +631,9 @@ export class PhoneConversations {
   }
 
   async stop(id: string): Promise<void> {
-    const { root, current } = await this.open(id);
+    const opened = await this.open(id);
+    if (opened.group) return this.groups.stop(opened.group);
+    const { root, current } = opened;
     // First, so the follow-up does not start the agent again when this turn ends.
     this.deps.stopFollowing(current.id);
     // As the stop button on the computer: the reply and everything it started.
@@ -648,13 +645,12 @@ export class PhoneConversations {
 
   /** Only an option of a request that is still open is passed on; the phone cannot make one up. */
   async approve(id: string, approvalId: string, value: string): Promise<void> {
-    const { current } = await this.open(id);
-    const request = (await this.approvals(current)).find((row) => row.id === approvalId);
+    const { request, conversation } = await this.asked(id, approvalId);
     if (!request || request.questions) throw new PhoneError('gone');
     if (!request.options.some((option) => option.value === value)) throw new PhoneError('invalid');
     await this.backend(
       'POST',
-      `/api/conversations/${current.id}/confirmations/${encodeURIComponent(approvalId)}/confirm`,
+      `/api/conversations/${conversation}/confirmations/${encodeURIComponent(approvalId)}/confirm`,
       {
         msg_id: '',
         data: { value },
@@ -665,41 +661,177 @@ export class PhoneConversations {
 
   /** `answers` holds the chosen labels per question, in order; null dismisses the questions. */
   async answer(id: string, approvalId: string, answers: string[][] | null): Promise<void> {
-    const { current } = await this.open(id);
-    const questions = (await this.approvals(current)).find((row) => row.id === approvalId)?.questions;
+    const { request, conversation } = await this.asked(id, approvalId);
+    const questions = request?.questions;
     if (!questions) throw new PhoneError('gone');
     if (answers && (answers.length !== questions.length || answers.some((labels) => !labels.length)))
       throw new PhoneError('invalid');
     await this.backend(
       'POST',
-      `/api/conversations/${current.id}/asks/${encodeURIComponent(approvalId)}/answer`,
+      `/api/conversations/${conversation}/asks/${encodeURIComponent(approvalId)}/answer`,
       answers
         ? { answers: questions.map((row, index) => ({ question: row.question, labels: answers[index] })) }
         : { decline: true }
     );
   }
 
-  /** The conversation the phone names (always a root it was shown) and the part that is live now. */
-  private async open(id: string): Promise<{ root: Row; current: Row }> {
-    const root = await this.conversation(id);
-    const isOpen = this.deps.messageContext ? isFollowed(root) : isShown(root);
-    if (!isOpen || rootOf(root) !== root.id) throw new PhoneError('notFound');
+  /** An open request of the conversation (in a group chat: of any member), and the backend conversation that has it. */
+  private async asked(id: string, approvalId: string): Promise<{ request?: PhoneApproval; conversation: string }> {
+    const opened = await this.open(id);
+    const rows = opened.group ? await this.rowsOf(opened.group) : [opened.current];
+    for (const row of rows) {
+      // oxlint-disable-next-line no-await-in-loop -- nearly always only one member asks
+      const request = (await this.approvals(row)).find((one) => one.id === approvalId);
+      if (request) return { request, conversation: row.id };
+    }
+    return { conversation: '' };
+  }
+
+  /** The conversation the phone names (always a root it was shown) and the part that is live now, or its group chat. */
+  private async open(id: string): Promise<Opened> {
+    const root = await this.conversation(id).catch((error: unknown): null => {
+      if (error instanceof PhoneError && error.code === 'notFound') return null;
+      throw error;
+    });
+    const isAllowed = root && (this.deps.messageContext !== undefined || !messageOf(root));
+    if (!root || isAllowed) {
+      const group = await this.groups.find(id, root);
+      if (group) return { group, root: group.root, current: group.root };
+    }
+    if (!root || !isAllowed || !isOwn(root) || rootOf(root) !== root.id) throw new PhoneError('notFound');
     const last = partIds(root).at(-1)!;
-    return { root, current: last === root.id ? root : await this.conversation(last) };
+    return { group: null, root, current: last === root.id ? root : await this.conversation(last) };
+  }
+
+  private rowsOf(group: Group): Promise<Row[]> {
+    return Promise.all(group.members.map((member) => this.conversation(member.conversationId)));
+  }
+
+  private groupState(group: Group, rows: Row[]): PhoneConversationState {
+    const states = rows.map((row) => this.state(row));
+    if (group.members.some((member) => member.pending) || states.includes('approval')) return 'approval';
+    return states.includes('running') ? 'running' : 'idle';
+  }
+
+  private async readGroup(group: Group, before: string): Promise<PhoneConversationView> {
+    const { root, parts } = group;
+    const latest = !before;
+    const chat: GroupPage = GroupChats.owns(before) ? await this.groups.page(group, before) : { items: [], older: '' };
+    const shown = chat.items.filter((item) => item.kind !== 'asked');
+    // Where the members' messages begin, the conversation the chat grew out of goes on backwards.
+    let earlier: PartPage = { rows: [], older: chat.older };
+    if (!GroupChats.owns(before)) earlier = await this.partPage(parts, before);
+    else if (!chat.older && parts.length)
+      earlier = shown.length < PAGE / 2 ? await this.partPage(parts) : { rows: [], older: `${parts.at(-1)}|` };
+    const rows = await this.rowsOf(group);
+    const busy = rows.filter((row) => row.runtime?.is_processing);
+    // Replies that grow side by side could not be told apart: with several members at work each is shown when it is done.
+    const growing = new Set(
+      busy.length > 1
+        ? busy.map((row) => chat.items.findLast((item) => item.member.conversationId === row.id)?.message.id)
+        : []
+    );
+    const [approvals, activity, background] = latest
+      ? await Promise.all([
+          Promise.all(rows.map((row) => this.approvals(row))),
+          busy.length ? this.activity(busy[0].id) : '',
+          busy.length ? [] : Promise.all(rows.map((row) => this.background(row))),
+        ])
+      : [[], '', []];
+    const nameOf = (id: string): string => group.members.find((member) => member.conversationId === id)?.name ?? '';
+    return {
+      ...this.summary(root, this.groupState(group, rows), Math.max(...rows.map((row) => row.modified_at ?? 0))),
+      agent: group.members.map((member) => member.name).join(' · '),
+      messages: [
+        ...earlier.rows.map(phoneMessage).filter((message) => message !== null),
+        ...shown
+          .filter((item) => item.kind === 'user' || !growing.has(item.message.id))
+          .map(({ kind, member, phase, message }) => ({
+            ...message,
+            ...(kind === 'reply'
+              ? {
+                  from: [member.name, phase && this.deps.t(`update.workbarn.groupPhase_${phase}`)]
+                    .filter(Boolean)
+                    .join(' · '),
+                }
+              : {}),
+          })),
+      ],
+      older: earlier.older,
+      approvals: approvals.flatMap((list, index) =>
+        list.map((approval) => ({ ...approval, title: `${nameOf(rows[index].id)}: ${approval.title}` }))
+      ),
+      ask: latest && !busy.length ? openQuestions([...earlier.rows, ...shown.map((item) => item.row)]) : [],
+      activity: activity && `${nameOf(busy[0].id)}: ${activity}`,
+      background: background.reduce((sum, count) => sum + count, 0),
+      // A member at work takes it in when it can.
+      canSend: true,
+    };
+  }
+
+  /** The agent a member is, as a choice in this chat. */
+  private async memberAgent(member: GroupMember): Promise<PhoneAgent | undefined> {
+    return this.chooser.find(member.agent).catch((): undefined => undefined);
+  }
+
+  private async groupSetup(group: Group): Promise<ConversationSetup> {
+    const { items } = await this.groups.page(group);
+    const member = this.groups.talkingTo(group, items);
+    const [row, lead, agents] = await Promise.all([
+      this.conversation(member.conversationId),
+      this.leadOf(group),
+      Promise.all(
+        group.members.map(async (one): Promise<AgentChoice> => {
+          const agent = await this.memberAgent(one);
+          return { ...(agent ? offered(agent) : { backend: '', models: [] }), id: one.slotId, name: one.name };
+        })
+      ),
+    ]);
+    const agent = await this.memberAgent(member);
+    const now = { ...createdWith(row), ...this.stored(row.id) };
+    const shown = agent ? shownSettings(agent, now.model, now.effort) : now;
+    const model = agent?.models.find((one) => one.id === shown.model)?.name;
+    return {
+      agent: member.slotId,
+      model: shown.model ?? '',
+      effort: shown.effort ?? '',
+      search: object(lead.extra).workbarn_strong_search === true,
+      by: [member.name, model].filter(Boolean).join(' · '),
+      reason: '',
+      agents,
+    };
+  }
+
+  /** The switches of a group chat are kept on its lead's conversation. */
+  private leadOf({ members }: Group): Promise<Row> {
+    return this.conversation((members.find((member) => member.lead) ?? members[0]).conversationId);
+  }
+
+  private async sendToGroup(group: Group, content: string, choice: PhoneChoice): Promise<void> {
+    const member = await this.groups.addressed(group, content, isAuto(choice) ? undefined : choice.agent);
+    const settings = choice.model || choice.effort ? await this.memberAgent(member) : undefined;
+    if (choice.search !== undefined) {
+      const lead = await this.leadOf(group);
+      if (choice.search !== (object(lead.extra).workbarn_strong_search === true))
+        await this.note(lead.id, { workbarn_strong_search: choice.search });
+    }
+    await this.groups.wake(group);
+    if (settings) await this.groups.set(group, member, agentSettings(settings, choice));
+    await this.groups.send(group, member, content, () => this.transcript(group.parts, JOINED_CONVERSATION_INTRO));
   }
 
   private async conversation(id: string): Promise<Row> {
     return (await this.backend('GET', `/api/conversations/${encodeURIComponent(id)}`)) as Row;
   }
 
-  private summary(root: Row, current: Row, updatedAt: number): PhoneConversation {
+  private summary(root: Row, state: PhoneConversationState, updatedAt: number): PhoneConversation {
     const extra = object(root.extra);
     const workspace = text(extra.workspace);
     let project = '';
     if (extra.workbarn_inbox) project = this.deps.t('desk.source.inbox');
     else if (extra.workbarn_improvement) project = this.deps.t('desk.source.improvement');
     else if (workspace) project = this.deps.projectName(workspace);
-    return { id: root.id, title: text(root.name).trim(), project, state: this.state(current), updatedAt };
+    return { id: root.id, title: text(root.name).trim(), project, state, updatedAt };
   }
 
   private state(row: Row): PhoneConversationState {
@@ -726,8 +858,7 @@ export class PhoneConversations {
   }
 
   /** What still runs although the reply is there; without an agent process nothing of it can. */
-  private async background(root: Row, current: Row): Promise<number> {
-    const parallel = this.deps.parallel?.(root.id) ?? 0;
+  private async background(current: Row, parallel = 0): Promise<number> {
     if (!current.runtime?.has_task) return parallel;
     // The chat's own list, which `read` takes, has no tool steps in it.
     const page = await this.backend(

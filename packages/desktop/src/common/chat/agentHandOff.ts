@@ -125,3 +125,39 @@ export function carriedPermission(
 ): string | undefined {
   return previousMode && previousYolo && previousMode === previousYolo && nextYolo ? nextYolo : undefined;
 }
+
+/** Intro of the conversation history a member receives the first time it is addressed in the group. */
+export const JOINED_CONVERSATION_INTRO =
+  'You were added to an existing conversation with the user. Below is that conversation so far, for context only:';
+
+/** Every direct message in the group conversation: the member addressed answers, it does not coordinate. */
+export const DIRECT_NOTE =
+  'The user is talking to you directly in a group conversation with your teammates. Answer the user yourself. ' +
+  'Do not delegate, create tasks, spawn agents or message teammates unless the user asks you to involve them.';
+
+/** Intro of the group messages a member missed since it last took part. */
+export const CATCH_UP_INTRO =
+  'Shared group chat record: these are the messages in this group conversation since you last took part, which you ' +
+  'have not seen. Treat them as what everyone in the chat already knows; answer the request above.';
+/**
+ * Hidden catch-up is capped so a long absence cannot flood the member's context; the newest messages win. A single
+ * answer (e.g. a full research report the others are asked to review) must fit whole, or reviewers see it cut off.
+ */
+export const CATCH_UP_LIMIT = 48_000;
+const LINE_LIMIT = 24_000;
+const clipLine = (text: string): string => (text.length > LINE_LIMIT ? `${text.slice(0, LINE_LIMIT)}…` : text);
+
+/** The hidden record of the messages in `lines` (one per message, oldest first); '' when there are none. */
+export function catchUpText(lines: string[]): string {
+  if (!lines.length) return '';
+  const rows = lines.map(clipLine);
+  const kept: string[] = [];
+  let size = 0;
+  for (let index = lines.length - 1; index >= 0; index--) {
+    size += rows[index].length + 2;
+    if (size > CATCH_UP_LIMIT && kept.length) break;
+    kept.unshift(rows[index]);
+  }
+  const omitted = kept.length < lines.length ? '(Earlier messages omitted.)\n\n' : '';
+  return `${CATCH_UP_INTRO}\n\n${omitted}${kept.join('\n\n')}`;
+}

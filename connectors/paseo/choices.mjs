@@ -63,10 +63,10 @@ const modelIn = (agents, choice) => {
   return agent && modelsOf(agent, choice).find((model) => model.id === choice.model);
 };
 
-/** ACP `configOptions` for a choice. */
-export function configOptions(agents, choice) {
+/** ACP `configOptions` for a choice; `auto`: whether Workbarn can choose who answers. */
+export function configOptions(agents, choice, auto = agents !== BASIC_AGENTS) {
   const models = [
-    ...(agents === BASIC_AGENTS
+    ...(!auto
       ? []
       : [
           {

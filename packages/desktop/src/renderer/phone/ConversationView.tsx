@@ -156,8 +156,11 @@ const ConversationView: React.FC<Props> = ({ id, onBack, onRefused }) => {
             {t('phone.older')}
           </Button>
         )}
-        {messages.map((message) => (
+        {messages.map((message, index) => (
           <div key={message.id} className={styles[message.role]} dir='auto' data-role={message.role}>
+            {message.from && message.from !== messages[index - 1]?.from && (
+              <div className='text-12px text-t-secondary'>{message.from}</div>
+            )}
             <MessageBody message={message} />
           </div>
         ))}

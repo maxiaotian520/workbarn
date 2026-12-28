@@ -183,6 +183,8 @@ class Session {
     this.asked = new Set();
     this.questions = '';
     this.activity = '';
+    /** In a group chat: the member whose words Paseo was given last. */
+    this.speaker = '';
     /** Background work the user was told of. */
     this.told = 0;
     this.turn = null;
@@ -283,7 +285,7 @@ class Session {
   }
 
   options() {
-    return configOptions(this.agents, this.choice);
+    return this.isGroup ? configOptions(this.agents, this.choice, false) : configOptions(this.agents, this.choice);
   }
 
   /** What Workbarn has the conversation set to; a pick that was not sent yet stays. */
@@ -291,13 +293,16 @@ class Session {
     if (!this.conversation) return;
     const setup = await workbarn('GET', `/conversations/${this.conversation}/setup`).catch(() => null);
     if (!setup || this.closed) return;
-    const { reason, by, ...choice } = setup;
+    const { reason, by, agents: members, ...choice } = setup;
+    // In a group chat only its members can answer; they come and go at the computer.
+    const others = members && JSON.stringify(members) !== JSON.stringify(this.agents);
+    if (members) Object.assign(this, { agents: members, isGroup: true });
     // Auto says whom it chose, as the tag in the chat does.
     if (this.turn && choice.agent === 'auto' && by && `${by}${reason}` !== this.answeredBy) {
       this.answeredBy = `${by}${reason}`;
       this.step(`Auto 选了 ${by}${reason ? `：${reason}` : ''}`);
     }
-    if (this.picked.size || JSON.stringify(choice) === JSON.stringify(this.choice)) return;
+    if (this.picked.size || (!others && JSON.stringify(choice) === JSON.stringify(this.choice))) return;
     this.choice = choice;
     if (tell) this.tellOptions();
   }
@@ -372,7 +377,11 @@ class Session {
       changed = true;
       // While a message from Paseo is being answered, Paseo drops other user messages: those are shown as a quote.
       const quote = mine && this.turn && !everything;
-      const added = grows ? text.slice(before.length) : text;
+      // A member is named where it begins to speak.
+      const { from = '' } = message;
+      const name = !mine && from && from !== this.speaker ? `**${from}：**\n\n` : '';
+      this.speaker = from;
+      const added = name + (grows ? text.slice(before.length) : text);
       update(this.id, {
         sessionUpdate: mine && !quote ? 'user_message_chunk' : 'agent_message_chunk',
         messageId: before === undefined || grows ? message.id : `${message.id}-${text.length}`,

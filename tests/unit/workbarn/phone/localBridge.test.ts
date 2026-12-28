@@ -11,6 +11,7 @@ let folder: string;
 let backend: Awaited<ReturnType<typeof startBackend>>;
 let bridge: LocalBridge;
 const onCreated = vi.fn();
+const transcribe = vi.fn(async (_audio: Buffer, _mimeType: string) => '你好 Codex');
 const chatContext = vi.fn(() => ({ mcp: ['Desk '], permission: 'auto' as const, context: 'APP RULES', missing: [] }));
 const apps = { list: () => [{ id: 'app_1', name: 'Lab', workspace: folder }], chatContext };
 const switchFile = () => path.join(folder, 'bridge.json');
@@ -39,7 +40,9 @@ beforeEach(async () => {
     ],
   });
   onCreated.mockClear();
+  transcribe.mockClear();
   bridge = new LocalBridge({
+    transcribe,
     switchFile: switchFile(),
     sessionFile: sessionFile(),
     apps,
@@ -123,7 +126,7 @@ describe('LocalBridge', () => {
     expect((await call('/inbox/accounts')).status).toBe(404);
   });
 
-  it('lists an app conversation however many newer ones there are', async () => {
+  it('lists every conversation however many newer ones there are', async () => {
     const row = (id: string, extra: object) => ({ id, name: id, status: 'finished', modified_at: 5, extra });
     const newer = Array.from({ length: 200 }, (_, index) => row(`n${index}`, { workbarn_thread: 'n0' }));
     const old = [row('old-app', { workspace: folder, workbarn_app: 'app_1' }), row('old', { workspace: folder })];
@@ -133,7 +136,27 @@ describe('LocalBridge', () => {
     expect(rows.map(({ id, app }) => [id, app])).toEqual([
       ['n0', ''],
       ['old-app', 'app_1'],
+      ['old', ''],
     ]);
+  });
+
+  it('turns a recording into text the way a speech service of OpenAI is asked', async () => {
+    await bridge.start();
+    const send = (form: FormData, authorization = `Bearer ${session().secret}`) =>
+      fetch(`${session().url}/audio/transcriptions`, { method: 'POST', headers: { authorization }, body: form });
+    const form = new FormData();
+    form.set('model', 'workbarn');
+    // Longer than any message may be.
+    form.set('file', new Blob([new Uint8Array(300_000).fill(7)]), 'audio.wav');
+    expect(await (await send(form)).json()).toEqual({ text: '你好 Codex' });
+    expect(transcribe.mock.calls[0][0]).toHaveLength(300_000);
+    expect(transcribe.mock.calls[0][1]).toBe('audio/wav');
+    expect(await (await call('/audio/transcriptions')).json()).toEqual({ ready: true });
+    expect((await send(new FormData())).status).toBe(400);
+    expect((await send(new FormData(), 'Bearer guess')).status).toBe(401);
+    transcribe.mockRejectedValueOnce(new Error('STT_LOCAL_NOT_INSTALLED'));
+    expect((await send(form)).status).toBe(502);
+    expect(transcribe).toHaveBeenCalledTimes(2);
   });
 
   it('refuses a wrong secret, web pages and other host names', async () => {

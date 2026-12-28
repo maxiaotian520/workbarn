@@ -7,8 +7,9 @@
 import { createHash } from 'node:crypto';
 import { inboxContext, mailChatName, mailContext, type MailKind } from '@/common/chat/mailPrompt';
 import type { InboxAccount, InboxMessage, InboxMessageDetail, InboxState } from '@/common/platformTypes';
-import { PhoneError, type PhoneConversations } from './conversations';
-import type { PhoneChoice } from './turnChoice';
+import type { PhoneConversations } from './conversations';
+import { PhoneError } from './rows';
+import type { PhoneChoice } from './choice/turnChoice';
 
 /** Rows of one account at most; the Messages page itself keeps about as many chats. */
 const ACCOUNT_MAX = 100;
