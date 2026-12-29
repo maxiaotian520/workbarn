@@ -74,7 +74,8 @@ vi.mock('@/renderer/pages/team/hooks/TeamTabsContext', () => ({
 
 import GroupChatPane from '@/renderer/pages/team/groupChat/GroupChatPane';
 import { getSendBoxDraftHook } from '@/renderer/hooks/chat/useSendBoxDraft';
-import { rememberTeamSource } from '@/renderer/pages/team/groupChat/teamSource';
+import { directInput } from '@/common/chat/agentHandOff';
+import { readTeamSource, rememberTeamSource } from '@/renderer/pages/team/groupChat/teamSource';
 import {
   readMutedSlots,
   readQuotaMutedSlots,
@@ -331,6 +332,39 @@ describe('a muted member', () => {
     await waitFor(() => expect(mocks.decorate).toBeDefined());
     expect(mocks.decorate!('next question')).toContain('muted by the user for now: Claude Code 2');
     expect(mocks.decorate!('/compact')).toBe('/compact');
+  });
+});
+
+describe('a message to one member while group chat is off', () => {
+  const directPane = (teamId: string) =>
+    render(
+      <GroupChatPane
+        team={{ id: teamId } as never}
+        renderMemberChat={(_assistant, group) => {
+          mocks.decorate = group.inputDecorator;
+          return group.messageSlot;
+        }}
+      />
+    );
+
+  it('asks that member to answer itself, also when nothing is recorded about the team', async () => {
+    directPane('team-unknown');
+    await waitFor(() => expect(mocks.decorate).toBeDefined());
+    expect(mocks.decorate!('What is the size limit?')).toBe(directInput('What is the size limit?'));
+    expect(mocks.decorate!('/compact')).toBe('/compact');
+  });
+
+  it('finds the conversation the team continues by its stored link when the app storage is empty', async () => {
+    mocks.listConversations.mockImplementation(async () => ({
+      items: [
+        { id: 'c-root', name: 'Printer', created_at: 1, extra: { workbarn_team_id: 'team-linked' } },
+        { id: 'c-else', name: 'Printer', created_at: 2, extra: { workbarn_team_id: 'team-other' } },
+      ],
+    }));
+    directPane('team-linked');
+    await waitFor(() => expect(mocks.feedIds).toContain('c-root'));
+    expect(mocks.feedIds).not.toContain('c-else');
+    expect(readTeamSource('team-linked')).toEqual({ conversationId: 'c-root', name: 'Printer' });
   });
 });
 

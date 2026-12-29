@@ -135,6 +135,14 @@ export const DIRECT_NOTE =
   'The user is talking to you directly in a group conversation with your teammates. Answer the user yourself. ' +
   'Do not delegate, create tasks, spawn agents or message teammates unless the user asks you to involve them.';
 
+/**
+ * Every message the user sends to one member, from whichever view or page. Without the note a Leader follows its role
+ * ("hand the work to teammates") and the others answer although the user did not turn group chat on. Slash commands go
+ * out bare.
+ */
+export const directInput = (input: string): string =>
+  input.trimStart().startsWith('/') ? input : buildEditedInput(input, DIRECT_NOTE);
+
 /** Intro of the group messages a member missed since it last took part. */
 export const CATCH_UP_INTRO =
   'Shared group chat record: these are the messages in this group conversation since you last took part, which you ' +

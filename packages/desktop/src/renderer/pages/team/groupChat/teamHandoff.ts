@@ -1,4 +1,4 @@
-import { catchUpText, DIRECT_NOTE } from '@/common/chat/agentHandOff';
+import { catchUpText, directInput } from '@/common/chat/agentHandOff';
 import { buildEditedInput } from '@renderer/hooks/editResend/editedTurns';
 import { messageText } from '@renderer/hooks/editResend/useEditResend';
 import type { GroupMember } from './groupRound';
@@ -45,8 +45,7 @@ export function withHandoff(teamId: string, slotId: string, input: string): stri
 
 /** A message the user sends straight to one member: answer directly, with the earlier conversation if it is new. */
 export function directMemberInput(teamId: string, slotId: string, input: string): string {
-  if (input.trimStart().startsWith('/')) return input;
-  return withHandoff(teamId, slotId, buildEditedInput(input, DIRECT_NOTE));
+  return withHandoff(teamId, slotId, directInput(input));
 }
 
 const sameMember = (a: GroupMember, b: GroupMember): boolean =>

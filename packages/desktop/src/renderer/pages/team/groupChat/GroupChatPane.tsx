@@ -28,6 +28,7 @@ import {
   noteLatestAutoDecision,
   requestAutoDecision,
 } from '@/renderer/components/agentThread/autoAgent';
+import { linkedTeamIdOf } from '@/renderer/pages/conversation/GroupedHistory/utils/linkedTeam';
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
 import type { BackgroundStep } from '@/renderer/components/layout/Navigation/BackgroundActivity/activityStore';
 import { useMembersBackgroundSteps } from '../utils/membersBackgroundSteps';
@@ -60,7 +61,7 @@ import {
   type GroupItem,
 } from './timelineItems';
 import { autoMember, catchUpContext, directMemberInput, withCatchUp, withHandoff } from './teamHandoff';
-import { formerMembersOf, readTeamSource, type TeamSource } from './teamSource';
+import { formerMembersOf, readTeamSource, rememberTeamSource, type TeamSource } from './teamSource';
 
 export type GroupSend = (payload: { input: string; files: ChatFileRef[] }) => Promise<void>;
 /** Renders the chosen member's chat (header with its model / effort, send box) around the group timeline. */
@@ -102,17 +103,29 @@ async function loadSourceParts(source: TeamSource): Promise<SourcePart[]> {
 type FormerRow = { slotId: string; conversationId: string; name: string; backend: string };
 
 /**
- * Members removed from the team: the backend keeps their conversations (marked with the team), so what they said
- * stays in the group's record. Each is named after its own agent.
+ * What the stored conversations say about the team. `former`: members removed from it; the backend keeps their
+ * conversations (marked with the team), so what they said stays in the group's record, each named after its own agent.
+ * `source`: the conversation the team continues, by the link stored on it. The app's own storage records that too, but
+ * it can be empty (another computer, cleared storage, storage that could not be opened), so it is recorded again.
  */
-async function loadFormerMembers(teamId: string, currentIds: ReadonlySet<string>): Promise<FormerRow[]> {
+async function loadTeamRecord(
+  teamId: string,
+  currentIds: ReadonlySet<string>
+): Promise<{ former: FormerRow[]; source?: TeamSource }> {
   const result = await ipcBridge.database.getUserConversations.invoke({ limit: 10000 });
   const rows: TChatConversation[] = Array.isArray(result?.items) ? result.items : [];
   const byId = new Map(rows.map((row) => [row.id, row]));
-  return formerMembersOf(rows, teamId, currentIds).map((former) => {
-    const part = partOf(byId.get(former.conversationId)!);
-    return { slotId: former.slotId, conversationId: former.conversationId, name: part.name, backend: part.backend };
+  const former = formerMembersOf(rows, teamId, currentIds).map((member) => {
+    const part = partOf(byId.get(member.conversationId)!);
+    return { slotId: member.slotId, conversationId: member.conversationId, name: part.name, backend: part.backend };
   });
+  let source = readTeamSource(teamId);
+  const root = source ? undefined : rows.find((row) => linkedTeamIdOf(row) === teamId && !currentIds.has(row.id));
+  if (root) {
+    source = { conversationId: root.id, name: root.name };
+    rememberTeamSource(teamId, source);
+  }
+  return { former, source };
 }
 
 /** A failed automatic leader change is tried again after this long. */
@@ -206,12 +219,12 @@ export default function GroupChatPane({
     [members, mutedSet]
   );
   const memberIdsKey = members.map((member) => member.conversationId).join(',');
-  const { data: formerRows } = useSWR(['groupFormerMembers', team.id, memberIdsKey], () =>
-    loadFormerMembers(team.id, new Set(memberIdsKey.split(',').filter(Boolean)))
+  const { data: record } = useSWR(['groupTeamRecord', team.id, memberIdsKey], () =>
+    loadTeamRecord(team.id, new Set(memberIdsKey.split(',').filter(Boolean)))
   );
   const formerAssistants = useMemo(
     (): TeamAssistant[] =>
-      (formerRows ?? []).map((row) => ({
+      (record?.former ?? []).map((row) => ({
         slot_id: row.slotId,
         conversation_id: row.conversationId,
         role: 'teammate',
@@ -220,10 +233,11 @@ export default function GroupChatPane({
         status: 'idle',
         context_reset: { supported: false, availability: 'unsupported' },
       })),
-    [formerRows, t]
+    [record, t]
   );
   const formerMembers = useMemo(() => formerAssistants.map(toGroupMember), [formerAssistants]);
-  const source = useMemo(() => readTeamSource(team.id), [team.id]);
+  const recordedSource = useMemo(() => readTeamSource(team.id), [team.id]);
+  const source = recordedSource ?? record?.source;
   const { data: loadedParts } = useSWR(source ? ['groupSourceParts', team.id, source.conversationId] : null, () =>
     loadSourceParts(source!)
   );
@@ -500,11 +514,11 @@ export default function GroupChatPane({
 
   /**
    * A message sent straight to one member (group chat off): the member also gets the group messages it has not seen
-   * (one shared record), is told who is muted, and in a conversation that gained members answers you itself.
+   * (one shared record), is told who is muted, and answers you itself instead of handing the work to teammates.
    */
   const directInputFor = useCallback(
     (assistant: TeamAssistant, input: string): string => {
-      const direct = source ? directMemberInput(team.id, assistant.slot_id, input) : input;
+      const direct = directMemberInput(team.id, assistant.slot_id, input);
       // Slash commands go out bare; otherwise the member is told who is muted, so it does not hand them work.
       const told =
         mutedNames.length && !input.trimStart().startsWith('/')
@@ -512,7 +526,7 @@ export default function GroupChatPane({
           : direct;
       return withCatchUp(told, missedBy(toGroupMember(assistant)));
     },
-    [missedBy, mutedNames, source, team.id]
+    [missedBy, mutedNames, team.id]
   );
 
   /**
@@ -607,7 +621,7 @@ export default function GroupChatPane({
         }
       }
       // Same decoration as a message sent straight to this member, plus the edit notice.
-      const direct = source ? directMemberInput(team.id, target.slotId, text) : text;
+      const direct = directMemberInput(team.id, target.slotId, text);
       const withMuted = mutedNames.length ? buildEditedInput(direct, mutedNote(mutedNames)) : direct;
       const input = withHandoff(
         team.id,
@@ -629,7 +643,6 @@ export default function GroupChatPane({
       mutedSet,
       round,
       runRoundFor,
-      source,
       speaking.length,
       statusMap,
       switchTab,

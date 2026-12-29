@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { ipcBridge } from '@/common';
+import { directInput } from '@/common/chat/agentHandOff';
 import type { TChatConversation } from '@/common/config/storage';
 import type { ProjectMember } from '@/common/platformTypes';
 import type { ChatFileRef } from '@/common/types/chatFile';
@@ -116,11 +117,12 @@ export async function startConversationTeam(input: {
   });
   await ipcBridge.team.ensureSession.invoke({ team_id: team.id });
   // Loaded here: the modules that read a conversation's team (sidebar, chat) do not need the hand-off helpers.
-  const { saveTeamHandoff, withHandoff } = await import('./teamHandoff');
+  const { directMemberInput, saveTeamHandoff } = await import('./teamHandoff');
   if (input.context) saveTeamHandoff(team.id, input.context);
   await linkConversationTeam(input.conversation, team.id, [input.conversation.id]);
   const leader = team.assistants.find((member) => member.role === 'leader') ?? team.assistants[0];
-  const message = input.context && leader ? withHandoff(team.id, leader.slot_id, input.message) : input.message;
+  // Group chat is off in a new team, so the Leader answers it itself.
+  const message = leader ? directMemberInput(team.id, leader.slot_id, input.message) : directInput(input.message);
   await ipcBridge.team.sendMessage.invoke({ team_id: team.id, input: message, files: input.files ?? [] });
   return team;
 }

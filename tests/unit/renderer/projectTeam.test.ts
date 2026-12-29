@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { directInput } from '@/common/chat/agentHandOff';
 import type { TTeam } from '@/common/types/team/teamTypes';
 
 const mocks = vi.hoisted(() => ({
@@ -115,7 +116,11 @@ describe('project team helpers', () => {
     expect(team).toEqual({ id: 'team-7' });
     expect(mocks.calls).toEqual(['create', 'session', 'send']);
     expect(mocks.ensureSession).toHaveBeenCalledWith({ team_id: 'team-7' });
-    expect(mocks.sendMessage).toHaveBeenCalledWith({ team_id: 'team-7', input: 'Fix the login bug', files: [] });
+    expect(mocks.sendMessage).toHaveBeenCalledWith({
+      team_id: 'team-7',
+      input: directInput('Fix the login bug'),
+      files: [],
+    });
   });
   it('sends nothing when the team cannot be created', async () => {
     mocks.resolve.mockResolvedValue('opus');

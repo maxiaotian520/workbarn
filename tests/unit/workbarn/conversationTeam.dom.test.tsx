@@ -56,6 +56,7 @@ vi.mock('@/renderer/components/workspace/projectMembers/ProjectMemberPicker', ()
     </div>
   ),
 }));
+import { directInput } from '@/common/chat/agentHandOff';
 import { Message } from '@arco-design/web-react';
 import ConversationTeamButton from '@/renderer/components/workspace/projectMembers/ConversationTeamButton';
 import { readTeamSource } from '@/renderer/pages/team/groupChat/teamSource';
@@ -269,10 +270,10 @@ describe('a conversation that starts as a group chat', () => {
     expect(withHandoff('team-9', 'slot-codex', 'Hi')).toContain('App rules: ask before saving.');
   });
 
-  it('sends the message as typed when the page has no rules', async () => {
+  it('asks the Leader to answer itself, also when the page has no rules', async () => {
     mocks.createTeam.mockResolvedValue(team);
     mocks.update.mockResolvedValue(true);
     await startConversationTeam({ conversation, userId: 'u1', workspace: 'D:/w', members, message: 'Hello' });
-    expect(mocks.sendTeam).toHaveBeenCalledWith({ team_id: 'team-9', input: 'Hello', files: [] });
+    expect(mocks.sendTeam).toHaveBeenCalledWith({ team_id: 'team-9', input: directInput('Hello'), files: [] });
   });
 });

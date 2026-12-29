@@ -121,7 +121,9 @@ const deepLinkFromArgv = process.argv.find((arg) => arg.startsWith(`${PROTOCOL_S
 const gotTheLock = skipSingleInstanceLock ? true : app.requestSingleInstanceLock({ deepLinkUrl: deepLinkFromArgv });
 if (!gotTheLock) {
   console.warn('[Workbarn] Another instance is already running; current process will exit.');
-  app.quit();
+  // Not `app.quit()`: this process would go on loading, its quit could hang, and it would then hold the data folder's
+  // browser storage, so the Workbarn in use ran on an empty one (settings, drafts and group chat links gone).
+  app.exit(0);
 } else {
   app.on('second-instance', (_event, argv, _workingDirectory, additionalData) => {
     // Prefer additionalData (reliable on all platforms), fallback to argv scan

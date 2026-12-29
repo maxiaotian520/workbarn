@@ -31,6 +31,7 @@ vi.mock('@/renderer/pages/team/hooks/TeamTabsContext', () => ({
   useTeamTabs: () => teamTabsState,
 }));
 
+import { directInput } from '@/common/chat/agentHandOff';
 import TeamChatView from '@/renderer/pages/team/components/TeamChatView';
 import { ipcBridge } from '@/common';
 
@@ -377,7 +378,7 @@ describe('TeamChatView', () => {
     expect(interruptSpy).toHaveBeenCalledWith({
       team_id: 'team-1',
       slot_id: 'worker-1',
-      input: 'Use the correction',
+      input: directInput('Use the correction'),
       files: [],
       reason: 'leader_intervention',
       queued_policy: 'retain',

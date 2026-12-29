@@ -1,4 +1,5 @@
 import { ipcBridge } from '@/common';
+import { directInput } from '@/common/chat/agentHandOff';
 import type { TeamAssistantInput } from '@/common/adapter/teamMapper';
 import type { ProjectMember } from '@/common/platformTypes';
 import type { TTeam } from '@/common/types/team/teamTypes';
@@ -67,6 +68,7 @@ export async function createProjectTeam(input: {
 /**
  * Create a team for a conversation's members and hand it the first message straight away. A team
  * that is still starting queues the message, so the Leader picks it up as soon as it is ready.
+ * Group chat is off in a new team, so the Leader answers it itself.
  */
 export async function startTeamConversation(input: {
   userId: string;
@@ -81,6 +83,10 @@ export async function startTeamConversation(input: {
   const team = await createProjectTeam(input);
   if (input.strongSearch) await setTeamStrongSearch(team, true);
   await ipcBridge.team.ensureSession.invoke({ team_id: team.id });
-  await ipcBridge.team.sendMessage.invoke({ team_id: team.id, input: input.message, files: input.files ?? [] });
+  await ipcBridge.team.sendMessage.invoke({
+    team_id: team.id,
+    input: directInput(input.message),
+    files: input.files ?? [],
+  });
   return team;
 }

@@ -1,4 +1,5 @@
 import { ipcBridge } from '@/common';
+import { directInput } from '@/common/chat/agentHandOff';
 import type { ChatFileRef } from '@/common/types/chatFile';
 import type { IConversationMcpStatus, TChatConversation } from '@/common/config/storage';
 import { Message, Spin } from '@arco-design/web-react';
@@ -122,7 +123,7 @@ const TeamChatView: React.FC<TeamChatViewProps> = ({
   const teamSendMessage = useCallback<TeamSendOverride>(
     async ({ input: typed, files }) => {
       if (!team_id) throw new Error('Missing team id for team send');
-      const input = inputDecorator ? inputDecorator(typed) : typed;
+      const input = (inputDecorator ?? directInput)(typed);
       if (isLeader) {
         const ack = await ipcBridge.team.sendMessage.invoke({ team_id, input, files });
         onTeamRunAck?.(ack);
@@ -167,7 +168,7 @@ const TeamChatView: React.FC<TeamChatViewProps> = ({
             await ipcBridge.team.interruptAgent.invoke({
               team_id,
               slot_id,
-              input: inputDecorator ? inputDecorator(input) : input,
+              input: (inputDecorator ?? directInput)(input),
               files,
               reason: 'leader_intervention',
               queued_policy: 'retain',
