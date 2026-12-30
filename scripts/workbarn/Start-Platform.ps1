@@ -1,4 +1,5 @@
-param([int]$WaitForProcess=0)
+# -SkipPending: start the current release as it is (used by the installer itself).
+param([int]$WaitForProcess=0,[switch]$SkipPending)
 $ErrorActionPreference='Stop'
 $platformRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 . (Join-Path $PSScriptRoot 'BuildEnvironment.ps1')
@@ -8,6 +9,26 @@ $release=if(Test-Path -LiteralPath $pointer){(Get-Content -Raw -LiteralPath $poi
 $release=[IO.Path]::GetFullPath($release)
 $allowed=[IO.Path]::GetFullPath((Join-Path $platformRoot 'releases'))+[IO.Path]::DirectorySeparatorChar
 if(-not $release.StartsWith($allowed,[StringComparison]::OrdinalIgnoreCase)){throw 'Release pointer is outside this platform.'}
+# A prepared update waits for exactly this moment: the user opens Workbarn and none is running. The installer backs up,
+# switches and starts the new release; when it cannot, it starts the present one. Not while a rollback is pending.
+$pendingFile=Join-Path $platformRoot 'data\platform\pending-release.json'
+if(-not $SkipPending -and $env:WORKBARN_E2E_TEST -ne '1' -and (Test-Path -LiteralPath $pendingFile)){
+  $pending=$null;$now=$null
+  try{$pending=Get-Content -Raw -LiteralPath $pendingFile | ConvertFrom-Json;$now=Get-Content -Raw -LiteralPath $pointer | ConvertFrom-Json}catch{}
+  $target=if($pending -and $pending.release){[IO.Path]::GetFullPath([string]$pending.release)}else{''}
+  $usable=$target.StartsWith($allowed,[StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath (Join-Path $target 'Workbarn.exe'))
+  if(-not $usable -or $target -ieq $release){Remove-Item -LiteralPath $pendingFile -Force -ErrorAction SilentlyContinue}
+  elseif(-not ($now -and $now.restoreFrom)){
+    $open={@(Get-Process -Name Workbarn -ErrorAction SilentlyContinue | Where-Object {$_.Path -and $_.Path.StartsWith($allowed,[StringComparison]::OrdinalIgnoreCase)})}
+    # Just quit: its last processes need a few seconds. With a window it is in use, and this start only brings it forward.
+    $deadline=(Get-Date).AddSeconds(12)
+    while(($left=& $open) -and -not ($left | Where-Object {$_.MainWindowHandle -ne 0}) -and (Get-Date) -lt $deadline){Start-Sleep -Milliseconds 500}
+    if(-not (& $open)){
+      Start-Process powershell.exe -WindowStyle Hidden -WorkingDirectory $platformRoot -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"'+(Join-Path $PSScriptRoot 'Install-Candidate.ps1')+'"'),'-Finish')
+      exit 0
+    }
+  }
+}
 $exe=Join-Path $release 'Workbarn.exe'
 if(-not(Test-Path -LiteralPath $exe)){throw 'Workbarn build is missing.'}
 $env:WORKBARN_PROJECT_ROOT=$platformRoot

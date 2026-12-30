@@ -15,6 +15,7 @@ import {
   type ActivityLevel,
   type ActivityRow,
 } from './BackgroundActivity/useBackgroundActivity';
+import UpdateReadyButton from './UpdateReadyButton';
 import styles from './TabBar.module.css';
 import type { InstalledApp } from '@/common/platformTypes';
 import { appIdOfPath, APPS_LIST_KEY, type AppTab } from './tabModel';
@@ -101,7 +102,12 @@ export default function TabBar({ tabs, activeKey, onSelect, onClose }: Props): R
         if (tab) onSelect(tab);
       }}
       onDeleteTab={onClose}
-      extra={<BackgroundActivityButton rows={rows} />}
+      extra={
+        <div className='flex items-center'>
+          <UpdateReadyButton busy={rows.length} />
+          <BackgroundActivityButton rows={rows} />
+        </div>
+      }
     >
       {tabs.map((tab) => (
         <Tabs.TabPane key={tab.key} title={<TabTitle tab={tab} activity={activity} />} />

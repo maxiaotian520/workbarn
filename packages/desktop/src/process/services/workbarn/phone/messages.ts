@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { inboxContext, mailChatName, mailContext, type MailKind } from '@/common/chat/mailPrompt';
 import type { InboxAccount, InboxMessage, InboxMessageDetail, InboxState } from '@/common/platformTypes';
-import type { PhoneConversations } from './conversations';
+import type { PhoneConversations, PhoneImage } from './conversations';
 import { PhoneError } from './rows';
 import type { PhoneChoice } from './choice/turnChoice';
 
@@ -142,34 +142,39 @@ export class PhoneMessages {
   }
 
   /** Talks about the message, or the whole account, in the conversation it already has, or starts that conversation. */
-  async talk(id: string, text: string, choice: PhoneChoice): Promise<string> {
-    if (isAccount(id)) return this.talkAbout(this.findAccount(id), text, choice);
+  async talk(id: string, text: string, choice: PhoneChoice, images: PhoneImage[] = []): Promise<string> {
+    if (isAccount(id)) return this.talkAbout(this.findAccount(id), text, choice, images);
     const { key } = this.find(id);
     const talk = (await this.conversations.aboutMessages()).get(key);
     if (talk) {
-      await this.conversations.send(talk.id, text, choice);
+      await this.conversations.send(talk.id, text, choice, images);
       return talk.id;
     }
     const detail = await this.inbox.readMessage(key, { html: true });
     const name = mailChatName(this.t('update.inbox.chatName'), detail);
-    return this.conversations.create({ workspace: '', text, choice, about: key, name });
+    return this.conversations.create({ workspace: '', text, images, choice, about: key, name });
   }
 
-  private async talkAbout(account: InboxAccount, text: string, choice: PhoneChoice): Promise<string> {
+  private async talkAbout(
+    account: InboxAccount,
+    text: string,
+    choice: PhoneChoice,
+    images: PhoneImage[]
+  ): Promise<string> {
     const talk = (await this.conversations.aboutAccounts()).get(account.id);
     if (talk) {
-      await this.conversations.send(talk.id, text, choice);
+      await this.conversations.send(talk.id, text, choice, images);
       return talk.id;
     }
     const about = { id: account.id, total: true };
     const name = labelOf(account);
-    return this.conversations.create({ workspace: '', group: 'inbox', text, choice, account: about, name });
+    return this.conversations.create({ workspace: '', group: 'inbox', text, images, choice, account: about, name });
   }
 
   /** One more conversation about an account, beside its lasting one. */
-  start(id: string, text: string, choice: PhoneChoice): Promise<string> {
+  start(id: string, text: string, choice: PhoneChoice, images: PhoneImage[] = []): Promise<string> {
     const account = { id: this.findAccount(id).id, total: false };
-    return this.conversations.create({ workspace: '', group: 'inbox', text, choice, account });
+    return this.conversations.create({ workspace: '', group: 'inbox', text, images, choice, account });
   }
 
   /** What the agent of a Messages assistant conversation is told, as on the Messages page; an account comes first. */

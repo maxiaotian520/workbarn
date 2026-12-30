@@ -76,20 +76,25 @@ $altTap=Join-Path $releaseWorkers 'screen-ask-alt-tap.exe'
 rustc --edition=2024 -C opt-level=2 (Join-Path $SourceRoot 'packages\desktop\native\screen-ask\alt-tap.rs') -o $altTap;Confirm-Step 'Screen ask Alt key watcher'
 Remove-Item -LiteralPath ([IO.Path]::ChangeExtension($altTap,'.pdb')) -Force -ErrorAction SilentlyContinue
 if($SourceRoot -eq $platformRoot){
-  bun x esbuild packages/desktop/src/process/services/workbarn/updates/updateWorker.ts --bundle --platform=node --format=cjs --external:better-sqlite3 --outfile=runtime/update-worker.cjs --tsconfig=tsconfig.json
+  # Helper programs all releases share (runtime\). The Workbarn in use runs them, so a build only puts its copies into
+  # the release; the installer moves them over when the release starts (Install-Candidate.ps1 Sync-SharedWorkers).
+  $sharedOut=Join-Path $releaseWorkers 'shared-runtime'
+  [IO.Directory]::CreateDirectory($sharedOut)|Out-Null
+  bun x esbuild packages/desktop/src/process/services/workbarn/updates/updateWorker.ts --bundle --platform=node --format=cjs --external:better-sqlite3 ('--outfile='+(Join-Path $sharedOut 'update-worker.cjs')) --tsconfig=tsconfig.json
   Confirm-Step 'Weekly worker'
-  node packages/desktop/scripts/build-knowledge.cjs
+  node packages/desktop/scripts/build-knowledge.cjs $sharedOut
   Confirm-Step 'Project memory and improvement workers'
-  # Open Codex chats keep the launcher running and Windows refuses to overwrite it; a running exe can be renamed.
-  $launcher=Join-Path $platformRoot 'runtime\codex-memory.exe'
-  if(Test-Path -LiteralPath $launcher){
-    Get-ChildItem -LiteralPath (Split-Path $launcher) -Filter 'codex-memory.exe.running*' | Remove-Item -Force -ErrorAction SilentlyContinue
-    try{[IO.File]::Open($launcher,'Open','ReadWrite','None').Dispose()}catch{Rename-Item -LiteralPath $launcher -NewName ('codex-memory.exe.running-'+[DateTime]::Now.Ticks)}
-  }
+  $launcher=Join-Path $sharedOut 'codex-memory.exe'
   rustc --edition=2024 -C opt-level=2 (Join-Path $PSScriptRoot 'native-codex.rs') -o $launcher
   Confirm-Step 'Native Codex compatibility launcher'
-  bun x esbuild scripts/workbarn/integrity-worker.ts --bundle --platform=node --format=cjs --external:better-sqlite3 --outfile=runtime/integrity-worker.cjs --tsconfig=tsconfig.json
+  Remove-Item -LiteralPath ([IO.Path]::ChangeExtension($launcher,'.pdb')) -Force -ErrorAction SilentlyContinue
+  bun x esbuild scripts/workbarn/integrity-worker.ts --bundle --platform=node --format=cjs --external:better-sqlite3 ('--outfile='+(Join-Path $sharedOut 'integrity-worker.cjs')) --tsconfig=tsconfig.json
   Confirm-Step 'Integrity worker'
+  # First build on this computer: nothing is in use yet and nothing is there.
+  foreach($file in Get-ChildItem -LiteralPath $sharedOut -File){
+    $target=Join-Path (Join-Path $platformRoot 'runtime') $file.Name
+    if(-not(Test-Path -LiteralPath $target)){Copy-Item -LiteralPath $file.FullName -Destination $target}
+  }
 }
 node (Join-Path $PSScriptRoot 'validate-gui.mjs') $ReleaseRoot
 Confirm-Step 'Packaged desktop validation'

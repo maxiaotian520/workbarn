@@ -7,6 +7,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { buildEditedInput, catchUpText, DIRECT_NOTE } from '@/common/chat/agentHandOff';
 import { isQuotaReply, WORKBARN_CONTEXT_START } from '@/common/platformTypes';
+import type { ChatFileRef } from '@/common/types/chatFile';
 import type { PhoneMessage } from '@/common/types/phoneRemote';
 import type { AgentSettings } from './choice/agents';
 import { object, partIds, PhoneError, phoneMessage, text, type Json, type MessagePage, type MessageRow } from './rows';
@@ -302,7 +303,13 @@ export class GroupChats {
    * Sends the user's message to one member. It is told out of sight what it missed; `earlier` is the conversation the
    * chat grew out of, for a member that was never written to.
    */
-  async send(group: Group, member: GroupMember, content: string, earlier: () => Promise<string>): Promise<void> {
+  async send(
+    group: Group,
+    member: GroupMember,
+    content: string,
+    earlier: () => Promise<string>,
+    files: ChatFileRef[] = []
+  ): Promise<void> {
     const endpoint = `/api/teams/${group.teamId}/${member.lead ? '' : `agents/${encodeURIComponent(member.slotId)}/`}messages`;
     let input = content;
     if (!content.trimStart().startsWith('/')) {
@@ -311,7 +318,7 @@ export class GroupChats {
       const notes = [DIRECT_NOTE, isNew && group.parts.length ? await earlier() : '', missedBy(items, member)];
       input = buildEditedInput(content, notes.filter(Boolean).join('\n\n'));
     }
-    let body: unknown = { content: input };
+    let body: unknown = { content: input, ...(files.length ? { files } : {}) };
     try {
       body = await this.deps.prepare(endpoint, body);
     } catch (error) {

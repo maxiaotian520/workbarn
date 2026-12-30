@@ -55,7 +55,9 @@ if (command === 'register') {
     replacementApproved: false,
     analysed: true,
     plan: 'Built from the active source workspace with Build-Platform -RunValidation and installed per the standing rebuild-and-install rule (Explanation.md).',
-    risks: ['Activation restarts Workbarn; the previous release and a data snapshot are kept for rollback.'],
+    risks: [
+      'Takes effect when the user restarts Workbarn; the previous release and a data snapshot are kept for rollback.',
+    ],
     tests: ['Build-Platform -RunValidation: full regression, typecheck, i18n, packaged desktop and native CLI checks.'],
   };
   const reports = path.join(root, '.updates', 'reports', runId);

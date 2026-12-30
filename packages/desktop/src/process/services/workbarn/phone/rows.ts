@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
+import path from 'node:path';
+import { WORKBARN_FILES_MARKER } from '@/common/config/constants';
 import { parseAskBlock, stripTaskMarker, stripWorkbarnContext, type AskBlockQuestion } from '@/common/platformTypes';
 import type { PhoneErrorCode, PhoneMessage } from '@/common/types/phoneRemote';
 
@@ -69,6 +71,16 @@ export function phoneMessage(row: MessageRow): PhoneMessage | null {
   if (row.type !== 'text') return null;
   const shown = (row.position === 'right' ? stripWorkbarnContext(raw) : stripTaskMarker(raw)).trim();
   return shown ? { ...base, role: row.position === 'right' ? 'user' : 'assistant', text: shown } : null;
+}
+
+/** The user's words without the list of attached files WorkbarnCore puts at their end; the files by name. */
+export function withFiles(message: PhoneMessage): PhoneMessage {
+  const [said, list, ...more] = message.role === 'user' ? message.text.split(`\n\n${WORKBARN_FILES_MARKER}\n`) : [];
+  const files = (list ?? '').split('\n').filter((line) => line.trim());
+  // Words that only mention the marker stay as they are.
+  if (said === undefined || more.length || !files.length || !files.every((file) => path.isAbsolute(file)))
+    return message;
+  return { ...message, text: said.trimEnd(), files: files.map((file) => path.basename(file.trim())) };
 }
 
 /**

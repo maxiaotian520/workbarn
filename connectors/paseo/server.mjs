@@ -35,6 +35,10 @@ const SESSION_FILE = process.env.WORKBARN_BRIDGE_SESSION ?? '';
 /** Sent instead of a message: ends the reply and everything the agent has running, also once the reply is there. */
 const STOP = /^\/?(?:stop|停|停止|停下|停掉|全部停止|停止后台)[。.!！]?$/i;
 const COMMANDS = [{ name: 'stop', description: '全部停止：正在答的、子 agent 和后台命令' }];
+/** Said for pictures without words: a message of Workbarn has some. */
+const ONLY_IMAGES = '请看图片。';
+/** All pictures of a message, in base64; the entrance takes a little more. */
+const IMAGES_MAX = 44 * 1024 * 1024;
 const STATE_DIR = process.env.WORKBARN_BRIDGE_STATE ?? '';
 const GROUPS_DIR = process.env.WORKBARN_BRIDGE_GROUPS ?? '';
 
@@ -43,6 +47,8 @@ const MESSAGES = {
   busy: 'Workbarn 正在处理上一条消息，等它说完或先点停止，再发送。',
   notFound: '这个对话在 Workbarn 里找不到了。',
   invalid: 'Workbarn 没有接受这个请求（内容为空、太长，或文件夹不存在）。',
+  noImages: '电脑上的 Workbarn 版本还收不到图片，消息没有发出。请先更新 Workbarn，或去掉图片再发。',
+  bigImages: '图片加起来太大，消息没有发出。请少发几张。',
   unavailable: 'Workbarn 暂时没有响应，请稍后再试。',
 };
 
@@ -53,15 +59,20 @@ class BridgeError extends Error {
   }
 }
 
-async function workbarn(method, route, body) {
+/** Read every time: Workbarn takes a new port and secret at each start. */
+function entranceNow() {
   let entrance;
   try {
-    // Read every time: Workbarn takes a new port and secret at each start.
     entrance = JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8'));
   } catch {
     throw new BridgeError('offline');
   }
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(entrance.url)) throw new BridgeError('offline');
+  return entrance;
+}
+
+async function workbarn(method, route, body) {
+  const entrance = entranceNow();
   const response = await fetch(entrance.url + route, {
     method,
     headers: { authorization: `Bearer ${entrance.secret}`, 'content-type': 'application/json' },
@@ -169,6 +180,8 @@ const isMail = (id) => id.startsWith('mail-') || isAccount(id);
 
 /** While a reply is being written its hidden ending may be half there. */
 const visible = (text) => text.replace(/<!--(?:(?!-->)[\s\S])*$/, '').replace(/<!?-?$/, '');
+/** The user's message with the names of the files attached to it. */
+const withFiles = ({ text, files = [] }) => [visible(text), ...files.map((name) => `📎 ${name}`)].join('\n');
 
 class Session {
   constructor(id, cwd, conversation, agents) {
@@ -361,11 +374,11 @@ class Session {
           ? `⚠ ${message.text}`
           : message.role === 'assistant'
             ? narrow(visible(message.text), settled)
-            : visible(message.text);
+            : withFiles(message);
       const text = message.given === undefined ? full : full.slice(0, message.given);
       if (!text || text === before) continue;
       const mine = message.role === 'user';
-      if (mine && this.turn && !everything && text === this.turn.text) {
+      if (mine && this.turn && !everything && visible(message.text) === this.turn.text) {
         this.sent.set(message.id, text);
         changed = true;
         continue;
@@ -563,9 +576,12 @@ class Session {
     else turn?.resolve({ stopReason });
   }
 
-  async prompt(text) {
+  async prompt(text, images) {
     if (STOP.test(text.trim())) return this.stopAll();
     if (this.turn) throw new BridgeError('busy');
+    if (images.length && !entranceNow().images) throw new BridgeError('noImages');
+    if (images.reduce((sum, { data }) => sum + data.length, 0) > IMAGES_MAX) throw new BridgeError('bigImages');
+    const pictures = images.length ? { images } : {};
     const now = Date.now();
     const done = new Promise((resolve, reject) => {
       this.turn = { text: text.trim(), startedAt: now, seenAt: now, quiet: 0, resolve, reject };
@@ -579,6 +595,7 @@ class Session {
         const { agent, model, effort, search } = this.choice;
         await workbarn('POST', `/conversations/${this.conversation}/messages`, {
           text,
+          ...pictures,
           ...(this.picked.has('agent') ? { agent, model, effort } : {}),
           ...(this.picked.has('search') ? { search } : {}),
         });
@@ -587,6 +604,7 @@ class Session {
           ...(this.mail ? { message: this.id } : placeOf(this.cwd)),
           ...this.choice,
           text,
+          ...pictures,
         });
         this.conversation = created.id;
         remember(this.id, { conversation: created.id, cwd: this.cwd });
@@ -628,7 +646,7 @@ const METHODS = {
     agentInfo: { name: 'workbarn', title: 'Workbarn', version: '1.0.0' },
     agentCapabilities: {
       loadSession: true,
-      promptCapabilities: { image: false, audio: false, embeddedContext: false },
+      promptCapabilities: { image: true, audio: false, embeddedContext: false },
       sessionCapabilities: { list: {}, close: {} },
     },
     authMethods: [],
@@ -683,11 +701,14 @@ const METHODS = {
     return { configOptions: session.options() };
   },
   'session/prompt': (params) => {
+    const isImage = (block) => block.type === 'image' && block.data;
+    const images = params.prompt.filter(isImage).map(({ data, mimeType }) => ({ data, mimeType }));
     const text = params.prompt
+      .filter((block) => !isImage(block))
       .map((block) => (block.type === 'text' ? block.text : (block.uri ?? '')))
-      .filter(Boolean)
+      .filter((part) => part?.trim())
       .join('\n');
-    return opened(params).prompt(text);
+    return opened(params).prompt(text || (images.length ? ONLY_IMAGES : ''), images);
   },
   'session/cancel': (params) => opened(params).cancel(),
   'session/close': (params) => {

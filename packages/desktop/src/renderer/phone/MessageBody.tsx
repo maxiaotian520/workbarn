@@ -38,7 +38,10 @@ const plugins = [remarkGfm, remarkBreaks];
 const MessageBody: React.FC<{ message: PhoneMessage }> = React.memo(
   ({ message }) => {
     const { t } = useTranslation();
-    if (message.role !== 'assistant') return <span className='whitespace-pre-wrap'>{message.text}</span>;
+    if (message.role !== 'assistant') {
+      const files = (message.files ?? []).map((name) => `📎 ${name}`);
+      return <span className='whitespace-pre-wrap'>{[message.text, ...files].join('\n')}</span>;
+    }
     return (
       <div className={styles.markdown}>
         <ReactMarkdown remarkPlugins={plugins} components={components}>

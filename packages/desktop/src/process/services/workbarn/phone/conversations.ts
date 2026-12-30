@@ -23,6 +23,7 @@ import {
   JOINED_CONVERSATION_INTRO,
   SWITCH_INTRO,
 } from '@/common/chat/agentHandOff';
+import { uploadFileRef, type ChatFileRef } from '@/common/types/chatFile';
 import { isFollowed, type TaskEntry } from '@process/startup/taskLoop';
 import { endAgent } from '../auto/workerSession';
 import {
@@ -53,6 +54,7 @@ import {
   rootOf,
   runningSteps,
   text,
+  withFiles,
   type Json,
   type MessagePage,
   type MessageRow,
@@ -66,6 +68,28 @@ export function readAnswers(value: unknown): string[][] | null {
   if (value === null) return null;
   if (Array.isArray(value) && value.every(isRow)) return value;
   throw new PhoneError('invalid');
+}
+
+/** A picture sent with a message; `name` is what its file is called. */
+export type PhoneImage = { name: string; mimeType: string; data: Uint8Array<ArrayBuffer> };
+const IMAGE_ENDINGS: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
+
+/** The pictures of a request body: `[{ mimeType, data }]`, `data` in base64. */
+export function readImages(value: unknown): PhoneImage[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new PhoneError('invalid');
+  return value.map(object).map((row, index) => {
+    const mimeType = text(row.mimeType);
+    const data = new Uint8Array(Buffer.from(text(row.data), 'base64'));
+    const ending = Object.hasOwn(IMAGE_ENDINGS, mimeType) && IMAGE_ENDINGS[mimeType];
+    if (!ending || !data.length) throw new PhoneError('invalid');
+    return { name: `phone-${index + 1}.${ending}`, mimeType, data };
+  });
 }
 
 /** The registered apps, and what a conversation of an app's 「项目对话」 panel starts with. */
@@ -154,6 +178,7 @@ export type NewConversation = {
   workspace: string;
   group?: 'inbox' | '';
   text: string;
+  images?: PhoneImage[];
   choice: PhoneChoice;
   name?: string;
   /** The mail or chat it is about, by its key. */
@@ -388,7 +413,10 @@ export class PhoneConversations {
     return {
       ...this.summary(root, this.state(current), current.modified_at ?? root.modified_at ?? 0),
       agent: current.assistant?.name ?? '',
-      messages: rows.map(phoneMessage).filter((message) => message !== null),
+      messages: rows
+        .map(phoneMessage)
+        .filter((message) => message !== null)
+        .map(withFiles),
       older,
       approvals,
       ask: latest && !processing ? openQuestions(rows) : [],
@@ -399,9 +427,9 @@ export class PhoneConversations {
   }
 
   /** Sends a message; `choice` changes who answers it and how, from this message on. */
-  async send(id: string, content: string, choice: PhoneChoice = {}): Promise<void> {
+  async send(id: string, content: string, choice: PhoneChoice = {}, images: PhoneImage[] = []): Promise<void> {
     const opened = await this.open(id);
-    if (opened.group) return this.sendToGroup(opened.group, content, choice);
+    if (opened.group) return this.sendToGroup(opened.group, content, choice, images);
     const { root, current } = opened;
     const picks = Boolean(choice.agent || choice.model || choice.effort);
     const note = messageOf(root) ? FROM_PHONE : '';
@@ -409,23 +437,23 @@ export class PhoneConversations {
       // The running turn takes the message in; another agent cannot answer in the middle of it.
       if (picks || !current.runtime.supports_midturn_delivery) throw new PhoneError('busy');
       await this.set(root, choice);
-      return this.deliver(current.id, note ? buildEditedInput(content, note) : content);
+      return this.deliver(current.id, note ? buildEditedInput(content, note) : content, images);
     }
     const now = await this.now(current);
     const auto = choice.agent ? isAuto(choice) : isAutoThread(root) && !picks;
     let plan: TurnPlan | null = null;
-    if (auto) plan = await this.chooser.routed(root.id, content, now);
+    if (auto) plan = await this.chooser.routed(root.id, content, images.length > 0, now);
     else if (picks) {
       plan = await this.chooser.picked(choice, now);
       if (!plan) throw new PhoneError('invalid');
     }
     await this.set(root, choice, auto);
-    if (plan?.agent) return this.handOff(root, current, plan.agent, plan, content);
+    if (plan?.agent) return this.handOff(root, current, plan.agent, plan, content, images);
     // The agent may not have been started since Workbarn was; a slow or failed start is settled by the send itself.
     await this.backend('POST', `/api/conversations/${current.id}/runtime/ensure`, {}).catch((): null => null);
     if (plan) await this.apply(current.id, plan);
     const hidden = hiddenNotes(plan?.note, note);
-    return this.deliver(current.id, hidden ? buildEditedInput(content, hidden) : content);
+    return this.deliver(current.id, hidden ? buildEditedInput(content, hidden) : content, images);
   }
 
   /** The switches of the conversation itself, kept on its root. */
@@ -478,7 +506,14 @@ export class PhoneConversations {
    * Another agent goes on with the conversation, as when it is switched in the chat (renderer `useAgentThread`): a new
    * part that is given what was said so far. Turns the user replaced in the chat are known only there, so they are in it.
    */
-  private async handOff(root: Row, current: Row, agent: PhoneAgent, plan: TurnPlan, content: string): Promise<void> {
+  private async handOff(
+    root: Row,
+    current: Row,
+    agent: PhoneAgent,
+    plan: TurnPlan,
+    content: string,
+    images: PhoneImage[]
+  ): Promise<void> {
     const parts = partIds(root);
     const previous = object(current.extra);
     const { settings } = plan;
@@ -499,7 +534,7 @@ export class PhoneConversations {
       }
     );
     await this.note(root.id, { workbarn_thread_parts: [...parts.slice(1), id] });
-    await this.start(id, buildEditedInput(content, hidden));
+    await this.start(id, buildEditedInput(content, hidden), images);
   }
 
   /** What was said in these parts, for an agent that was not there. */
@@ -580,14 +615,15 @@ export class PhoneConversations {
     return id;
   }
 
-  private async start(id: string, content: string): Promise<void> {
+  private async start(id: string, content: string, images: PhoneImage[]): Promise<void> {
     await this.backend('POST', `/api/conversations/${id}/runtime/ensure`, {}).catch((): null => null);
-    await this.deliver(id, content);
+    await this.deliver(id, content, images);
   }
 
-  private async deliver(id: string, content: string): Promise<void> {
+  private async deliver(id: string, content: string, images: PhoneImage[]): Promise<void> {
     const endpoint = `/api/conversations/${id}/messages`;
-    let body: unknown = { content };
+    const files = await this.upload(id, images);
+    let body: unknown = { content, ...(files.length ? { files } : {}) };
     try {
       body = await this.deps.prepare(endpoint, body);
     } catch (error) {
@@ -597,9 +633,23 @@ export class PhoneConversations {
     await this.backend('POST', endpoint, body);
   }
 
+  /** Keeps the pictures where those pasted into the chat are kept, for a message of this conversation. */
+  private upload(id: string, images: PhoneImage[]): Promise<ChatFileRef[]> {
+    return Promise.all(
+      images.map(async ({ name, mimeType, data }) => {
+        const form = new FormData();
+        form.set('file', new Blob([data], { type: mimeType }), name);
+        form.set('conversation_id', id);
+        const stored = text(await this.backend('POST', '/api/fs/upload', form));
+        if (!stored) throw new PhoneError('unavailable');
+        return uploadFileRef(stored);
+      })
+    );
+  }
+
   /** Starts a conversation with the user's default permission mode, and sends the first message. */
   async create(request: NewConversation): Promise<string> {
-    const { group = '', text: content, choice, about, account } = request;
+    const { group = '', text: content, images = [], choice, about, account } = request;
     const app = this.app(request.app ?? '');
     if (request.app && (!app || group || about)) throw new PhoneError('notFound');
     const workspace = app?.workspace ?? request.workspace;
@@ -609,7 +659,9 @@ export class PhoneConversations {
     }
     const auto = isAuto(choice);
     const decisionId = `auto-start-${randomUUID()}`;
-    const plan = auto ? await this.chooser.routed(decisionId, content) : await this.chooser.picked(choice);
+    const plan = auto
+      ? await this.chooser.routed(decisionId, content, images.length > 0)
+      : await this.chooser.picked(choice);
     if (!plan?.agent) throw new PhoneError(auto ? 'unavailable' : 'invalid');
     const setup = app ? await this.appSetup(app.id, plan.agent.yolo) : undefined;
     const extra: Json = {
@@ -626,7 +678,7 @@ export class PhoneConversations {
     const name = request.name ?? content.split('\n')[0].slice(0, 40);
     const id = await this.make(name, plan.agent, plan.settings, extra, setup?.overrides);
     if (auto) this.chooser.adopt(decisionId, id);
-    await this.start(id, hidden ? buildEditedInput(content, hidden) : content);
+    await this.start(id, hidden ? buildEditedInput(content, hidden) : content, images);
     return id;
   }
 
@@ -743,11 +795,14 @@ export class PhoneConversations {
       ...this.summary(root, this.groupState(group, rows), Math.max(...rows.map((row) => row.modified_at ?? 0))),
       agent: group.members.map((member) => member.name).join(' · '),
       messages: [
-        ...earlier.rows.map(phoneMessage).filter((message) => message !== null),
+        ...earlier.rows
+          .map(phoneMessage)
+          .filter((message) => message !== null)
+          .map(withFiles),
         ...shown
           .filter((item) => item.kind === 'user' || !growing.has(item.message.id))
           .map(({ kind, member, phase, message }) => ({
-            ...message,
+            ...withFiles(message),
             ...(kind === 'reply'
               ? {
                   from: [member.name, phase && this.deps.t(`update.workbarn.groupPhase_${phase}`)]
@@ -807,7 +862,7 @@ export class PhoneConversations {
     return this.conversation((members.find((member) => member.lead) ?? members[0]).conversationId);
   }
 
-  private async sendToGroup(group: Group, content: string, choice: PhoneChoice): Promise<void> {
+  private async sendToGroup(group: Group, content: string, choice: PhoneChoice, images: PhoneImage[]): Promise<void> {
     const member = await this.groups.addressed(group, content, isAuto(choice) ? undefined : choice.agent);
     const settings = choice.model || choice.effort ? await this.memberAgent(member) : undefined;
     if (choice.search !== undefined) {
@@ -817,7 +872,9 @@ export class PhoneConversations {
     }
     await this.groups.wake(group);
     if (settings) await this.groups.set(group, member, agentSettings(settings, choice));
-    await this.groups.send(group, member, content, () => this.transcript(group.parts, JOINED_CONVERSATION_INTRO));
+    const files = await this.upload(member.conversationId, images);
+    const earlier = (): Promise<string> => this.transcript(group.parts, JOINED_CONVERSATION_INTRO);
+    await this.groups.send(group, member, content, earlier, files);
   }
 
   private async conversation(id: string): Promise<Row> {
@@ -879,7 +936,11 @@ export class PhoneConversations {
   private async backend(method: 'GET' | 'POST' | 'PATCH' | 'PUT', endpoint: string, body?: unknown): Promise<unknown> {
     const response = await fetch(`http://127.0.0.1:${this.deps.backendPort()}${endpoint}`, {
       method,
-      ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+      ...(body === undefined
+        ? {}
+        : body instanceof FormData
+          ? { body }
+          : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(REQUEST_MS),
     }).catch((): never => {
       throw new PhoneError('unavailable');

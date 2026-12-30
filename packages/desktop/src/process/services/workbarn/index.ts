@@ -11,6 +11,7 @@ import { backendRequest, bunPath, MaintenanceService } from './improvement/maint
 import { BATCH_TIMEOUT, ProjectCleanup } from './improvement/maintenance/cleanup/ProjectCleanup';
 import { cleanupPlaces, cleanupReferences, type ScopeDeps } from './improvement/maintenance/cleanup/scope';
 import { codexMainModel, CODEX_POLICY_TEXT } from './updates/routing/codexPolicy';
+import { readPendingUpdate } from './updates/pendingUpdate';
 import { SkillReviewService } from './improvement/maintenance/SkillReviewService';
 import { RoutingAuditService } from './improvement/routingAudit/RoutingAuditService';
 import { sessionRoots } from './improvement/routingAudit/sessions';
@@ -760,6 +761,8 @@ export class WorkbarnService {
             DEFAULT_CODEX_MODEL,
         };
       }
+      case 'pendingUpdate':
+        return readPendingUpdate(this.root);
       case 'status':
         await this.reconcileRelease();
         await this.recoverJob();

@@ -124,6 +124,8 @@ export type WorkspaceView = {
   git: string;
   sessions: NativeSession[];
 };
+/** An update that waits for the next start of Workbarn, or the last one that could not be finished. */
+export type PendingUpdate = { state: 'ready' | 'failed'; runId: string; title: string; error?: string };
 export type PlatformAction =
   | 'fleetSnapshot'
   | 'fleetRequestOp'
@@ -162,6 +164,7 @@ export type PlatformAction =
   | 'appReload'
   | 'appExternal'
   | 'status'
+  | 'pendingUpdate'
   | 'nativeSetup'
   | 'check'
   | 'analyse'

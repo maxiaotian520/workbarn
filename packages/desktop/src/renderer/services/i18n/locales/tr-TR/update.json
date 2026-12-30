@@ -433,7 +433,14 @@
     "groupFormerMember": "{{name}} (çıkarıldı)",
     "groupMemberMuted": "{{name}} sessizde. Başka bir üye seçin veya sekmesinden sesini açın.",
     "groupError_quota": "{{name}} kotasını bitirdi ve sessize alındı.",
-    "groupQuotaMuted": "{{name}} kotasını bitirdi; sessize alındı ve artık grup sohbetine katılmıyor. Kotası yenilenince sekmesinden sesini açın."
+    "groupQuotaMuted": "{{name}} kotasını bitirdi; sessize alındı ve artık grup sohbetine katılmıyor. Kotası yenilenince sekmesinden sesini açın.",
+    "readyTitle": "Güncelleme hazır",
+    "readyText": "Şu anda hiçbir şey değişmez. Workbarn’dan çıkıp yeniden açtığınızda veya bilgisayarı yeniden başlattığınızda yeni sürüm açılır. Tepsiye küçültmek çıkmak değildir.",
+    "readyBusy": "{{n}} konuşma meşgul; yeniden başlatmak onları keser.",
+    "readyRestart": "Şimdi yeniden başlat",
+    "readyLater": "Daha sonra",
+    "readyFailedTitle": "Son güncelleme başarısız",
+    "readyFailedText": "Workbarn önceki sürüme döndü, veri kaybı yok. Düzeltildikten sonra yeniden hazırlanacak."
   },
   "apps": {
     "title": "Apps",

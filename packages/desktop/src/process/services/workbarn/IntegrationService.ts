@@ -8,7 +8,14 @@ import { executionSelection } from '@/common/platformTypes';
 import type { StateStore } from './stateStore';
 import { applyAnalysis, validateSelection } from './updatePolicy';
 import { cliEnvironment, inside, runCommand } from './processTools';
-import { selectionDigest, releaseManifest, verifyRelease, backupDesktop, changedSinceSnapshot } from './releaseSafety';
+import {
+  selectionDigest,
+  releaseManifest,
+  releaseStamp,
+  verifyRelease,
+  backupDesktop,
+  changedSinceSnapshot,
+} from './releaseSafety';
 import { featureEvidence } from './updates/UpstreamService';
 import { TaskRouter } from './updates/routing/TaskRouter';
 import { cliPath } from './updates/CliUpdateService';
@@ -599,7 +606,11 @@ export class IntegrationService {
       clearInterval(checkpointTimer);
     }
   }
-  async activate(runId: string): Promise<PlatformState> {
+  /**
+   * Selects a candidate for the next start. `stamp` is the release's `releaseStamp` from a full verification made while
+   * the update was prepared; when it still matches, the files are not read again (the user is waiting for the window).
+   */
+  async activate(runId: string, stamp?: string): Promise<PlatformState> {
     const state = this.store.read();
     const run = state.runs.find((item) => item.id === runId);
     if (!run || run.status !== 'ready' || !run.release) throw new Error('Only a validated candidate may be activated.');
@@ -609,7 +620,9 @@ export class IntegrationService {
     inside(path.join(this.root, '.updates/reports'), run.seal);
     const integrityWorker = path.join(this.root, 'runtime/integrity-worker.cjs');
     const managedNode = path.join(this.root, 'runtime/node.exe');
-    if (fs.existsSync(integrityWorker) && fs.existsSync(managedNode)) {
+    const prepared = Boolean(stamp && stamp !== '-') && (await releaseStamp(run.release)) === stamp;
+    if (prepared) validateSelection(this.store.read().features, run.featureIds);
+    else if (fs.existsSync(integrityWorker) && fs.existsSync(managedNode)) {
       const selectionFile = path.join(this.store.root, 'activation-selection.json');
       fs.writeFileSync(selectionFile, JSON.stringify(selected));
       // Hashing ~65k files can exceed 10 minutes at background priority with antivirus scanning, so only a

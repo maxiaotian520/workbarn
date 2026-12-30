@@ -433,7 +433,14 @@
     "groupFormerMember": "{{name}} (retiré)",
     "groupMemberMuted": "{{name}} est en sourdine. Choisissez un autre membre ou réactivez-le dans son onglet.",
     "groupError_quota": "{{name}} n’a plus de quota et a été mis en sourdine.",
-    "groupQuotaMuted": "{{name}} n’a plus de quota : il a été mis en sourdine et ne participe plus au chat de groupe. Réactivez-le dans son onglet quand son quota est renouvelé."
+    "groupQuotaMuted": "{{name}} n’a plus de quota : il a été mis en sourdine et ne participe plus au chat de groupe. Réactivez-le dans son onglet quand son quota est renouvelé.",
+    "readyTitle": "Mise à jour prête",
+    "readyText": "Rien ne change pour l’instant. La nouvelle version démarre lorsque vous quittez Workbarn puis le rouvrez, ou redémarrez l’ordinateur. Le masquer dans la zone de notification ne le quitte pas.",
+    "readyBusy": "{{n}} conversations sont occupées ; redémarrer les interrompt.",
+    "readyRestart": "Redémarrer maintenant",
+    "readyLater": "Plus tard",
+    "readyFailedTitle": "La dernière mise à jour a échoué",
+    "readyFailedText": "Workbarn est revenu à la version précédente, sans perte de données. Elle sera préparée à nouveau une fois corrigée."
   },
   "apps": {
     "title": "Apps",

@@ -433,7 +433,14 @@
     "groupFormerMember": "{{name}} (entfernt)",
     "groupMemberMuted": "{{name}} ist stummgeschaltet. Wähle ein anderes Mitglied oder hebe die Stummschaltung auf seinem Tab auf.",
     "groupError_quota": "{{name}} hat kein Kontingent mehr und wurde stummgeschaltet.",
-    "groupQuotaMuted": "{{name}} hat kein Kontingent mehr und wurde stummgeschaltet; es nimmt nicht mehr am Gruppenchat teil. Hebe die Stummschaltung auf seinem Tab auf, sobald das Kontingent zurückgesetzt ist."
+    "groupQuotaMuted": "{{name}} hat kein Kontingent mehr und wurde stummgeschaltet; es nimmt nicht mehr am Gruppenchat teil. Hebe die Stummschaltung auf seinem Tab auf, sobald das Kontingent zurückgesetzt ist.",
+    "readyTitle": "Update bereit",
+    "readyText": "Im Moment ändert sich nichts. Die neue Version startet, wenn Sie Workbarn beenden und wieder öffnen oder den Computer neu starten. Ausblenden in den Infobereich ist kein Beenden.",
+    "readyBusy": "{{n}} Unterhaltungen sind beschäftigt; ein Neustart unterbricht sie.",
+    "readyRestart": "Jetzt neu starten",
+    "readyLater": "Später",
+    "readyFailedTitle": "Letztes Update fehlgeschlagen",
+    "readyFailedText": "Workbarn ist zur vorherigen Version zurückgekehrt, es gingen keine Daten verloren. Nach der Korrektur wird es erneut vorbereitet."
   },
   "apps": {
     "title": "Apps",

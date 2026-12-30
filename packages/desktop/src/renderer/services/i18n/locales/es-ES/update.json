@@ -433,7 +433,14 @@
     "groupFormerMember": "{{name}} (eliminado)",
     "groupMemberMuted": "{{name}} está silenciado. Elige otro miembro o quita el silencio en su pestaña.",
     "groupError_quota": "{{name}} se quedó sin cuota y se silenció.",
-    "groupQuotaMuted": "{{name}} se quedó sin cuota, así que se silenció y ya no participa en el chat de grupo. Quita el silencio en su pestaña cuando se renueve la cuota."
+    "groupQuotaMuted": "{{name}} se quedó sin cuota, así que se silenció y ya no participa en el chat de grupo. Quita el silencio en su pestaña cuando se renueve la cuota.",
+    "readyTitle": "Actualización lista",
+    "readyText": "Por ahora no cambia nada. La nueva versión se inicia cuando salga de Workbarn y lo abra de nuevo o reinicie el equipo. Ocultarlo en la bandeja no es salir.",
+    "readyBusy": "{{n}} conversaciones están ocupadas; reiniciar las interrumpe.",
+    "readyRestart": "Reiniciar ahora",
+    "readyLater": "Más tarde",
+    "readyFailedTitle": "La última actualización falló",
+    "readyFailedText": "Workbarn volvió a la versión anterior y no se perdieron datos. Se preparará de nuevo cuando se corrija."
   },
   "apps": {
     "title": "Apps",

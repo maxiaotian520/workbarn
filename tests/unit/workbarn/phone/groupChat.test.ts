@@ -192,6 +192,26 @@ describe('group chats on the phone', () => {
     await expect(phone.send('source', 'Go', { agent: 'a-stranger' })).rejects.toMatchObject({ code: 'invalid' });
   });
 
+  it('gives a picture to the member that answers, and names it in the chat', async () => {
+    const stored = 'C:\\Temp\\workbarn\\mate\\phone-1.png';
+    backend.answers['/api/fs/upload'] = stored;
+    const image = { name: 'phone-1.png', mimeType: 'image/png', data: new Uint8Array([1]) };
+    await phone.send('source', '@Claude look', {}, [image]);
+    const upload = backend.writes.find((write) => write.path === '/api/fs/upload');
+    expect(upload?.body).toMatch(/name="conversation_id"\s+mate\s/);
+    expect(sent()).toMatchObject({
+      path: '/api/teams/t1/agents/claude/messages',
+      body: { files: [{ kind: 'upload', path: stored }] },
+    });
+    backend.answers['/api/conversations/mate/messages'] = {
+      items: [text('c1', 'right', `@Claude look\n\n[[WORKBARN_FILES]]\n${stored}`, 40)],
+    };
+    expect((await phone.read('source')).messages.at(-1)).toMatchObject({
+      text: '@Claude look',
+      files: ['phone-1.png'],
+    });
+  });
+
   it('offers only the members as those who can answer', async () => {
     const setup = await phone.setup('source');
     expect(setup).toMatchObject({ agent: 'codex', by: 'Codex', search: false });

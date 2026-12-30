@@ -9,13 +9,21 @@ import fs from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { PHONE_MESSAGE_MAX } from '@/common/types/phoneRemote';
-import { readAnswers, type FolderConversation, type PhoneApps, type PhoneConversations } from './conversations';
+import {
+  readAnswers,
+  readImages,
+  type FolderConversation,
+  type PhoneApps,
+  type PhoneConversations,
+} from './conversations';
 import { inboxAccountId, type PhoneMessages } from './messages';
 import { readChoice } from './choice/turnChoice';
 import { PhoneError } from './rows';
 
 const WATCH_MS = 20_000;
 const BODY_MAX = 128 * 1024;
+/** A message with its pictures; the connector refuses more before it sends them. */
+const MESSAGE_BODY_MAX = 48 * 1024 * 1024;
 /** A recording: as much as the chat window's microphone takes. */
 const AUDIO_MAX = 25 * 1024 * 1024;
 const STATUS: Partial<Record<PhoneError['code'], number>> = {
@@ -40,7 +48,7 @@ export type LocalBridgeOptions = {
   transcribe?: Transcribe;
   /** `{ "enabled": true }`, written by the user's setup; the bridge is off without it. */
   switchFile: string;
-  /** Address and secret of the running bridge, for the program that connects to it. */
+  /** Address and secret of the running bridge, and that it takes pictures, for the program that connects to it. */
   sessionFile: string;
 };
 
@@ -112,7 +120,7 @@ export class LocalBridge {
     const address = server.address();
     this.origin = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
     this.secret = digest(secret);
-    this.session = JSON.stringify({ url: this.origin, secret });
+    this.session = JSON.stringify({ url: this.origin, secret, images: true });
     this.server = server;
     this.writeSession();
   }
@@ -201,26 +209,28 @@ export class LocalBridge {
     if (request.method === 'GET' && !action)
       return id ? conversations.read(id, url.searchParams.get('before') ?? '') : this.list();
     if (request.method !== 'POST' || (id && !action)) throw new PhoneError('notFound');
-    const body = await readBody(request);
+    const isMessage = !id || action === 'messages';
+    const body = await readBody(request, isMessage ? MESSAGE_BODY_MAX : BODY_MAX);
     const text = typeof body.text === 'string' ? body.text.trim() : '';
-    if ((!id || action === 'messages') && (!text || text.length > PHONE_MESSAGE_MAX)) throw new PhoneError('invalid');
+    if (isMessage && (!text || text.length > PHONE_MESSAGE_MAX)) throw new PhoneError('invalid');
+    const images = isMessage ? readImages(body.images) : [];
     if (!id && typeof body.message === 'string') {
       if (!messages) throw new PhoneError('notFound');
-      return { id: await messages.talk(body.message, text, readChoice(body)) };
+      return { id: await messages.talk(body.message, text, readChoice(body), images) };
     }
     if (!id) {
       if (typeof body.workspace !== 'string') throw new PhoneError('invalid');
       const choice = readChoice(body);
       if (typeof body.account === 'string' && body.account) {
         if (!messages) throw new PhoneError('notFound');
-        return { id: await messages.start(body.account, text, choice) };
+        return { id: await messages.start(body.account, text, choice, images) };
       }
       const group = body.group === 'inbox' ? 'inbox' : '';
       const app = typeof body.app === 'string' ? body.app : '';
-      return { id: await conversations.create({ workspace: body.workspace, group, app, text, choice }) };
+      return { id: await conversations.create({ workspace: body.workspace, group, app, text, images, choice }) };
     }
     const approval = typeof body.approval === 'string' ? body.approval : '';
-    if (action === 'messages') await conversations.send(id, text, readChoice(body));
+    if (action === 'messages') await conversations.send(id, text, readChoice(body), images);
     else if (action === 'setup') throw new PhoneError('notFound');
     else if (action === 'stop') await conversations.stop(id);
     else if (!approval) throw new PhoneError('invalid');
@@ -256,8 +266,8 @@ async function readBytes(request: IncomingMessage, max: number): Promise<Buffer>
   return Buffer.concat(chunks);
 }
 
-async function readBody(request: IncomingMessage): Promise<Record<string, unknown>> {
-  const body = await readBytes(request, BODY_MAX);
+async function readBody(request: IncomingMessage, max: number): Promise<Record<string, unknown>> {
+  const body = await readBytes(request, max);
   try {
     const value: unknown = JSON.parse(body.toString('utf8') || '{}');
     if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;

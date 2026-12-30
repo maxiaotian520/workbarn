@@ -498,6 +498,7 @@ export function initApplicationBridge(): void {
         'turnSettingsNote',
         'knowledgeStatus',
         'status',
+        'pendingUpdate',
         'memoryView',
         'memoryRecords',
         'memoryRecord',

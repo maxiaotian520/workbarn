@@ -103,6 +103,7 @@ powershell -ExecutionPolicy Bypass -File scripts\workbarn\Start-Platform.ps1
 
 - If `current-release.json` exists in the repository root, it starts the release in its `path` field.
 - Otherwise it starts `releases\initial`.
+- When an update is ready (`data\platform\pending-release.json`) and no Workbarn is running, it finishes that update first.
 
 The path must be inside `releases\`. A first build with the default output folder therefore starts without any extra step. To start a release in another folder, create the file yourself with a full path:
 
@@ -201,7 +202,7 @@ bun scripts/workbarn/candidate.ts register --run-id <run-id> --workspace . --tit
 # 3. Rehearse: verify the files and try the data backup. Nothing is switched.
 powershell -ExecutionPolicy Bypass -File scripts\workbarn\Install-Candidate.ps1 -RunId <run-id> -CheckOnly
 
-# 4. Install.
+# 4. Get it ready. The running Workbarn is not closed.
 powershell -ExecutionPolicy Bypass -File scripts\workbarn\Install-Candidate.ps1 -RunId <run-id>
 ```
 
@@ -211,13 +212,15 @@ Rules the scripts enforce:
 - Registration needs `validation.json` in the release folder, so build with `-RunValidation`. Add `-SkipLiveValidation` to step 1 if Claude Code and Codex are not both signed in.
 - Always pass `--workspace`. It is the source checkout the candidate was built from, and it must be a git working tree.
 
-What the install does:
+Step 4 never closes a running Workbarn. It verifies the release files against the seal written at registration, writes `data\platform\pending-release.json` and tells the user that a new version is ready.
 
-1. Closes Workbarn, first by asking, then by force after 45 seconds.
-2. Verifies the release files against the seal written at registration, copies the app data in `data\desktop` to `data\backups\<run-id>`, and switches `current-release.json` to the new release.
-3. Starts the new release and waits until it is the only one running.
+The switch happens the next time Workbarn is opened while none is running (after quitting it, with **Restart now** in the tab bar, or after restarting the computer). `Start-Platform.ps1` then runs `Install-Candidate.ps1 -Finish`, which:
 
-If the install fails after the switch, the script rolls back to the previous release. After any failure it starts Workbarn again if it is not running, then opens Claude Code in the same terminal with a request to investigate. Pass `-NoCliOnFailure` to skip the Claude Code step. The log is `.updates\reports\<run-id>\install.log`.
+1. Copies the app data in `data\desktop` to `data\backups\<run-id>` and switches `current-release.json` to the new release.
+2. Moves the shared helper programs of the release into `runtime\`.
+3. Starts the new release and waits until its window and its backend stay up.
+
+If that fails, the script returns to the previous release and its data, starts it, and writes the reason to `data\platform\pending-release.failed.json`, which the app shows. The log is `.updates\reports\<run-id>\install.log`.
 
 Old releases are large. `Install-Candidate.ps1 -PruneOnly -DryRun` lists the registered release folders beyond the newest five, and `-PruneOnly` removes them together with their data backups. `-KeepReleases <n>` changes the number. The current release, the previous release, a release that is running and folders that no registered run owns are never removed. A successful install does the same cleanup when `data\platform\release-retention.json` exists and contains `{"keep": <n>}` with `n` of 2 or more.
 

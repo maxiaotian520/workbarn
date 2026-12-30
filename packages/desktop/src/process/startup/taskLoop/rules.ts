@@ -50,7 +50,7 @@ const KEEP_FINISHED = 300;
 
 const RULES =
   '规则：任务没做完就接着做；全部做完，回答最后一行写 <!--task:done-->；需要用户决定或提供信息，把问题写清楚，最后一行写 <!--task:waiting_user-->；' +
-  '刚启动了会让 Workbarn 重启的安装，写 <!--task:waiting_restart-->；在等编译或别的会话，预计 N 分钟，写 <!--task:waiting:N-->。';
+  'Workbarn 新版已备好、要等用户自己重启才生效，写 <!--task:waiting_restart-->；在等编译或别的会话，预计 N 分钟，写 <!--task:waiting:N-->。';
 
 /** The chat shows only the first sentence; the rules travel as Workbarn's hidden block (see stripWorkbarnContext). */
 const withHidden = (visible: string, hidden: string): string =>

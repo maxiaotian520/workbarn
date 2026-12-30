@@ -433,7 +433,14 @@
     "groupFormerMember": "{{name}}（已移出）",
     "groupMemberMuted": "{{name}} 已静音。请先选别的成员，或在成员标签上取消静音。",
     "groupError_quota": "{{name}} 的额度用完了，已自动静音。",
-    "groupQuotaMuted": "{{name}} 的额度用完了，已自动静音，不再参与群聊。额度恢复后，在它的标签上点喇叭取消静音。"
+    "groupQuotaMuted": "{{name}} 的额度用完了，已自动静音，不再参与群聊。额度恢复后，在它的标签上点喇叭取消静音。",
+    "readyTitle": "新版已备好",
+    "readyText": "不影响现在使用。退出 Workbarn 再打开，或重启电脑，就会换成新版。缩到托盘不算退出。",
+    "readyBusy": "现在有 {{n}} 个对话在忙，重启会中断它们。",
+    "readyRestart": "现在重启",
+    "readyLater": "稍后",
+    "readyFailedTitle": "上次更新没装成",
+    "readyFailedText": "已退回原来的版本，数据没有丢。改好后会重新准备。"
   },
   "apps": {
     "title": "应用",

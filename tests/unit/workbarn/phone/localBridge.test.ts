@@ -193,6 +193,39 @@ describe('LocalBridge', () => {
     expect((await call('/conversations/c1/approve', { value: 'x' })).status).toBe(400);
   });
 
+  const image = (mimeType: string, size = 3) => ({ mimeType, data: Buffer.alloc(size, 'PIC').toString('base64') });
+
+  it('hands pictures on as files of the message, also a large one and in a new conversation', async () => {
+    const stored = 'C:\\Temp\\workbarn\\c1\\phone-1.png';
+    backend.answers['/api/fs/upload'] = stored;
+    await bridge.start();
+    expect(JSON.parse(readFileSync(sessionFile(), 'utf8'))).toMatchObject({ images: true });
+    const images = [image('image/png', 300_000)];
+    expect((await call('/conversations/c1/messages', { text: 'What is it?', images })).status).toBe(200);
+    const [upload, sent] = backend.writes.slice(-2);
+    expect(upload.path).toBe('/api/fs/upload');
+    expect(upload.body).toMatch(
+      /name="file"; filename="phone-1\.png"[\s\S]*PICPIC[\s\S]*name="conversation_id"\s+c1\s/
+    );
+    const files = [{ kind: 'upload', path: stored }];
+    expect(sent.body).toEqual({ content: 'What is it?', files, prepared: true });
+    const request = { workspace: folder, agent: 'claude', text: 'Hi', images: [image('image/jpeg')] };
+    expect((await call('/conversations', request)).status).toBe(200);
+    expect(backend.writes.at(-2)?.body).toMatch(/filename="phone-1\.jpg"[\s\S]*\smade\s/);
+    expect(backend.writes.at(-1)).toMatchObject({ path: '/api/conversations/made/messages', body: { files } });
+  });
+
+  it('refuses what is not a picture, and does not send the words alone when one cannot be kept', async () => {
+    await bridge.start();
+    for (const images of [[image('text/html')], [image('constructor')], [image('image/png', 0)], 'x'])
+      expect((await call('/conversations/c1/messages', { text: 'Hi', images })).status).toBe(400);
+    expect(backend.writes).toEqual([]);
+    backend.answers['/api/fs/upload'] = { status: 500, data: null };
+    const images = [image('image/png')];
+    expect((await call('/conversations/c1/messages', { text: 'Hi', images })).status).toBe(502);
+    expect(backend.writes.filter((row) => row.path.endsWith('/messages'))).toEqual([]);
+  });
+
   it('starts a conversation that asks before acting, only in a folder that exists', async () => {
     await bridge.start();
     const reply = await call('/conversations', { workspace: folder, agent: 'claude', text: 'First line\nmore' });

@@ -109,7 +109,10 @@ export async function startEntrance(sessionFile, workspace) {
     answer(200, {});
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  fs.writeFileSync(sessionFile, JSON.stringify({ url: `http://127.0.0.1:${server.address().port}`, secret: 's3cret' }));
+  fs.writeFileSync(
+    sessionFile,
+    JSON.stringify({ url: `http://127.0.0.1:${server.address().port}`, secret: 's3cret', images: true })
+  );
   return {
     chat,
     inbox,

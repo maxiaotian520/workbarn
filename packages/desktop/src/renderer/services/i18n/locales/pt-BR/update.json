@@ -433,7 +433,14 @@
     "groupFormerMember": "{{name}} (removido)",
     "groupMemberMuted": "{{name}} está silenciado. Escolha outro membro ou reative-o na aba dele.",
     "groupError_quota": "{{name}} ficou sem cota e foi silenciado.",
-    "groupQuotaMuted": "{{name}} ficou sem cota, então foi silenciado e saiu do chat em grupo. Reative-o na aba dele quando a cota for renovada."
+    "groupQuotaMuted": "{{name}} ficou sem cota, então foi silenciado e saiu do chat em grupo. Reative-o na aba dele quando a cota for renovada.",
+    "readyTitle": "Atualização pronta",
+    "readyText": "Nada muda por enquanto. A nova versão começa quando você sair do Workbarn e abri-lo de novo ou reiniciar o computador. Minimizar para a bandeja não é sair.",
+    "readyBusy": "{{n}} conversas estão ocupadas; reiniciar as interrompe.",
+    "readyRestart": "Reiniciar agora",
+    "readyLater": "Mais tarde",
+    "readyFailedTitle": "A última atualização falhou",
+    "readyFailedText": "O Workbarn voltou à versão anterior e nenhum dado foi perdido. Ela será preparada de novo após a correção."
   },
   "apps": {
     "title": "Apps",

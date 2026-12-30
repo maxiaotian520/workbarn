@@ -12,6 +12,7 @@ export async function startBackend(answers: Record<string, unknown>) {
     for await (const chunk of request) body += String(chunk);
     const url = request.url ?? '';
     if (request.method === 'GET') reads.push(url);
+    else if (request.headers['content-type']?.startsWith('multipart/')) writes.push({ path: url, body });
     else writes.push({ path: url, body: JSON.parse(body || 'null') });
     // As WorkbarnCore does: the running agent's model is changed with `/config-options` only.
     const change = request.method === 'PATCH' ? (JSON.parse(body || 'null')?.extra ?? {}) : {};

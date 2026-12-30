@@ -43,6 +43,8 @@ export type PhoneMessage = {
   role: 'user' | 'assistant' | 'notice';
   text: string;
   createdAt: number;
+  /** Names of the files the user attached to it. */
+  files?: string[];
   /** In a group chat: the member who wrote it. */
   from?: string;
 };

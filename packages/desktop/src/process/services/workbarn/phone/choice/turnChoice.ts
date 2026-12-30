@@ -77,7 +77,7 @@ export class TurnChooser {
   }
 
   /** Auto's pick for one message; without an answer from it the agent answering now goes on. */
-  async routed(rootId: string, text: string, now?: Answering): Promise<TurnPlan> {
+  async routed(rootId: string, text: string, hasImage: boolean, now?: Answering): Promise<TurnPlan> {
     const agents = await this.agents().catch((): PhoneAgent[] => []);
     const login = agents.find((row) => row.id === now?.agentId)?.login;
     const decision = await this.auto
@@ -88,7 +88,7 @@ export class TurnChooser {
         ...(now?.model ? { model: now.model } : {}),
         ...(now?.effort ? { effort: now.effort } : {}),
         text,
-        hasImage: false,
+        hasImage,
       })
       .catch((error: unknown): undefined => void console.warn('[PhoneRemote] Auto did not decide:', error));
     // A used-up login of the same CLI hands the conversation to its next one.

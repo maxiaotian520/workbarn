@@ -81,6 +81,28 @@ export async function releaseManifest(release: string, onProgress?: ManifestProg
   return Object.fromEntries(Object.entries(result).toSorted(([a], [b]) => a.localeCompare(b)));
 }
 
+/**
+ * What a release looks like without reading its files: every path with its size and time of change. Taken right after
+ * `verifyRelease` checked every byte, it tells later, in seconds instead of minutes, that nothing was touched since.
+ */
+export async function releaseStamp(release: string): Promise<string> {
+  const rows: string[] = [];
+  const visit = async (directory: string): Promise<void> => {
+    const entries = await fs.promises.readdir(directory, { withFileTypes: true });
+    await Promise.all(
+      entries.map(async (entry) => {
+        const full = path.join(directory, entry.name);
+        const relative = path.relative(release, full).replaceAll('\\', '/');
+        if (entry.isDirectory()) return visit(full);
+        const stat = await fs.promises.lstat(full);
+        rows.push(`${relative}|${entry.isSymbolicLink() ? 'link' : stat.size}|${Math.trunc(stat.mtimeMs)}`);
+      })
+    );
+  };
+  await visit(release);
+  return digest(rows.toSorted().join('\n'));
+}
+
 export async function verifyRelease(
   release: string,
   receiptFile: string,

@@ -232,7 +232,11 @@ describe('who answers a message from the phone', () => {
     const [sent] = writesTo('/api/conversations/c1/messages') as Array<{ content: string }>;
     expect(sent.content).toContain('act as the dispatcher');
     route.mockResolvedValue({ backend: 'antigravity', model: 'neon-low', reason: 'video', ruleHit: null });
-    await phone.send('c1', 'watch this');
+    const image = { name: 'phone-1.png', mimeType: 'image/png', data: new Uint8Array([1]) };
+    backend.answers['/api/fs/upload'] = 'C:\\Temp\\phone-1.png';
+    await phone.send('c1', 'watch this', {}, [image]);
+    expect(route.mock.lastCall?.[0]).toMatchObject({ text: 'watch this', hasImage: true });
+    expect(writesTo('/api/conversations/made/messages').at(-1)).toMatchObject({ files: [{ kind: 'upload' }] });
     expect(writesTo('/api/conversations')).toMatchObject([
       { assistant: { id: 'a-gemini' }, extra: { workbarn_auto_reason: 'video', current_model_id: 'neon-low' } },
     ]);

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PhoneConversations } from '@process/services/workbarn/phone/conversations';
-import { openQuestions, phoneMessage, runningSteps } from '@process/services/workbarn/phone/rows';
+import { openQuestions, phoneMessage, runningSteps, withFiles } from '@process/services/workbarn/phone/rows';
 import { startBackend } from './phoneBackend';
 
 const text = (id: string, position: string, content: string, at = 1) => ({
@@ -200,6 +200,15 @@ describe('messages', () => {
     expect(phoneMessage({ ...text('a', 'left', 'x'), hidden: true })).toBeNull();
     expect(phoneMessage({ id: 't', type: 'tool_call', content: { name: 'Bash' } })).toBeNull();
     expect(phoneMessage({ id: 't', type: 'tips', content: { type: 'error', content: 'Failed' } })?.role).toBe('notice');
+  });
+
+  it('names the files of a message instead of listing where they are', () => {
+    const shown = (position: string, content: string) => withFiles(phoneMessage(text('a', position, content))!);
+    const list = 'Look\n\n[[WORKBARN_FILES]]\nC:\\Temp\\a.png\nC:\\Temp\\b c.pdf';
+    expect(shown('right', list)).toMatchObject({ text: 'Look', files: ['a.png', 'b c.pdf'] });
+    const mention = 'What is this?\n\n[[WORKBARN_FILES]]\nno path';
+    expect(shown('right', mention)).toMatchObject({ text: mention });
+    expect(shown('left', list)).toMatchObject({ text: list });
   });
 
   it('finds the questions a reply ends with until they are answered', () => {

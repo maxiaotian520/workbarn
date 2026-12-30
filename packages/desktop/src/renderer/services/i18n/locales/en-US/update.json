@@ -433,7 +433,14 @@
     "groupFormerMember": "{{name}} (removed)",
     "groupMemberMuted": "{{name}} is muted. Pick another member, or unmute it on its tab.",
     "groupError_quota": "{{name}} is out of usage and was muted.",
-    "groupQuotaMuted": "{{name}} is out of usage, so it was muted and left out of the group chat. Unmute it on its tab once its usage resets."
+    "groupQuotaMuted": "{{name}} is out of usage, so it was muted and left out of the group chat. Unmute it on its tab once its usage resets.",
+    "readyTitle": "Update ready",
+    "readyText": "Nothing changes for now. The new version starts when you quit Workbarn and open it again, or restart the computer. Hiding it in the tray is not quitting.",
+    "readyBusy": "{{n}} conversations are busy; restarting interrupts them.",
+    "readyRestart": "Restart now",
+    "readyLater": "Later",
+    "readyFailedTitle": "The last update failed",
+    "readyFailedText": "Workbarn went back to the previous version and no data was lost. It will be prepared again once fixed."
   },
   "apps": {
     "title": "Apps",

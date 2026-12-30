@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -381,6 +381,43 @@ describe('Paseo connector', () => {
         'Two:\n\n- **A**\n  - State：on\n  - Version：1\n- **B**\n  - State：off\n\nEnd'
       )
     );
+  });
+
+  it('passes pictures on, also without words, and names the ones sent at the computer', async () => {
+    const row = entrance.chat('c1', 'Existing');
+    row.messages = [{ id: 'm0', role: 'user', text: 'See', files: ['a.png'], createdAt: 1 }];
+    await load();
+    expect(text('user_message_chunk')).toBe('See\n📎 a.png');
+    const image = { type: 'image', data: 'UElD', mimeType: 'image/png' };
+    const images = [{ data: 'UElD', mimeType: 'image/png' }];
+    const ask = async (blocks: object[]): Promise<unknown> => {
+      const asked = permissions.length;
+      const turn = call('session/prompt', { sessionId: 'c1', prompt: blocks });
+      await vi.waitFor(() => expect(permissions).toHaveLength(asked + 1));
+      // As Workbarn gives the message back.
+      row.messages = row.messages.map((message) =>
+        message.role === 'user' ? { ...message, files: ['phone-1.png'] } : message
+      );
+      choose('proceed_once');
+      await turn;
+      return entrance.calls.findLast((one) => one.route.endsWith('/messages'))?.body;
+    };
+    expect(await ask([{ type: 'text', text: 'What is it?' }, image])).toEqual({ text: 'What is it?', images });
+    expect(await ask([image])).toEqual({ text: '请看图片。', images });
+  });
+
+  it('sends nothing when Workbarn is too old for pictures', async () => {
+    entrance.chat('c1', 'Existing');
+    await load();
+    const file = path.join(folder, 'session.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), images: undefined }));
+    const blocks = [
+      { type: 'text', text: 'Hi' },
+      { type: 'image', data: 'UElD', mimeType: 'image/png' },
+    ];
+    await expect(call('session/prompt', { sessionId: 'c1', prompt: blocks })).rejects.toThrow('还收不到图片');
+    expect(entrance.calls).toEqual([]);
+    expect(await answered('Hi')).toEqual({ text: 'Hi' });
   });
 
   it('says what still runs after the reply, and stops all of it on the word', async () => {
