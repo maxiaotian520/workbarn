@@ -338,12 +338,19 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
       const issuer = certificate?.issuerName || undefined;
       const check = judgeCertificate(certificates, { url, fingerprint, issuer, isMainFrame }, options.lookupHost);
       if (isMainFrame) tab.certCheck = check;
+      // Electron 45 brings the whole app down (access violation in the main process) when this callback runs before
+      // the event has returned to it, and a verdict that is known at once arrives in a microtask, which is before.
+      // Measured on 45.8.2 with an ad frame whose certificate had expired: at once or in a microtask crashes, on a
+      // later turn of the event loop does not. So the answer always waits for the next turn.
+      const answer = (trusted: boolean): void => {
+        setImmediate(() => callback(trusted));
+      };
       void check.then(
         (verdict) => {
-          callback(verdict === 'trusted');
+          answer(verdict === 'trusted');
           if (verdict === 'ask' && tab.view === view && !tab.closed) askToTrust(tab, url, fingerprint, issuer);
         },
-        () => callback(false)
+        () => answer(false)
       );
     });
     contents.once('destroyed', () => {

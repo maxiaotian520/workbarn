@@ -169,6 +169,27 @@ describe('browser core', () => {
         expect(event.preventDefault).toHaveBeenCalled();
       });
 
+    it('answers a certificate error on a later turn of the event loop, never while the event is still being raised', async () => {
+      // Electron 45 crashes the whole app when the answer comes back at once or in a microtask.
+      const made = setup();
+      await core!.openTab('conv-a', { url: 'https://example.com/', actor: 'agent' });
+      const answered = vi.fn();
+      made.engines[0].contents.emit(
+        'certificate-error',
+        { preventDefault: vi.fn() },
+        'https://ads.example/frame',
+        'net::ERR_CERT_DATE_INVALID',
+        { fingerprint: 'sha256/abc', issuerName: 'Expired CA' },
+        answered,
+        false
+      );
+      expect(answered).not.toHaveBeenCalled();
+      for (let turn = 0; turn < 20; turn++) await Promise.resolve();
+      expect(answered).not.toHaveBeenCalled();
+      await new Promise((resolve) => setImmediate(resolve));
+      await vi.waitFor(() => expect(answered).toHaveBeenCalledWith(false));
+    });
+
     it('asks the user about a local device, remembers the certificate and opens the page again', async () => {
       const made = setup();
       const tab = await core!.openTab('conv-a', { url: 'https://example.com/', actor: 'agent' });
