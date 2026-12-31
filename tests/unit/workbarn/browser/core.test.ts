@@ -6,6 +6,8 @@ vi.mock('electron', () => ({ session: { fromPartition: () => ({}) }, WebContents
 import { createBrowserCore, type BrowserCore } from '@process/services/workbarn/workspace/browser/core/BrowserCore';
 import type { CorePlatform } from '@process/services/workbarn/workspace/browser/core/platform';
 import type { PageEngine } from '@process/services/workbarn/workspace/browser/engine/PageEngine';
+import { SCREEN_HOLD_MS } from '@process/services/workbarn/workspace/browser/core/memberTabs';
+import { coreTools } from '@process/services/workbarn/workspace/browser/tools/registry';
 import { setSay } from '@process/services/workbarn/workspace/browser/tools/phrases';
 import type { BrowserEvent, TabInfo } from '@process/services/workbarn/workspace/browser/types';
 
@@ -188,6 +190,30 @@ describe('browser core', () => {
       expect(answered).not.toHaveBeenCalled();
       await new Promise((resolve) => setImmediate(resolve));
       await vi.waitFor(() => expect(answered).toHaveBeenCalledWith(false));
+
+      // A request that is gone by then (its page closed in between) makes the answer throw: that stays inside.
+      const gone = vi.fn(() => {
+        throw new Error('Object has been destroyed');
+      });
+      const failures: unknown[] = [];
+      const onFailure = (error: unknown): void => void failures.push(error);
+      process.on('uncaughtException', onFailure);
+      try {
+        made.engines[0].contents.emit(
+          'certificate-error',
+          { preventDefault: vi.fn() },
+          'https://ads.example/frame',
+          'net::ERR_CERT_DATE_INVALID',
+          { fingerprint: 'sha256/abc', issuerName: 'Expired CA' },
+          gone,
+          false
+        );
+        await vi.waitFor(() => expect(gone).toHaveBeenCalledWith(false));
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(failures).toEqual([]);
+      } finally {
+        process.off('uncaughtException', onFailure);
+      }
     });
 
     it('asks the user about a local device, remembers the certificate and opens the page again', async () => {
@@ -477,5 +503,115 @@ describe('browser core', () => {
     expect(events.some((event) => event.type === 'tabs' && event.groupId === 'conv-a' && event.tabs.length === 0)).toBe(
       true
     );
+  });
+
+  describe('the members of a group chat in one tab group', () => {
+    const chat = (worker: string) => ({ groupId: 'chat', worker });
+    const tools = (): ((name: string, args: Record<string, unknown>, worker: string) => Promise<string>) => {
+      const all = new Map(coreTools({ core: core!, dataDir: 'unused' }).map((tool) => [tool.name, tool]));
+      return async (name, args, worker) => (await all.get(name)!.handler(args, chat(worker))).text;
+    };
+    const at = (url: string): TabInfo => core!.tabs('chat').find((tab) => tab.url === url)!;
+
+    it('puts what a member opened before the panel was linked on screen, instead of an empty tab', async () => {
+      start();
+      // The reported case: the panel had opened a blank page while the member handed its sign-in page to the user.
+      await core!.openTab('chat', { actor: 'user' });
+      const page = await core!.openTab('member-1', { url: 'https://pay.example/', actor: 'agent' });
+      await core!.openTab('member-1', { url: 'https://shop.example/', actor: 'agent' });
+      void core!.ask(page.id, { prompt: 'Please sign in', kind: 'login' });
+
+      core!.adoptGroup('member-1', 'chat', 'member-1');
+
+      expect(core!.activeTab('chat')).toMatchObject({
+        id: page.id,
+        worker: 'member-1',
+        attention: { prompt: 'Please sign in' },
+      });
+    });
+
+    it('lets members work at the same time, each on its own page', async () => {
+      start();
+      const call = tools();
+      await Promise.all([
+        call('browser_navigate', { url: 'https://one.example/' }, 'member-1'),
+        call('browser_navigate', { url: 'https://two.example/' }, 'member-2'),
+      ]);
+      await call('browser_navigate', { url: 'https://one.example/next' }, 'member-1');
+
+      expect(core!.tabs('chat').map((tab) => [tab.url, tab.worker])).toEqual([
+        ['https://one.example/next', 'member-1'],
+        ['https://two.example/', 'member-2'],
+      ]);
+      expect(core!.currentTab('chat', 'member-1')?.id).toBe(at('https://one.example/next').id);
+      expect(core!.currentTab('chat', 'member-2')?.id).toBe(at('https://two.example/').id);
+      const list = await call('browser_tabs', {}, 'member-2');
+      expect(list).toContain("one.example/next (on screen, another member's tab)");
+      expect(list).toContain('two.example/ (current)');
+    });
+
+    it('starts in the empty tab the user has open, and looks at the page the user shows', async () => {
+      start();
+      const call = tools();
+      const blank = await core!.openTab('chat', { actor: 'user' });
+      expect(core!.currentTab('chat', 'member-2')?.id).toBe(blank.id);
+      await call('browser_navigate', { url: 'https://one.example/' }, 'member-1');
+      expect(core!.tabs('chat')).toHaveLength(1);
+      expect(core!.activeTab('chat')).toMatchObject({ id: blank.id, url: 'https://one.example/', worker: 'member-1' });
+      expect(core!.currentTab('chat', 'member-2')?.id).toBe(blank.id);
+    });
+
+    it('keeps a page that waits for the user on screen, whatever the other members do', async () => {
+      let time = 0;
+      start({ now: () => time });
+      const call = tools();
+      await call('browser_navigate', { url: 'https://pay.example/' }, 'member-1');
+      const pay = at('https://pay.example/');
+      const answer = core!.ask(pay.id, { prompt: 'Please sign in', kind: 'login' });
+      time += SCREEN_HOLD_MS * 4;
+
+      await call('browser_navigate', { url: 'https://two.example/' }, 'member-2');
+      await call('browser_tabs', { action: 'open', url: 'https://three.example/' }, 'member-2');
+      const second = core!.ask(at('https://three.example/').id, { prompt: 'Captcha', kind: 'captcha' });
+      expect(core!.activeTab('chat')?.id).toBe(pay.id);
+      expect(await call('browser_tabs', { action: 'close', tab: pay.id }, 'member-2')).toContain('Another member');
+      expect(core!.tab(pay.id)).toBeDefined();
+
+      core!.resolveAsk(pay.id, core!.tab(pay.id)!.attention!.id, 'done');
+      await expect(answer).resolves.toBe('done');
+      // The user goes on to the other request, or anywhere else, by a click of their own.
+      core!.activateTab(at('https://three.example/').id);
+      expect(core!.activeTab('chat')?.attention?.prompt).toBe('Captcha');
+      core!.resolveAsk(at('https://three.example/').id, core!.activeTab('chat')!.attention!.id, 'cancelled');
+      await expect(second).resolves.toBe('cancelled');
+    });
+
+    it('shows another member’s new page once the one on screen has been quiet for a while', async () => {
+      let time = 0;
+      start({ now: () => time });
+      const call = tools();
+      await call('browser_navigate', { url: 'https://one.example/' }, 'member-1');
+      await call('browser_navigate', { url: 'https://two.example/' }, 'member-2');
+      expect(core!.activeTab('chat')?.url).toBe('https://one.example/');
+      time += SCREEN_HOLD_MS;
+      await call('browser_navigate', { url: 'https://two.example/next' }, 'member-2');
+      expect(core!.activeTab('chat')?.url).toBe('https://two.example/next');
+    });
+
+    it('follows a member into the popup it opened and back, and never into another member’s', async () => {
+      const made = start();
+      const call = tools();
+      await call('browser_navigate', { url: 'https://one.example/' }, 'member-1');
+      await call('browser_navigate', { url: 'https://two.example/' }, 'member-2');
+      const popup = new FakeContents();
+      popup.url = 'https://accounts.example/';
+      made.pages[1].openHandler!({ url: popup.url }).createWindow!({ webContents: popup });
+      expect(core!.currentTab('chat', 'member-2')).toMatchObject({ url: popup.url, worker: 'member-2' });
+      expect(core!.currentTab('chat', 'member-1')?.url).toBe('https://one.example/');
+      expect(core!.activeTab('chat')?.url).toBe('https://one.example/');
+      popup.close();
+      await later(0);
+      expect(core!.currentTab('chat', 'member-2')?.url).toBe('https://two.example/');
+    });
   });
 });

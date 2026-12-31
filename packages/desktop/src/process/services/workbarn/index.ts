@@ -33,6 +33,7 @@ import {
   type UpdateSettings,
 } from '@/common/platformTypes';
 import { StateStore } from './stateStore';
+import { IntelligenceService } from './intelligence';
 import { fleetController } from './fleet/controller';
 import type { Sealer } from './fleet/keystore';
 import type { RequestOpArgs } from '@/common/fleet/ipcTypes';
@@ -148,6 +149,8 @@ export class WorkbarnService {
   readonly turns: TurnSettingsStore;
   readonly sessions: SessionRouter;
   readonly speech: LocalSpeechService;
+  /** 情报: the resident collector's data and its Windows task. */
+  readonly intelligence: IntelligenceService;
   readonly allowedWorkspaces = new Set<string>();
   constructor(readonly root: string) {
     this.store = new StateStore(
@@ -214,6 +217,7 @@ export class WorkbarnService {
     this.turns = new TurnSettingsStore(path.join(this.store.root, 'turns'));
     this.sessions = new SessionRouter(this.router);
     this.speech = new LocalSpeechService(root);
+    this.intelligence = new IntelligenceService(root, this.store.root);
     this.integration = new IntegrationService(root, this.store, this.knowledge.store.dataRoot);
     this.improvement = new SelfImprovement(root, this.knowledge.store, this.store);
     this.categories = new CategoryStore(this.improvement.directory);
@@ -568,6 +572,8 @@ export class WorkbarnService {
   }
   async request(action: PlatformAction, payload: Record<string, unknown> = {}): Promise<unknown> {
     switch (action) {
+      case 'intelligence':
+        return this.intelligence.request(payload);
       case 'appsList':
         return this.apps.list();
       case 'appInstall':

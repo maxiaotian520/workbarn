@@ -1,0 +1,416 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--color-text-1);
+}
+
+.header {
+  flex: none;
+  padding: 16px 24px 0;
+}
+
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px 24px 16px;
+}
+
+.panel {
+  height: 100%;
+  min-height: 0;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+}
+
+/* Filters */
+.filters {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.filters .search {
+  width: 240px;
+}
+
+.filters .categorySelect {
+  width: 160px;
+}
+
+/* List and detail */
+.split {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  container-type: inline-size;
+}
+
+.splitRow {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(300px, 38%) minmax(0, 1fr);
+  gap: 16px;
+  height: 100%;
+  min-height: 0;
+}
+
+.listPane,
+.detailPane {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.detailPane {
+  padding: 16px 20px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 10px;
+  background: var(--color-bg-2);
+}
+
+.back:global(.arco-btn) {
+  display: none;
+}
+
+/* Narrow: one column. The detail lies over the list, which keeps its size and so its scroll position. */
+@container (max-width: 760px) {
+  .splitRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .detailPane {
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
+  }
+
+  .splitOpen .detailPane {
+    visibility: visible;
+  }
+
+  .splitOpen .listPane {
+    visibility: hidden;
+  }
+
+  .back:global(.arco-btn) {
+    display: inline-flex;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+}
+
+/* Rows */
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.row,
+.source {
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 8px;
+  background: var(--color-bg-2);
+}
+
+.row,
+.timelineItem {
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.row:hover {
+  border-color: var(--color-border-3);
+}
+
+.row:focus-visible,
+.timelineItem:focus-visible {
+  outline: 2px solid rgb(var(--primary-6));
+  outline-offset: -2px;
+}
+
+.row.rowSelected {
+  border-color: rgb(var(--primary-6));
+  background: rgb(var(--primary-1));
+}
+
+.rowTitle {
+  color: var(--color-text-1);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.rowSummary {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 4px;
+  color: var(--color-text-2);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.rowMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 6px;
+  color: var(--color-text-3);
+  font-size: 12px;
+}
+
+.muted {
+  color: var(--color-text-3);
+  font-size: 12px;
+}
+
+.errorText {
+  color: rgb(var(--danger-6));
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.wrapText {
+  overflow-wrap: anywhere;
+}
+
+/* Detail and report text */
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  user-select: text;
+}
+
+.detailTitle {
+  margin: 0;
+  color: var(--color-text-1);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.lead,
+.text {
+  margin: 0;
+  color: var(--color-text-1);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.lead {
+  font-size: 15px;
+}
+
+.sectionTitle,
+.blockTitle {
+  margin: 0;
+  color: var(--color-text-1);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+/* Facts, analysis and projection must never be mistaken for each other: own colour, own line, own explanation. */
+.block {
+  padding: 12px 14px;
+  border-inline-start: 4px solid var(--color-border-3);
+  border-radius: 6px;
+  background: var(--color-fill-1);
+}
+
+.blockHint {
+  margin-bottom: 6px;
+  color: var(--color-text-3);
+  font-size: 12px;
+}
+
+.facts {
+  border-inline-start-color: rgb(var(--success-6));
+}
+
+.facts .blockTitle {
+  color: rgb(var(--success-6));
+}
+
+.analysis {
+  border-inline-start-color: rgb(var(--primary-6));
+}
+
+.analysis .blockTitle {
+  color: rgb(var(--primary-6));
+}
+
+.projection {
+  border-inline-start-color: rgb(var(--warning-6));
+  border-inline-start-style: dashed;
+}
+
+.projection .blockTitle {
+  color: rgb(var(--warning-6));
+}
+
+.correction {
+  border-inline-start-color: rgb(var(--danger-6));
+}
+
+.correction .blockTitle {
+  color: rgb(var(--danger-6));
+}
+
+.change {
+  border-inline-start-color: var(--color-border-4);
+}
+
+.bullets {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+
+.bullets > li {
+  margin-top: 6px;
+}
+
+/* Text buttons inside running text: no button frame, long titles wrap. */
+.link:global(.arco-btn),
+.cite:global(.arco-btn) {
+  height: auto;
+  padding: 0 2px;
+  line-height: 1.5;
+}
+
+.link:global(.arco-btn) {
+  max-width: 100%;
+  font-size: 14px;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sourceHighlighted {
+  border-color: rgb(var(--primary-6));
+  background: rgb(var(--primary-1));
+}
+
+.quote {
+  margin: 6px 0 0;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--color-border-3);
+  color: var(--color-text-2);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.timeline {
+  margin-top: 8px;
+  border-inline-start: 2px solid var(--color-border-2);
+}
+
+.timelineItem {
+  padding: 6px 12px 10px;
+  border-start-end-radius: 6px;
+  border-end-end-radius: 6px;
+}
+
+.timelineItem:hover {
+  background: var(--color-fill-1);
+}
+
+.timelineItem.rowSelected {
+  background: var(--color-fill-2);
+}
+
+/* Sources and running state */
+.statusPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  overflow: auto;
+}
+
+.card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 10px;
+  background: var(--color-bg-2);
+}
+
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.cardActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.factGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+
+.factValue {
+  margin: 2px 0 0;
+  color: var(--color-text-1);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+/* Loading, failed, nothing here */
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 40px 16px;
+  color: var(--color-text-2);
+  text-align: center;
+}
+
+.stateHint {
+  max-width: 460px;
+  color: var(--color-text-3);
+  font-size: 13px;
+  line-height: 1.6;
+}

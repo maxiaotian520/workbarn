@@ -5,7 +5,12 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import useSWR from 'swr';
 import { useAppTab, useIsInAppTab } from '@/renderer/components/layout/Navigation/AppTabsContext';
+import {
+  noteViewedConversation,
+  useGroupChatBrowser,
+} from '@/renderer/pages/conversation/Preview/browser/native/browserApi';
 import TeamPage from './TeamPage';
+import { readTeamSource } from './groupChat/teamSource';
 import { onTeamRemoved } from './utils/teamRemovedSignal';
 
 const TeamIndex: React.FC = () => {
@@ -47,6 +52,16 @@ const TeamIndex: React.FC = () => {
   useEffect(() => {
     if (!isLoading && missing) leave();
   }, [isLoading, missing, leave]);
+
+  // The browser beside the chat shows the members' pages: in the tab group of the conversation the team continues, else
+  // in the leader's.
+  const members = team?.assistants ?? [];
+  const leader = members.find((member) => member.role === 'leader') ?? members[0];
+  const browserGroup = useGroupChatBrowser(
+    team ? (readTeamSource(team.id)?.conversationId ?? leader?.conversation_id) : undefined,
+    members.map((member) => member.conversation_id)
+  );
+  useEffect(() => (active && browserGroup ? noteViewedConversation(browserGroup) : undefined), [active, browserGroup]);
 
   if (isLoading) return <Spin loading />;
   if (!team) return null;

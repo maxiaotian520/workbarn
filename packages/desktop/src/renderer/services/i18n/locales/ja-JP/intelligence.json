@@ -1,0 +1,238 @@
+{
+  "title": "インテリジェンス",
+  "description": "新しい情報を自動で集め、出典を確認し、事実・分析・今後の見通しを分けて示します。",
+  "desktopOnly": "インテリジェンスはデスクトップ版でのみ利用できます",
+  "desktopOnlyHint": "Workbarn をインストールしたパソコンでこのページを開いてください。",
+  "back": "一覧に戻る",
+  "loadMore": "さらに読み込む",
+  "importance": "重要度 {{value}}",
+  "delayed": "{{duration}}遅れ",
+  "delayedHint": "パソコンがスリープ中またはオフラインだったため、時間どおりに届きませんでした。",
+  "official": "公式の出典",
+  "notOfficial": "非公式",
+  "tab": {
+    "live": "最新情報",
+    "reports": "毎日のまとめ",
+    "status": "情報源と稼働状況"
+  },
+  "state": {
+    "loading": "読み込み中…",
+    "failed": "内容を読み込めませんでした",
+    "retry": "再試行",
+    "stale": "更新できませんでした。前回読み込んだ内容を表示しています。"
+  },
+  "link": {
+    "blocked": "安全でないリンクのため無効",
+    "failed": "リンクを開けませんでした"
+  },
+  "category": {
+    "ai": "AI",
+    "tech": "テクノロジー",
+    "science": "科学",
+    "dental": "歯科",
+    "economy": "経済",
+    "world": "国際",
+    "business": "ビジネス",
+    "cyber": "サイバーセキュリティ"
+  },
+  "status": {
+    "verified": "確認済み",
+    "single": "出典が一つ",
+    "pending": "確認待ち",
+    "corrected": "訂正あり"
+  },
+  "confidence": {
+    "high": "確度が高い",
+    "medium": "確度は中程度",
+    "low": "確度が低い"
+  },
+  "kind": {
+    "new": "第一報",
+    "update": "続報",
+    "correction": "訂正"
+  },
+  "filter": {
+    "search": "タイトル、要約、銘柄コードを検索",
+    "category": "分野",
+    "allCategories": "すべての分野",
+    "range": {
+      "today": "今日",
+      "week": "7 日間",
+      "month": "30 日間",
+      "all": "全期間"
+    },
+    "importanceAll": "すべて",
+    "importanceHigh": "重要（4 以上）",
+    "direct": "自分に関係するものだけ",
+    "clear": "絞り込みを解除"
+  },
+  "live": {
+    "firstRunTitle": "新しい情報はまだありません",
+    "firstRunHint": "過去の内容は保存済みです。新しい動きがあると、ここに自動で表示されます。",
+    "noMatch": "条件に合う情報はありません",
+    "pick": "一覧から選ぶと、ここに詳細が表示されます",
+    "total": "全 {{n}} 件",
+    "direct": "自分に関係",
+    "mailed": "メール送信済み",
+    "sources": "出典 {{n}} 件",
+    "updated": "{{time}}に更新"
+  },
+  "detail": {
+    "gone": "この情報は見つかりません。削除された可能性があります。",
+    "oldVersion": "第 {{version}} 版（{{time}}）を表示しています。最新は第 {{latest}} 版です。",
+    "toLatest": "最新版を見る",
+    "firstSeen": "初回の発見：{{time}}",
+    "thisVersion": "この版の日時：{{time}}",
+    "mailedAt": "メール送信：{{time}}",
+    "changed": {
+      "update": "この版の新しい内容",
+      "correction": "この版で訂正した点"
+    },
+    "facts": "事実",
+    "factsHint": "出典に明記されている内容です。番号を押すと出典を確認できます。",
+    "goToSource": "出典 {{n}} を見る",
+    "noSource": "出典なし",
+    "analysis": "分析",
+    "analysisHint": "事実に基づく判断で、出典の言葉ではありません。",
+    "projection": "見通し",
+    "projectionHint": "今後起こりうることです。まだ起きておらず、推測にすぎません。",
+    "notAnalysed": "この版はまだ分析されていません。",
+    "impact": "影響",
+    "counterEvidence": "反対の証拠",
+    "relevance": "自分への関係",
+    "watch": "今後の注目点",
+    "sources": "出典",
+    "published": "公開日時：{{time}}",
+    "noPublishTime": "出典に公開日時の記載なし",
+    "versions": "版の履歴",
+    "version": "第 {{version}} 版"
+  },
+  "reports": {
+    "empty": "毎日のまとめはまだありません",
+    "next": "次回は {{time}} に作成予定です。",
+    "dateNote": "日付はロサンゼルス時間です。",
+    "visibleAt": "作成日時：{{time}}",
+    "byProgram": "モデルを利用できなかったため、プログラムが整理したまとめです。分析は含まれていません。",
+    "items": "今日の重要な出来事",
+    "why": "重要な理由：{{why}}",
+    "links": "出来事のつながりと傾向",
+    "changes": "判断の変化",
+    "relevance": "自分への関係",
+    "tomorrow": "明日の注目点",
+    "sources": "元の出典",
+    "gone": "この日のまとめは見つかりません"
+  },
+  "mail": {
+    "queued": "送信待ち",
+    "sending": "送信中",
+    "sent": "メール送信済み",
+    "failed": "送信失敗",
+    "held": "未送信（このページにのみ保存）",
+    "none": "メールは送信されていません",
+    "noneYet": "メールの記録はまだありません",
+    "recent": "最近のメール",
+    "reason": "理由：{{reason}}",
+    "kind": {
+      "flash": "速報",
+      "daily": "毎日のまとめ"
+    },
+    "cause": {
+      "limit": "本日の上限に達しました",
+      "permission": "送信の許可がありません",
+      "ended": "送信の許可が期限切れです",
+      "old": "送信できる時点で古くなっていました"
+    }
+  },
+  "notice": {
+    "stopped": "収集プログラムが停止しています。新しい情報は届きません。",
+    "stoppedSince": "収集プログラムが停止しています。最後の動作は {{time}} です。新しい情報は届きません。",
+    "never": "収集プログラムはまだ一度も起動していないため、新しい情報はありません。",
+    "paused": "収集は一時停止中です。再開するまで新しい情報は届きません。",
+    "offline": "収集プログラムがネットワークに接続できません。接続が戻ると収集を続けます。",
+    "mailFailed": "送信できなかったメール：{{n}} 通。理由：{{reason}}",
+    "unknownReason": "記載なし",
+    "sourcesFailing": "{{n}} 件の情報源でエラーが出ています。関連する情報が欠けている可能性があります。",
+    "details": "詳細を見る"
+  },
+  "run": {
+    "collector": "収集プログラム",
+    "state": {
+      "running": "稼働中",
+      "stopped": "停止",
+      "paused": "一時停止中",
+      "never": "未起動"
+    },
+    "offline": "オフライン",
+    "refresh": "今すぐ収集",
+    "refreshAsked": "収集を依頼しました。結果はまもなく表示されます。",
+    "pause": "一時停止",
+    "resume": "再開",
+    "pausedDone": "収集を一時停止しました",
+    "resumed": "収集を再開しました",
+    "failed": "操作できませんでした。もう一度お試しください。",
+    "lastRun": "前回の収集",
+    "nextRun": "次回の収集",
+    "interval": "収集の間隔",
+    "nextReport": "次の毎日のまとめ",
+    "waiting": "処理待ち",
+    "articles": "保存済みの記事",
+    "events": "保存済みの情報",
+    "notYet": "まだありません",
+    "notPlanned": "予定なし",
+    "model": "今日のモデル使用量",
+    "modelError": "モデルのエラー：{{reason}}",
+    "usedUp": "今日の上限に到達",
+    "role": {
+      "triage": "一次選別",
+      "search": "検索と確認",
+      "analysis": "詳しい分析",
+      "report": "毎日のまとめ"
+    }
+  },
+  "permission": {
+    "title": "メール送信の許可",
+    "active": "有効",
+    "inactive": "無効",
+    "inactiveHint": "現在、メールは自動送信されません。内容はこのページにのみ残ります。",
+    "account": "送信元アカウント",
+    "expires": "有効期限",
+    "dailyLimit": "1 日の上限",
+    "sentToday": "今日の送信数",
+    "flashLeft": "今日送れる速報の残り"
+  },
+  "sources": {
+    "title": "情報源（{{n}}）",
+    "name": "名前",
+    "state": "状態",
+    "lastOk": "最後の成功",
+    "articles": "記事数",
+    "error": "エラーの理由",
+    "failingOnly": "エラーのみ（{{n}}）",
+    "noneFailing": "エラーの情報源はありません",
+    "empty": "情報源はまだありません",
+    "fails": "{{n}} 回連続",
+    "states": {
+      "ok": "正常",
+      "failing": "エラー",
+      "waiting": "待機中",
+      "off": "停止"
+    },
+    "via": {
+      "poll": "定期的に読み取り",
+      "push": "自動配信"
+    }
+  },
+  "runs": {
+    "title": "最近の収集",
+    "started": "開始",
+    "finished": "終了",
+    "unfinished": "未終了",
+    "fetched": "読み取り",
+    "fresh": "新しい記事",
+    "events": "新しい情報",
+    "gap": "直前の中断",
+    "noGap": "中断なし",
+    "error": "エラー",
+    "empty": "収集の記録はまだありません"
+  }
+}

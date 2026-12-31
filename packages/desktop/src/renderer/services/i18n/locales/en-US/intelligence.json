@@ -1,0 +1,238 @@
+{
+  "title": "Intelligence",
+  "description": "Collects news on its own, checks the sources, and separates facts, analysis and what may follow.",
+  "desktopOnly": "Intelligence is only available in the desktop version",
+  "desktopOnlyHint": "Open this page on the computer where Workbarn is installed.",
+  "back": "Back to the list",
+  "loadMore": "Load more",
+  "importance": "Importance {{value}}",
+  "delayed": "Late by {{duration}}",
+  "delayedHint": "The computer was asleep or offline, so this did not arrive on time.",
+  "official": "Official source",
+  "notOfficial": "Not official",
+  "tab": {
+    "live": "Live",
+    "reports": "Daily report",
+    "status": "Sources and status"
+  },
+  "state": {
+    "loading": "Loading…",
+    "failed": "The content could not be read",
+    "retry": "Try again",
+    "stale": "The refresh failed. This is what was read last time."
+  },
+  "link": {
+    "blocked": "unsafe link, disabled",
+    "failed": "The link could not be opened"
+  },
+  "category": {
+    "ai": "AI",
+    "tech": "Technology",
+    "science": "Science",
+    "dental": "Dental",
+    "economy": "Economy",
+    "world": "World",
+    "business": "Business",
+    "cyber": "Cybersecurity"
+  },
+  "status": {
+    "verified": "Verified",
+    "single": "Single source",
+    "pending": "To be verified",
+    "corrected": "Corrected"
+  },
+  "confidence": {
+    "high": "High confidence",
+    "medium": "Medium confidence",
+    "low": "Low confidence"
+  },
+  "kind": {
+    "new": "First report",
+    "update": "Update",
+    "correction": "Correction"
+  },
+  "filter": {
+    "search": "Search titles, summaries or symbols",
+    "category": "Category",
+    "allCategories": "All categories",
+    "range": {
+      "today": "Today",
+      "week": "7 days",
+      "month": "30 days",
+      "all": "Any time"
+    },
+    "importanceAll": "All",
+    "importanceHigh": "Important (4 and up)",
+    "direct": "Only what concerns me",
+    "clear": "Clear filters"
+  },
+  "live": {
+    "firstRunTitle": "Nothing new yet",
+    "firstRunHint": "Past content is already stored. New developments will appear here on their own.",
+    "noMatch": "Nothing matches these filters",
+    "pick": "Pick an item from the list to read it here",
+    "total": "Total: {{n}}",
+    "direct": "Concerns me",
+    "mailed": "Emailed",
+    "sources": "Sources: {{n}}",
+    "updated": "Updated {{time}}"
+  },
+  "detail": {
+    "gone": "This item was not found. It may have been removed.",
+    "oldVersion": "You are reading version {{version}} ({{time}}). The newest is version {{latest}}.",
+    "toLatest": "Show the newest",
+    "firstSeen": "First seen: {{time}}",
+    "thisVersion": "This version: {{time}}",
+    "mailedAt": "Email sent: {{time}}",
+    "changed": {
+      "update": "What is new in this version",
+      "correction": "What this version corrects"
+    },
+    "facts": "Facts",
+    "factsHint": "Stated in the sources. Select a number to see where it comes from.",
+    "goToSource": "Go to source {{n}}",
+    "noSource": "No source",
+    "analysis": "Analysis",
+    "analysisHint": "A judgement based on the facts, not the words of a source.",
+    "projection": "Projection",
+    "projectionHint": "What may happen next. It has not happened; this is an estimate.",
+    "notAnalysed": "This version has not been analysed yet.",
+    "impact": "Impact",
+    "counterEvidence": "Evidence against",
+    "relevance": "What it means for me",
+    "watch": "What to watch",
+    "sources": "Sources",
+    "published": "Published: {{time}}",
+    "noPublishTime": "The source gives no publication time",
+    "versions": "Version history",
+    "version": "Version {{version}}"
+  },
+  "reports": {
+    "empty": "No daily report yet",
+    "next": "The next one is expected {{time}}.",
+    "dateNote": "Dates follow Los Angeles time.",
+    "visibleAt": "Written: {{time}}",
+    "byProgram": "No model was available. The program put this report together without analysis.",
+    "items": "What mattered most today",
+    "why": "Why it matters: {{why}}",
+    "links": "Connections and trends",
+    "changes": "What changed in our judgement",
+    "relevance": "What it means for me",
+    "tomorrow": "Watch tomorrow",
+    "sources": "Original sources",
+    "gone": "There is no report for this day"
+  },
+  "mail": {
+    "queued": "Waiting to be sent",
+    "sending": "Sending",
+    "sent": "Email sent",
+    "failed": "Sending failed",
+    "held": "Not sent, kept on this page",
+    "none": "No email was sent",
+    "noneYet": "No emails yet",
+    "recent": "Recent emails",
+    "reason": "Reason: {{reason}}",
+    "kind": {
+      "flash": "Flash report",
+      "daily": "Daily report"
+    },
+    "cause": {
+      "limit": "today's limit was reached",
+      "permission": "there is no permission to send",
+      "ended": "the permission to send has ended",
+      "old": "it was too old by the time it could be sent"
+    }
+  },
+  "notice": {
+    "stopped": "The collector has stopped. No new items are coming in.",
+    "stoppedSince": "The collector has stopped. It last worked {{time}}. No new items are coming in.",
+    "never": "The collector has never been started, so there is nothing new yet.",
+    "paused": "Collecting is paused. Nothing new comes in until you resume it.",
+    "offline": "The collector cannot reach the network. It continues when the connection is back.",
+    "mailFailed": "Emails not sent: {{n}}. Reason: {{reason}}",
+    "unknownReason": "not given",
+    "sourcesFailing": "Sources with errors: {{n}}. News from them may be missing.",
+    "details": "Show details"
+  },
+  "run": {
+    "collector": "Collector",
+    "state": {
+      "running": "Running",
+      "stopped": "Stopped",
+      "paused": "Paused",
+      "never": "Never started"
+    },
+    "offline": "Offline",
+    "refresh": "Collect now",
+    "refreshAsked": "The collector was asked to start. Results will appear shortly.",
+    "pause": "Pause",
+    "resume": "Resume",
+    "pausedDone": "Collecting is paused",
+    "resumed": "Collecting has resumed",
+    "failed": "That did not work. Please try again.",
+    "lastRun": "Last round",
+    "nextRun": "Next round",
+    "interval": "Interval",
+    "nextReport": "Next daily report",
+    "waiting": "Waiting to be processed",
+    "articles": "Articles stored",
+    "events": "Items stored",
+    "notYet": "Not yet",
+    "notPlanned": "Not planned",
+    "model": "Model use today",
+    "modelError": "Model error: {{reason}}",
+    "usedUp": "Used up for today",
+    "role": {
+      "triage": "First screening",
+      "search": "Search and check",
+      "analysis": "In-depth analysis",
+      "report": "Daily report"
+    }
+  },
+  "permission": {
+    "title": "Permission to send email",
+    "active": "Active",
+    "inactive": "Not active",
+    "inactiveHint": "No email is sent automatically at the moment. Everything stays on this page.",
+    "account": "Sending account",
+    "expires": "Valid until",
+    "dailyLimit": "Emails per day at most",
+    "sentToday": "Sent today",
+    "flashLeft": "Flash reports left today"
+  },
+  "sources": {
+    "title": "Sources ({{n}})",
+    "name": "Name",
+    "state": "State",
+    "lastOk": "Last success",
+    "articles": "Articles",
+    "error": "Error",
+    "failingOnly": "Only with errors ({{n}})",
+    "noneFailing": "No source has errors",
+    "empty": "No sources yet",
+    "fails": "{{n}} times in a row",
+    "states": {
+      "ok": "Working",
+      "failing": "Error",
+      "waiting": "Waiting",
+      "off": "Off"
+    },
+    "via": {
+      "poll": "Read regularly",
+      "push": "Delivers by itself"
+    }
+  },
+  "runs": {
+    "title": "Recent rounds",
+    "started": "Started",
+    "finished": "Finished",
+    "unfinished": "Not finished",
+    "fetched": "Read",
+    "fresh": "New articles",
+    "events": "New items",
+    "gap": "Interrupted before",
+    "noGap": "No interruption",
+    "error": "Error",
+    "empty": "No rounds yet"
+  }
+}

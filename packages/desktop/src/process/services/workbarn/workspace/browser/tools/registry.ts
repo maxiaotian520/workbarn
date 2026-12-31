@@ -64,10 +64,12 @@ const locatorOf = (args: Args): Locator => ({
   nth: number(args.nth),
 });
 
-const tabLine = (tab: TabInfo, own: boolean): string => {
+/** `current`: the calling agent's tab; in a group chat that is not always the one on screen. */
+const tabLine = (tab: TabInfo, context: ToolContext, current = tab.active): string => {
   const marks = [
-    tab.active ? 'current' : '',
-    own ? '' : "user's tab",
+    current ? 'current' : '',
+    context.worker && tab.active ? 'on screen' : '',
+    context.worker && tab.worker && tab.worker !== context.worker ? "another member's tab" : '',
     tab.asleep ? 'asleep' : '',
     tab.loading ? 'loading' : '',
     tab.busy ? `busy: ${tab.busy.label}` : '',
@@ -118,7 +120,7 @@ export function coreTools(options: { core: BrowserCore; dataDir: string }): Tool
     !!tab && tab.groupId === context.groupId;
 
   /** The tab a call works on: the named one (of the caller's own group only), else the group's current, else a new one. */
-  const tabFor = async (args: Args, context: ToolContext): Promise<TabInfo> => {
+  const tabFor = async (args: Args, context: ToolContext, navigate = false): Promise<TabInfo> => {
     const wanted = text(args.tab);
     if (wanted) {
       const tab = core.tab(wanted);
@@ -126,8 +128,11 @@ export function coreTools(options: { core: BrowserCore; dataDir: string }): Tool
         throw new Error(`There is no tab ${wanted} in this conversation. Call browser_tabs to list the open tabs.`);
       return tab;
     }
-    return core.activeTab(context.groupId) ?? core.openTab(context.groupId, { activate: true, actor: 'agent' });
+    return core.workTab(context.groupId, context.worker, navigate);
   };
+
+  const line = (tab: TabInfo, context: ToolContext): string =>
+    tabLine(tab, context, core.currentTab(context.groupId, context.worker)?.id === tab.id);
 
   const onPage = async <T>(
     args: Args,
@@ -136,7 +141,7 @@ export function coreTools(options: { core: BrowserCore; dataDir: string }): Tool
     summary: string | ((tab: TabInfo) => string),
     operation: (page: PageEngine, tab: TabInfo) => Promise<T>
   ): Promise<T> => {
-    const tab = await tabFor(args, context);
+    const tab = await tabFor(args, context, tool === 'browser_navigate' && !!text(args.url));
     return core.run(
       tab.id,
       { actor: 'agent', tool, summary: typeof summary === 'string' ? summary : summary(tab) },
@@ -168,9 +173,10 @@ export function coreTools(options: { core: BrowserCore; dataDir: string }): Tool
         }
       });
       for (const opened of core.tabs(context.groupId))
-        if (!before.has(opened.id))
+        // In a group chat, other members may have opened tabs meanwhile.
+        if (!before.has(opened.id) && (!context.worker || opened.openerId === tab.id))
           notes.push(
-            `A new tab opened: ${tabLine(opened, true)}. ${opened.active ? 'It is now the current tab; pass tab="' + tab.id + '" to go on in the previous one.' : ''}`.trim()
+            `A new tab opened: ${line(opened, context)}. ${core.currentTab(context.groupId, context.worker)?.id === opened.id ? 'It is now the current tab; pass tab="' + tab.id + '" to go on in the previous one.' : ''}`.trim()
           );
       const body = actText(result, steps.length) + (notes.length ? `\n\n${notes.join('\n')}` : '');
       return result.ok ? ok(body) : fail(body);
@@ -495,23 +501,29 @@ export function coreTools(options: { core: BrowserCore; dataDir: string }): Tool
         const action = text(args.action) ?? 'list';
         const list = (): string => {
           // Only the caller's own tabs: the person's tabs and other conversations' tabs are not an agent's business.
-          const own = core.tabs(context.groupId).map((tab) => tabLine(tab, true));
+          const own = core.tabs(context.groupId).map((tab) => line(tab, context));
           return own.join('\n') || 'No tabs are open. browser_navigate or browser_tabs action=open opens one.';
         };
         if (action === 'list') return ok(list());
         if (action === 'open') {
-          const tab = await core.openTab(context.groupId, { url: text(args.url), activate: true, actor: 'agent' });
-          return ok(`Opened ${tabLine(tab, true)}\n\nAll tabs:\n${list()}`);
+          const tab = await core.openTab(context.groupId, {
+            url: text(args.url),
+            activate: true,
+            actor: 'agent',
+            worker: context.worker,
+          });
+          return ok(`Opened ${line(tab, context)}\n\nAll tabs:\n${list()}`);
         }
         const wanted = text(args.tab);
         const tab = wanted ? core.tab(wanted) : undefined;
         if (!allowed(tab, context)) return fail(`${action} needs the id of a tab of this conversation.\n${list()}`);
         if (action === 'activate') {
-          core.activateTab(tab.id);
-          return ok(`Current tab: ${tabLine({ ...tab, active: true }, tab.groupId === context.groupId)}`);
+          core.activateTab(tab.id, context.worker);
+          return ok(`Current tab: ${line(core.tab(tab.id) ?? tab, context)}`);
         }
         if (action === 'close') {
-          if (tab.groupId !== context.groupId) return fail("That is the user's tab; it is not yours to close.");
+          if (context.worker && tab.worker && tab.worker !== context.worker)
+            return fail('Another member of this group chat works in that tab; it is not yours to close.');
           await core.closeTab(tab.id, 'agent');
           return ok(`Closed ${tab.id}.\n${list()}`);
         }

@@ -22,6 +22,7 @@ const ROUTE_MODULE_MAP: ReadonlyArray<readonly [prefix: string, tag: FeedbackMod
   ['/fleet', 'system-settings'],
   // Messages reads mail through Workbarn's Gmail / Outlook MCP connections.
   ['/inbox', 'mcp-tools'],
+  ['/intelligence', 'system-settings'],
   ['/updates', 'system-settings'],
   ['/improvements', 'system-settings'],
   ['/workspace', 'conversation-session'],

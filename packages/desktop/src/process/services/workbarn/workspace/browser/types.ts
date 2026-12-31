@@ -13,6 +13,8 @@ import type { BrowserWindow, WebContents, WebContentsView } from 'electron';
 
 export type Actor = 'agent' | 'user';
 export type TabId = string;
+/** One agent among several in a tab group: the conversation id of a group chat's member. */
+export type WorkerId = string;
 /**
  * A conversation id, `USER_GROUP`, or the id of an agent connection whose conversation is not known yet: `new:<key>`
  * (a conversation being created) or `anon:<id>` (a launcher that was told nothing).
@@ -47,6 +49,8 @@ export type TabInfo = {
   muted: boolean;
   /** The page is playing sound (whether or not it is muted). */
   audible: boolean;
+  /** The member of a group chat that works in the tab (see `core/memberTabs.ts`); unset for every other tab. */
+  worker?: WorkerId;
   /** The tab that opened this one (a popup, e.g. "Sign in with Google"). */
   openerId?: TabId;
   createdAt: number;
@@ -125,18 +129,30 @@ export type BrowserCoreApi<Page extends PageEngineBase = PageEngineBase> = {
   groups(): GroupId[];
   tabs(groupId?: GroupId): TabInfo[];
   tab(tabId: TabId): TabInfo | undefined;
+  /** The tab on screen. */
   activeTab(groupId: GroupId): TabInfo | undefined;
+  /** The tab a call without a tab id works on: the tab on screen, or `worker`'s own in a group chat. */
+  currentTab(groupId: GroupId, worker?: WorkerId): TabInfo | undefined;
+  /**
+   * `currentTab` for a call that starts now, opened if there is none. In a group chat it stays `worker`'s tab from
+   * then on, and `navigate` (another address is about to be opened) never takes over a page someone else works in.
+   */
+  workTab(groupId: GroupId, worker?: WorkerId, navigate?: boolean): Promise<TabInfo>;
   openTab(
     groupId: GroupId,
-    options?: { url?: string; activate?: boolean; openerId?: TabId; actor?: Actor }
+    options?: { url?: string; activate?: boolean; openerId?: TabId; actor?: Actor; worker?: WorkerId }
   ): Promise<TabInfo>;
   closeTab(tabId: TabId, actor?: Actor): Promise<void>;
   closeGroup(groupId: GroupId): Promise<void>;
-  activateTab(tabId: TabId): void;
+  /** Shows the tab. For `worker` it becomes its own tab, and is shown unless the user is needed on another page. */
+  activateTab(tabId: TabId, worker?: WorkerId): void;
   /** Turns the sound of a tab off or on (the user's choice; pages start muted). */
   setMuted(tabId: TabId, muted: boolean): TabInfo;
-  /** Moves every tab of `from` into `to` (an anonymous agent connection turned out to be conversation `to`). */
-  adoptGroup(from: GroupId, to: GroupId): void;
+  /**
+   * Moves every tab of `from` into `to` (an anonymous agent connection turned out to be conversation `to`, or `from`
+   * is a member of its group chat: then the tabs stay the tabs of `worker`).
+   */
+  adoptGroup(from: GroupId, to: GroupId, worker?: WorkerId): void;
   navigate(tabId: TabId, action: NavigateAction, actor?: Actor): Promise<TabInfo>;
   /**
    * Runs one operation on a tab: queued behind the tab's other operations (other tabs are not blocked), shown as
@@ -173,7 +189,8 @@ export type BrowserHostApi = {
 export type IpcHandler = (payload: Record<string, unknown>, sender: WebContents) => unknown;
 export type IpcHandlers = Record<string, IpcHandler>;
 
-export type ToolContext = { groupId: GroupId };
+/** `worker`: which member of a group chat calls; unset for a conversation with one agent. */
+export type ToolContext = { groupId: GroupId; worker?: WorkerId };
 export type ToolResult = {
   text: string;
   images?: Array<{ data: string; mimeType: string }>;
@@ -204,6 +221,6 @@ export type VaultApi = SecretScrubber & {
    */
   guard?(call: ToolCall): string | undefined;
 };
-export type ToolCall = { tool: string; args: Record<string, unknown>; groupId: GroupId };
+export type ToolCall = { tool: string; args: Record<string, unknown>; groupId: GroupId; worker?: WorkerId };
 
 export type BrowserMcpEndpoint = { url: string; token: string; close(): Promise<void> };

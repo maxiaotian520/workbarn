@@ -31,6 +31,7 @@ const STATIC_LABELS: Record<string, string> = {
   '/guid': 'conversation.welcome.newConversation',
   '/apps': 'update.apps.title',
   '/inbox': 'update.inbox.title',
+  '/intelligence': 'intelligence.title',
   '/workspace': 'update.workbarn.workspace',
   '/updates': 'update.workbarn.title',
   '/improvements': 'update.workbarn.selfImprovement',

@@ -295,6 +295,10 @@ export function initApplicationBridge(): void {
     // The Messages page keeps its mail connectors running between reads; they end with Workbarn.
     app.once('will-quit', () => void closeMcpPool());
     service.startMailMemory();
+    // The Intelligence collector is a program of its own; this only makes sure Windows keeps it running.
+    void service.intelligence
+      .start()
+      .catch((error: unknown) => console.error('[Intelligence] the collector task could not be set up:', error));
     // Apps marked 「随 Workbarn 启动」: their services start in the background, so opening them connects at once.
     service.apps.startMarked();
     // Changes to Workbarn asked for in other modules start as conversations in 「改进 Workbarn」.

@@ -38,7 +38,7 @@ type TabState = {
 };
 
 export type GuardDeps = {
-  core: Pick<BrowserCoreApi, 'tab' | 'activeTab' | 'notice' | 'navigate'>;
+  core: Pick<BrowserCoreApi, 'tab' | 'currentTab' | 'notice' | 'navigate'>;
   /** A lock ended; `timeout` means the password may still be in the page. */
   unlocked(tabId: TabId, reason: LockReason, why: 'cleared' | 'left' | 'timeout' | 'done'): void;
 };
@@ -132,7 +132,7 @@ export class LoginGuard {
   /** The tab a call works on: the one it names, else the current tab of the caller's group. */
   private target(call: ToolCall): TabId | undefined {
     const named = typeof call.args.tab === 'string' ? call.args.tab.trim() : '';
-    return named ? this.deps.core.tab(named)?.id : this.deps.core.activeTab(call.groupId)?.id;
+    return named ? this.deps.core.tab(named)?.id : this.deps.core.currentTab(call.groupId, call.worker)?.id;
   }
 
   /** Asked before every agent tool call. A string refuses the call. */

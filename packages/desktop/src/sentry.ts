@@ -6,7 +6,7 @@
  */
 
 import * as Sentry from '@sentry/electron/main';
-import { app, type BrowserWindow } from 'electron';
+import { app, crashReporter, type BrowserWindow } from 'electron';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -136,6 +136,67 @@ export function initSentry(): void {
   Sentry.setTag('app.arch', process.arch);
   Sentry.setTag('app.version', app.getVersion());
   Sentry.setTag('os.name', process.platform);
+}
+
+/** How many crash records stay on this computer; older ones are removed. */
+const CRASH_RECORDS_KEPT = 10;
+/** Its change time is the last start that looked at the records. */
+const CRASH_RECORDS_SEEN = 'workbarn-seen';
+
+/**
+ * Records native crashes on this computer. Without a Sentry address nothing did: Workbarn closed without a trace
+ * (2026-12-29: nine times in one evening) and the cause had to be found by rebuilding the crash outside it. Nothing
+ * is sent anywhere; the records stay in the data folder (`app.getPath('crashDumps')`). With a Sentry address Sentry
+ * collects the crashes itself. Returns whether this call started the recording.
+ */
+export function startLocalCrashRecords(
+  reporter: Pick<typeof crashReporter, 'start'> = crashReporter,
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  if (env.SENTRY_DSN) return false;
+  try {
+    reporter.start({ uploadToServer: false, submitURL: '' });
+    return true;
+  } catch (error) {
+    console.warn('[Workbarn] Crash records are off:', error);
+    return false;
+  }
+}
+
+/**
+ * The crash records written since the last start looked, newest first, so the log can say that the last run ended
+ * in a crash and where its record is. Keeps the newest `keep` records and removes the rest.
+ */
+export function takeNewCrashRecords(folder: string, keep = CRASH_RECORDS_KEPT): string[] {
+  const reports = path.join(folder, 'reports');
+  const seenFile = path.join(folder, CRASH_RECORDS_SEEN);
+  let records: Array<{ file: string; time: number }>;
+  try {
+    records = fs
+      .readdirSync(reports)
+      .filter((name) => name.endsWith('.dmp'))
+      .map((name) => ({ file: path.join(reports, name), time: fs.statSync(path.join(reports, name)).mtimeMs }))
+      .toSorted((a, b) => b.time - a.time);
+  } catch {
+    // No crash has been recorded yet.
+    return [];
+  }
+  let seen = 0;
+  try {
+    seen = fs.statSync(seenFile).mtimeMs;
+  } catch {
+    // The first look.
+  }
+  for (const old of records.slice(keep)) fs.rmSync(old.file, { force: true });
+  try {
+    fs.writeFileSync(seenFile, '');
+  } catch {
+    // The same records are reported once more next time.
+  }
+  return records
+    .slice(0, keep)
+    .filter((record) => record.time > seen)
+    .map((record) => record.file);
 }
 
 /**

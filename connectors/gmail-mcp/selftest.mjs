@@ -5,7 +5,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { autoSendDecision, autoSendsToday, decodeHeader, loadAutoSendRules, recordAutoSend } from './autosend.mjs';
+import {
+  autoSendDecision,
+  autoSendsToday,
+  autoSubjectsToday,
+  decodeHeader,
+  loadAutoSendRules,
+  recordAutoSend,
+} from './autosend.mjs';
 import { buildMessage, encodeHeader, htmlToText, readBodyFile } from './compose.mjs';
 
 // Scratch files stay next to this script, never in the system temp folder.
@@ -179,6 +186,60 @@ test('the send log counts per account and calendar day', () => {
     assert.equal(autoSendsToday(ME, IN_NOVEMBER, file, PACIFIC), 2);
     assert.equal(autoSendsToday(ME, IN_NOVEMBER, dir, PACIFIC), Infinity, 'an unreadable log blocks auto-send');
     assert.equal(recordAutoSend({ at: 'x', account: ME }, path.join(dir, 'missing', 'log')), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const NEWS = {
+  account: ME,
+  subjectPrefix: '[Intelligence]',
+  sender: 'intelligence',
+  reservedPrefix: '[Intelligence] 每日总结',
+  expires: '2026-12-01T08:00:00Z',
+  dailyLimit: 15,
+};
+const news = (subject, options = {}) =>
+  decide(headers(ME, subject), { rules: [...RULES, NEWS], sender: 'intelligence', ...options });
+
+test('a rule for one sender is of no use to anybody else', () => {
+  assert.equal(news('[Intelligence] 快讯').allowed, true);
+  assert.equal(news('[Intelligence] 快讯', { sender: undefined }).allowed, false, 'an agent connection');
+  assert.equal(news('[Intelligence] 快讯', { sender: 'other' }).allowed, false);
+  assert.equal(news(SUBJECT).allowed, false, 'the sender cannot use the other rules either');
+  assert.equal(news(SUBJECT, { sender: undefined }).allowed, true, 'the other rules work as before');
+  assert.equal(news('Re: [Intelligence] 快讯').allowed, false);
+  assert.equal(
+    decide(headers(ME, '[Intelligence] x', [{ name: 'Bcc', value: 'a@example.com' }]), {
+      rules: [NEWS],
+      sender: 'intelligence',
+    }).allowed,
+    false
+  );
+});
+
+test('the last send of the day is kept for the evening report', () => {
+  assert.equal(news('[Intelligence] 快讯', { sentToday: 13 }).allowed, true);
+  assert.equal(news('[Intelligence] 快讯', { sentToday: 14 }).allowed, false);
+  assert.equal(news('[Intelligence] 每日总结 2026-11-23', { sentToday: 14 }).allowed, true);
+  assert.equal(news('[Intelligence] 每日总结 2026-11-23', { sentToday: 15 }).allowed, false);
+  const subjectsToday = ['[Intelligence] 每日总结 2026-11-23'];
+  assert.equal(news('[Intelligence] 快讯', { sentToday: 14, subjectsToday }).allowed, true, 'the report is out');
+});
+
+test('a rule whose limits cannot be read is dropped as a whole', () => {
+  const dir = fs.mkdtempSync(path.join(HERE, '.selftest-'));
+  try {
+    const file = path.join(dir, 'rules.json');
+    fs.writeFileSync(
+      file,
+      JSON.stringify([NEWS, { ...NEWS, sender: 5 }, { ...NEWS, sender: '' }, { ...NEWS, reservedPrefix: 'other' }])
+    );
+    assert.deepEqual(loadAutoSendRules(file), [NEWS]);
+    const log = path.join(dir, 'log');
+    recordAutoSend({ at: '2026-11-23T16:10:00Z', account: ME, subject: 'a' }, log);
+    recordAutoSend({ at: '2026-11-22T16:10:00Z', account: ME, subject: 'b' }, log);
+    assert.deepEqual(autoSubjectsToday(ME, IN_NOVEMBER, log, PACIFIC), ['a']);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

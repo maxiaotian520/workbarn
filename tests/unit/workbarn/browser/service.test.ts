@@ -15,7 +15,7 @@ import {
 /** The parts the service puts together, replaced by small stand-ins that record what reaches them. */
 const parts = vi.hoisted(() => ({
   adopted: [] as Array<[string, string]>,
-  calls: [] as Array<{ name: string; groupId: string; args: Record<string, unknown> }>,
+  calls: [] as Array<{ name: string; groupId: string; worker?: string; args: Record<string, unknown> }>,
   guard: undefined as undefined | ((call: { tool: string; groupId: string }) => string | undefined),
   hold: undefined as undefined | Promise<void>,
   ipcSeen: [] as string[],
@@ -60,8 +60,8 @@ vi.mock('@process/services/workbarn/workspace/browser/tools/registry', () => ({
       name: 'browser_read',
       description: 'Read the page.',
       inputSchema: { type: 'object', properties: {} },
-      handler: async (args: Record<string, unknown>, context: { groupId: string }) => {
-        parts.calls.push({ name: 'browser_read', groupId: context.groupId, args });
+      handler: async (args: Record<string, unknown>, context: { groupId: string; worker?: string }) => {
+        parts.calls.push({ name: 'browser_read', groupId: context.groupId, worker: context.worker, args });
         await parts.hold;
         if (args.fail) throw new Error('boom with hunter2 inside');
         return { text: `page of ${context.groupId}: the password is hunter2` };
@@ -195,6 +195,34 @@ describe('tool calls through the service', () => {
     });
     expect(parts.calls).toEqual([]);
     expect(await service.callTool('browser_login', {}, { groupId: 'conv-a' })).toEqual({ text: 'signed in' });
+    await service.stop();
+  });
+
+  it('gives a group chat one tab group and still tells its members apart', async () => {
+    const service = new BrowserService(root);
+    // Codex started without its conversation id; the interface recognised it as member-2 before the page was open.
+    await service.callTool('browser_read', {}, { groupId: 'member-1' });
+    service.linkCaller('new:key-2', 'member-2');
+    const link = { root: 'chat', parts: ['member-1', 'member-2'], members: true };
+    expect(await service.ipc('group.alias', link, sender)).toEqual({ group: 'chat' });
+    // Opened again (another tab, a reload): nothing changes.
+    expect(await service.ipc('group.alias', link, sender)).toEqual({ group: 'chat' });
+    parts.calls.length = 0;
+
+    for (const groupId of ['member-1', 'member-2', 'new:key-2', 'chat', 'elsewhere'])
+      await service.callTool('browser_read', {}, { groupId });
+    // A launcher recognised after the link is the member's as well.
+    service.linkCaller('new:key-1', 'member-1');
+    await service.callTool('browser_read', {}, { groupId: 'new:key-1' });
+
+    expect(parts.calls.map((call) => [call.groupId, call.worker])).toEqual([
+      ['chat', 'member-1'],
+      ['chat', 'member-2'],
+      ['chat', 'member-2'],
+      ['chat', 'chat'],
+      ['elsewhere', undefined],
+      ['chat', 'member-1'],
+    ]);
     await service.stop();
   });
 

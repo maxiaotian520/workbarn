@@ -238,6 +238,8 @@ export type PlatformAction =
   | 'deskAssistantWindow'
   | 'deskAssistantSend'
   | 'phoneRemote'
+  /** The Intelligence module: `{ op, … }`, see `common/types/intelligence`. */
+  | 'intelligence'
   | 'screenAskStart'
   | 'screenAskShot'
   | 'screenAskReady'

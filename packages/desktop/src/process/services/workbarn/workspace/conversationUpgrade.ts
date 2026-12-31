@@ -83,59 +83,74 @@ const argAfter = (args: string[], flag: string): string | undefined => {
 };
 
 /** What changed, in words, for the log and the undo file. */
-export type Upgrade = { extra: Json; changes: string[] };
+export type Upgrade = {
+  extra: Json;
+  changes: string[];
+  /** Only the memory and browser tools were refreshed: the session's mode, model and snapshot are not written. */
+  serversOnly?: boolean;
+};
+
+/** A conversation a team runs as one of its members: the team rebuilds its connections on every start. */
+const MEMBER_KEYS = ['teamId', 'team_id', 'slot_id'];
 
 /**
  * One conversation's settings brought up to date, or `null` when it is already current or not followed
  * (other agents, team members, health checks).
+ *
+ * The conversation a group chat was made from (`workbarn_team_id`) keeps its own settings, but it starts with the
+ * memory and browser tools stored on it, and those are files of a release: every install moves them and removes old
+ * releases, which left such conversations without memory (2026-12-29: 25 of them). So these two tools are refreshed
+ * for it as well, and only these: nothing is added and nothing else is touched.
  */
 export function upgradeExtra(extra: Json, ctx: UpgradeContext, id?: string): Upgrade | null {
   const agent = ctx.agents[String(extra.agent_id ?? '')];
   if (!agent || agent.backend !== extra.backend) return null;
-  const team = ['teamId', 'team_id', 'slot_id', 'workbarn_team_id'].some((key) => extra[key] != null);
-  if (team || extra.is_health_check === true) return null;
+  if (extra.is_health_check === true || MEMBER_KEYS.some((key) => extra[key] != null)) return null;
+  const serversOnly = extra.workbarn_team_id != null;
   const next: Json = { ...extra };
   const changes: string[] = [];
 
-  // MCP connections: keep the conversation's own, add the agent's current ones that still exist.
-  const ownIds = strings(extra.mcp_server_ids);
-  const ids = union(
-    ownIds,
-    agent.defaultMcpIds.filter((id) => ctx.mcpNames[id])
-  );
-  if (ids.length !== ownIds.length) {
-    next.mcp_server_ids = ids;
-    changes.push('mcp');
-  }
+  if (!serversOnly) {
+    // MCP connections: keep the conversation's own, add the agent's current ones that still exist.
+    const ownIds = strings(extra.mcp_server_ids);
+    const ids = union(
+      ownIds,
+      agent.defaultMcpIds.filter((id) => ctx.mcpNames[id])
+    );
+    if (ids.length !== ownIds.length) {
+      next.mcp_server_ids = ids;
+      changes.push('mcp');
+    }
 
-  // Skills.
-  const ownSkills = strings(extra.skills);
-  const skills = union(ownSkills, agent.defaultSkills);
-  if (skills.length !== ownSkills.length) {
-    next.skills = skills;
-    changes.push('skills');
-  }
+    // Skills.
+    const ownSkills = strings(extra.skills);
+    const skills = union(ownSkills, agent.defaultSkills);
+    if (skills.length !== ownSkills.length) {
+      next.skills = skills;
+      changes.push('skills');
+    }
 
-  // Model.
-  const model = upgradedModel(agent, typeof extra.current_model_id === 'string' ? extra.current_model_id : undefined);
-  if (model) {
-    next.current_model_id = model;
-    changes.push('model');
-  }
+    // Model.
+    const model = upgradedModel(agent, typeof extra.current_model_id === 'string' ? extra.current_model_id : undefined);
+    if (model) {
+      next.current_model_id = model;
+      changes.push('model');
+    }
 
-  // Permission: full auto.
-  if (extra.session_mode !== agent.fullAuto || extra.current_mode_id !== agent.fullAuto) {
-    next.session_mode = agent.fullAuto;
-    next.current_mode_id = agent.fullAuto;
-    changes.push('permission');
+    // Permission: full auto.
+    if (extra.session_mode !== agent.fullAuto || extra.current_mode_id !== agent.fullAuto) {
+      next.session_mode = agent.fullAuto;
+      next.current_mode_id = agent.fullAuto;
+      changes.push('permission');
+    }
   }
 
   // Workbarn memory: refreshed to the current release, or added.
   const sessions = objects(extra.session_mcp_servers);
   const memory = sessions.find((row) => row.name === MEMORY_SERVER);
   const memoryArgs = strings((memory?.transport as Json | undefined)?.args);
-  const scope = argAfter(memoryArgs, '--scope') ?? ctx.scopeOf(extra);
-  if (scope) {
+  const scope = argAfter(memoryArgs, '--scope') ?? (serversOnly ? undefined : ctx.scopeOf(extra));
+  if (scope && (memory || !serversOnly)) {
     const engine = (argAfter(memoryArgs, '--engine') ?? (agent.backend === 'claude' ? 'claude' : 'codex')) as Engine;
     const server = ctx.memoryServer(
       scope,
@@ -153,7 +168,7 @@ export function upgradeExtra(extra: Json, ctx: UpgradeContext, id?: string): Upg
   // The in-app browser: added, refreshed to the current release, or taken out when it is switched off.
   const withBrowser = withBrowserServer(
     next.session_mcp_servers ?? sessions,
-    ctx.browser,
+    serversOnly && ctx.browser ? { ...ctx.browser, attach: false } : ctx.browser,
     !ctx.browserDisabled,
     id ? { group: id } : undefined
   );
@@ -163,6 +178,16 @@ export function upgradeExtra(extra: Json, ctx: UpgradeContext, id?: string): Upg
   }
 
   if (!changes.length) return null;
+  if (serversOnly) {
+    // The same tools at a new place: the names and statuses shown in the chat stay, minus a tool that was taken out.
+    const left = new Set(objects(next.session_mcp_servers).map((row) => String(row.name)));
+    const gone = sessions.map((row) => String(row.name)).filter((name) => !left.has(name));
+    if (gone.length) {
+      next.mcp_servers = strings(extra.mcp_servers).filter((name) => !gone.includes(name));
+      next.mcp_statuses = objects(extra.mcp_statuses).filter((row) => !gone.includes(String(row.name)));
+    }
+    return { extra: next, changes, serversOnly };
+  }
   // The names and statuses shown in the chat follow the connections.
   const sessionRows = objects(next.session_mcp_servers);
   const ownNames = strings(extra.mcp_servers);
@@ -423,21 +448,24 @@ export function upgradeConversations(input: {
       for (const { id, after } of updates) {
         const extra = after.extra;
         updateRow.run(JSON.stringify(extra), id);
-        // WorkbarnCore also keeps the session's mode and model; keep them in step (the row wins on start anyway).
-        const session = readSession.get(id);
-        if (session) {
-          const config = parse(session.session_config) as Json;
-          const runtime = { ...(config.runtime as Json | undefined) };
-          runtime.current_mode_id = extra.current_mode_id;
-          if (typeof extra.current_model_id === 'string') runtime.current_model_id = extra.current_model_id;
-          updateSession.run(JSON.stringify({ ...config, runtime }), id);
+        // A group chat's own conversation: only its tool files moved; its mode, model and snapshot are not ours.
+        if (!after.serversOnly) {
+          // WorkbarnCore also keeps the session's mode and model; keep them in step (the row wins on start anyway).
+          const session = readSession.get(id);
+          if (session) {
+            const config = parse(session.session_config) as Json;
+            const runtime = { ...(config.runtime as Json | undefined) };
+            runtime.current_mode_id = extra.current_mode_id;
+            if (typeof extra.current_model_id === 'string') runtime.current_model_id = extra.current_model_id;
+            updateSession.run(JSON.stringify({ ...config, runtime }), id);
+          }
+          updateSnapshot.run(
+            JSON.stringify(strings(extra.mcp_server_ids)),
+            typeof extra.current_model_id === 'string' ? extra.current_model_id : null,
+            String(extra.session_mode),
+            id
+          );
         }
-        updateSnapshot.run(
-          JSON.stringify(strings(extra.mcp_server_ids)),
-          typeof extra.current_model_id === 'string' ? extra.current_model_id : null,
-          String(extra.session_mode),
-          id
-        );
         report.upgraded += 1;
         for (const change of after.changes) report.changes[change] = (report.changes[change] ?? 0) + 1;
       }

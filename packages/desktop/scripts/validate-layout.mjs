@@ -83,6 +83,7 @@ try {
     ['workspace', '/workspace', '[data-testid="workbarn-workspace"]'],
     ['updates', '/updates', '[data-testid="workbarn-updates"]'],
     ['improvements', '/improvements', '[data-testid="workbarn-improvements"]'],
+    ['intelligence', '/intelligence', '[data-testid="workbarn-intelligence"]'],
     ['assistants', '/assistants', '.settings-page-header'],
     ['scheduled', '/scheduled', '[data-testid="scheduled-tasks-header"]'],
     ['agents', '/settings/agent', '.settings-page-header'],
@@ -136,7 +137,7 @@ try {
             throw Error('Schedule field stretched vertically: ' + JSON.stringify(fields));
         }
         result.pages.push({ name, theme, width, ...metrics });
-        if (width === 1440 && ['home', 'updates', 'tools', 'assistants', 'scheduled'].includes(name))
+        if (width === 1440 && ['home', 'updates', 'intelligence', 'tools', 'assistants', 'scheduled'].includes(name))
           await shot(name + '-' + theme);
       }
     }

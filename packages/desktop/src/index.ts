@@ -17,9 +17,18 @@ import {
   createRendererWatchdog,
   describeAppMetrics,
 } from './process/utils/rendererRecovery';
-import { captureBackendStartupFailure, initSentry, scheduleStartupLogReport, setSentryDeviceId } from './sentry';
+import {
+  captureBackendStartupFailure,
+  initSentry,
+  scheduleStartupLogReport,
+  setSentryDeviceId,
+  startLocalCrashRecords,
+  takeNewCrashRecords,
+} from './sentry';
 
 initSentry();
+// Before any window or child process exists, so a crash of any of them is recorded.
+startLocalCrashRecords();
 
 import './process/utils/configureConsoleLog';
 import { app, BrowserWindow, ipcMain, nativeImage, powerMonitor, protocol, session } from 'electron';
@@ -788,6 +797,9 @@ const handleAppReady = async (): Promise<void> => {
   const t0 = performance.now();
   const mark = (label: string) => console.log(`[Workbarn:ready] ${label} +${Math.round(performance.now() - t0)}ms`);
   mark('start');
+  // A run that ended in a crash wrote no last line: say so now, with where its record is.
+  const crashed = takeNewCrashRecords(app.getPath('crashDumps'));
+  if (crashed.length) console.error(`[Workbarn] The last run ended in a crash. Its record: ${crashed.join(', ')}`);
 
   if (!app.isPackaged) {
     try {

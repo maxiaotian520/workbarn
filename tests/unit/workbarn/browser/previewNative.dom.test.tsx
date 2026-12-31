@@ -27,6 +27,7 @@ import {
 } from '@/renderer/pages/conversation/Preview/context/PreviewContext';
 import {
   loadBrowserEngine,
+  noteViewedConversation,
   resetBrowserEngine,
   takeBrowserOpens,
 } from '@/renderer/pages/conversation/Preview/browser/native/browserApi';
@@ -164,6 +165,18 @@ describe('preview panel with Workbarn’s own browser', () => {
       expect(ctx.isOpen).toBe(true);
       expect(browserTabs()).toHaveLength(1);
       expect(ctx.activeTabId).toBe(browserTabs()[0].id);
+    });
+
+    it('brings it up on a group chat’s own page, for the tab group that page shows', async () => {
+      await renderOn('c1');
+      window.location.hash = '#/team/team-1';
+      act(() => listener?.(activity('leader')));
+      expect(ctx.isOpen).toBe(false);
+
+      const forget = noteViewedConversation('leader');
+      act(() => listener?.(activity('leader')));
+      expect(ctx.isOpen).toBe(true);
+      forget();
     });
 
     it('stays closed for the agent of another conversation, and still comes up once that one is on screen', async () => {

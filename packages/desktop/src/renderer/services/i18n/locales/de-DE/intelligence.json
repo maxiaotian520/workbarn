@@ -1,0 +1,238 @@
+{
+  "title": "Nachrichtenlage",
+  "description": "Sammelt selbstständig Neuigkeiten, prüft die Quellen und trennt Fakten, Analyse und mögliche Folgen.",
+  "desktopOnly": "Die Nachrichtenlage gibt es nur in der Desktop-Version",
+  "desktopOnlyHint": "Öffnen Sie diese Seite auf dem Computer, auf dem Workbarn installiert ist.",
+  "back": "Zurück zur Liste",
+  "loadMore": "Mehr laden",
+  "importance": "Wichtigkeit {{value}}",
+  "delayed": "{{duration}} verspätet",
+  "delayedHint": "Der Computer war im Ruhezustand oder offline, daher kam dies nicht rechtzeitig an.",
+  "official": "Offizielle Quelle",
+  "notOfficial": "Nicht offiziell",
+  "tab": {
+    "live": "Aktuell",
+    "reports": "Tagesbericht",
+    "status": "Quellen und Betrieb"
+  },
+  "state": {
+    "loading": "Wird geladen …",
+    "failed": "Der Inhalt konnte nicht gelesen werden",
+    "retry": "Erneut versuchen",
+    "stale": "Die Aktualisierung ist fehlgeschlagen. Angezeigt wird der letzte gelesene Stand."
+  },
+  "link": {
+    "blocked": "unsicherer Link, deaktiviert",
+    "failed": "Der Link konnte nicht geöffnet werden"
+  },
+  "category": {
+    "ai": "KI",
+    "tech": "Technik",
+    "science": "Wissenschaft",
+    "dental": "Zahnmedizin",
+    "economy": "Konjunktur",
+    "world": "Weltgeschehen",
+    "business": "Unternehmen",
+    "cyber": "Cybersicherheit"
+  },
+  "status": {
+    "verified": "Bestätigt",
+    "single": "Nur eine Quelle",
+    "pending": "Noch zu prüfen",
+    "corrected": "Korrigiert"
+  },
+  "confidence": {
+    "high": "Hohe Sicherheit",
+    "medium": "Mittlere Sicherheit",
+    "low": "Geringe Sicherheit"
+  },
+  "kind": {
+    "new": "Erstmeldung",
+    "update": "Neuer Stand",
+    "correction": "Korrektur"
+  },
+  "filter": {
+    "search": "Titel, Zusammenfassungen oder Kürzel suchen",
+    "category": "Kategorie",
+    "allCategories": "Alle Kategorien",
+    "range": {
+      "today": "Heute",
+      "week": "7 Tage",
+      "month": "30 Tage",
+      "all": "Gesamter Zeitraum"
+    },
+    "importanceAll": "Alle",
+    "importanceHigh": "Wichtig (ab 4)",
+    "direct": "Nur was mich betrifft",
+    "clear": "Filter zurücksetzen"
+  },
+  "live": {
+    "firstRunTitle": "Noch nichts Neues",
+    "firstRunHint": "Frühere Inhalte sind bereits gespeichert. Neue Entwicklungen erscheinen hier von selbst.",
+    "noMatch": "Kein Eintrag passt zu diesen Filtern",
+    "pick": "Wählen Sie einen Eintrag aus der Liste, um ihn hier zu lesen",
+    "total": "Gesamt: {{n}}",
+    "direct": "Betrifft mich",
+    "mailed": "E-Mail gesendet",
+    "sources": "Quellen: {{n}}",
+    "updated": "Aktualisiert {{time}}"
+  },
+  "detail": {
+    "gone": "Dieser Eintrag wurde nicht gefunden. Möglicherweise wurde er entfernt.",
+    "oldVersion": "Sie lesen Version {{version}} ({{time}}). Die neueste ist Version {{latest}}.",
+    "toLatest": "Neueste anzeigen",
+    "firstSeen": "Zuerst gesehen: {{time}}",
+    "thisVersion": "Diese Version: {{time}}",
+    "mailedAt": "E-Mail gesendet: {{time}}",
+    "changed": {
+      "update": "Neu in dieser Version",
+      "correction": "Was diese Version korrigiert"
+    },
+    "facts": "Fakten",
+    "factsHint": "Steht so in den Quellen. Die Nummer führt zur jeweiligen Quelle.",
+    "goToSource": "Zu Quelle {{n}}",
+    "noSource": "Keine Quelle",
+    "analysis": "Analyse",
+    "analysisHint": "Eine Einschätzung auf Grundlage der Fakten, nicht die Worte einer Quelle.",
+    "projection": "Ausblick",
+    "projectionHint": "Was als Nächstes geschehen könnte. Es ist noch nicht eingetreten, nur eine Vermutung.",
+    "notAnalysed": "Diese Version wurde noch nicht analysiert.",
+    "impact": "Auswirkungen",
+    "counterEvidence": "Was dagegen spricht",
+    "relevance": "Bedeutung für mich",
+    "watch": "Weiter beobachten",
+    "sources": "Quellen",
+    "published": "Veröffentlicht: {{time}}",
+    "noPublishTime": "Die Quelle nennt keinen Zeitpunkt der Veröffentlichung",
+    "versions": "Versionsverlauf",
+    "version": "Version {{version}}"
+  },
+  "reports": {
+    "empty": "Noch kein Tagesbericht",
+    "next": "Der nächste wird voraussichtlich {{time}} erstellt.",
+    "dateNote": "Die Tage richten sich nach der Zeit in Los Angeles.",
+    "visibleAt": "Erstellt: {{time}}",
+    "byProgram": "Es war kein Modell verfügbar. Das Programm hat diesen Bericht ohne Analyse zusammengestellt.",
+    "items": "Das Wichtigste des Tages",
+    "why": "Warum es wichtig ist: {{why}}",
+    "links": "Zusammenhänge und Trends",
+    "changes": "Was sich an der Einschätzung geändert hat",
+    "relevance": "Bedeutung für mich",
+    "tomorrow": "Morgen im Blick",
+    "sources": "Originalquellen",
+    "gone": "Für diesen Tag gibt es keinen Bericht"
+  },
+  "mail": {
+    "queued": "Wartet auf Versand",
+    "sending": "Wird gesendet",
+    "sent": "E-Mail gesendet",
+    "failed": "Versand fehlgeschlagen",
+    "held": "Nicht gesendet, nur auf dieser Seite",
+    "none": "Keine E-Mail gesendet",
+    "noneYet": "Noch keine E-Mails",
+    "recent": "Letzte E-Mails",
+    "reason": "Grund: {{reason}}",
+    "kind": {
+      "flash": "Eilmeldung",
+      "daily": "Tagesbericht"
+    },
+    "cause": {
+      "limit": "Tageslimit erreicht",
+      "permission": "keine Erlaubnis zum Senden",
+      "ended": "die Erlaubnis zum Senden ist abgelaufen",
+      "old": "beim möglichen Versand schon veraltet"
+    }
+  },
+  "notice": {
+    "stopped": "Das Sammelprogramm steht still. Es kommen keine neuen Einträge an.",
+    "stoppedSince": "Das Sammelprogramm steht still. Zuletzt aktiv: {{time}}. Es kommen keine neuen Einträge an.",
+    "never": "Das Sammelprogramm wurde noch nie gestartet, deshalb gibt es noch nichts Neues.",
+    "paused": "Das Sammeln ist pausiert. Bis Sie es fortsetzen, kommt nichts Neues an.",
+    "offline": "Das Sammelprogramm hat keine Netzwerkverbindung. Es macht weiter, sobald sie wieder da ist.",
+    "mailFailed": "Nicht gesendete E-Mails: {{n}}. Grund: {{reason}}",
+    "unknownReason": "nicht angegeben",
+    "sourcesFailing": "Quellen mit Fehlern: {{n}}. Meldungen daraus können fehlen.",
+    "details": "Details anzeigen"
+  },
+  "run": {
+    "collector": "Sammelprogramm",
+    "state": {
+      "running": "Läuft",
+      "stopped": "Gestoppt",
+      "paused": "Pausiert",
+      "never": "Nie gestartet"
+    },
+    "offline": "Offline",
+    "refresh": "Jetzt sammeln",
+    "refreshAsked": "Das Sammelprogramm wurde angestoßen. Ergebnisse erscheinen in Kürze.",
+    "pause": "Pausieren",
+    "resume": "Fortsetzen",
+    "pausedDone": "Das Sammeln ist pausiert",
+    "resumed": "Das Sammeln läuft weiter",
+    "failed": "Das hat nicht geklappt. Bitte versuchen Sie es erneut.",
+    "lastRun": "Letzter Durchlauf",
+    "nextRun": "Nächster Durchlauf",
+    "interval": "Abstand",
+    "nextReport": "Nächster Tagesbericht",
+    "waiting": "Noch zu verarbeiten",
+    "articles": "Gespeicherte Artikel",
+    "events": "Gespeicherte Einträge",
+    "notYet": "Noch nicht",
+    "notPlanned": "Nicht geplant",
+    "model": "Modellnutzung heute",
+    "modelError": "Modellfehler: {{reason}}",
+    "usedUp": "Für heute aufgebraucht",
+    "role": {
+      "triage": "Erste Auswahl",
+      "search": "Suche und Prüfung",
+      "analysis": "Vertiefte Analyse",
+      "report": "Tagesbericht"
+    }
+  },
+  "permission": {
+    "title": "Erlaubnis zum E-Mail-Versand",
+    "active": "Gültig",
+    "inactive": "Nicht gültig",
+    "inactiveHint": "Derzeit werden keine E-Mails automatisch gesendet. Alles bleibt auf dieser Seite.",
+    "account": "Absenderkonto",
+    "expires": "Gültig bis",
+    "dailyLimit": "Höchstzahl pro Tag",
+    "sentToday": "Heute gesendet",
+    "flashLeft": "Eilmeldungen heute noch möglich"
+  },
+  "sources": {
+    "title": "Quellen ({{n}})",
+    "name": "Name",
+    "state": "Zustand",
+    "lastOk": "Letzter Erfolg",
+    "articles": "Artikel",
+    "error": "Fehlerursache",
+    "failingOnly": "Nur mit Fehlern ({{n}})",
+    "noneFailing": "Keine Quelle hat Fehler",
+    "empty": "Noch keine Quellen",
+    "fails": "{{n}}-mal in Folge",
+    "states": {
+      "ok": "In Ordnung",
+      "failing": "Fehler",
+      "waiting": "Wartet",
+      "off": "Aus"
+    },
+    "via": {
+      "poll": "Wird regelmäßig gelesen",
+      "push": "Liefert von selbst"
+    }
+  },
+  "runs": {
+    "title": "Letzte Durchläufe",
+    "started": "Beginn",
+    "finished": "Ende",
+    "unfinished": "Nicht beendet",
+    "fetched": "Gelesen",
+    "fresh": "Neue Artikel",
+    "events": "Neue Einträge",
+    "gap": "Unterbrechung davor",
+    "noGap": "Keine Unterbrechung",
+    "error": "Fehler",
+    "empty": "Noch keine Durchläufe"
+  }
+}

@@ -1,0 +1,238 @@
+{
+  "title": "Haber Takibi",
+  "description": "Haberleri kendiliğinden toplar, kaynakları denetler; olguları, analizi ve olası gelişmeleri ayırır.",
+  "desktopOnly": "Haber Takibi yalnızca masaüstü sürümünde kullanılabilir",
+  "desktopOnlyHint": "Bu sayfayı Workbarn’ın kurulu olduğu bilgisayarda açın.",
+  "back": "Listeye dön",
+  "loadMore": "Daha fazla yükle",
+  "importance": "Önem {{value}}",
+  "delayed": "Gecikme: {{duration}}",
+  "delayedHint": "Bilgisayar uykuda veya çevrimdışıydı, bu yüzden zamanında ulaşmadı.",
+  "official": "Resmî kaynak",
+  "notOfficial": "Resmî değil",
+  "tab": {
+    "live": "Güncel",
+    "reports": "Günlük özet",
+    "status": "Kaynaklar ve çalışma durumu"
+  },
+  "state": {
+    "loading": "Yükleniyor…",
+    "failed": "İçerik okunamadı",
+    "retry": "Yeniden dene",
+    "stale": "Yenileme başarısız oldu. Son okunan içerik gösteriliyor."
+  },
+  "link": {
+    "blocked": "güvenli olmayan bağlantı, devre dışı",
+    "failed": "Bağlantı açılamadı"
+  },
+  "category": {
+    "ai": "Yapay zekâ",
+    "tech": "Teknoloji",
+    "science": "Bilim",
+    "dental": "Diş hekimliği",
+    "economy": "Ekonomi",
+    "world": "Dünya",
+    "business": "İş dünyası",
+    "cyber": "Siber güvenlik"
+  },
+  "status": {
+    "verified": "Doğrulandı",
+    "single": "Tek kaynak",
+    "pending": "Doğrulanacak",
+    "corrected": "Düzeltildi"
+  },
+  "confidence": {
+    "high": "Yüksek güven",
+    "medium": "Orta güven",
+    "low": "Düşük güven"
+  },
+  "kind": {
+    "new": "İlk haber",
+    "update": "Yeni gelişme",
+    "correction": "Düzeltme"
+  },
+  "filter": {
+    "search": "Başlık, özet veya sembol ara",
+    "category": "Kategori",
+    "allCategories": "Tüm kategoriler",
+    "range": {
+      "today": "Bugün",
+      "week": "7 gün",
+      "month": "30 gün",
+      "all": "Tüm zamanlar"
+    },
+    "importanceAll": "Tümü",
+    "importanceHigh": "Önemli (4 ve üzeri)",
+    "direct": "Yalnızca beni ilgilendirenler",
+    "clear": "Filtreleri temizle"
+  },
+  "live": {
+    "firstRunTitle": "Henüz yeni bir şey yok",
+    "firstRunHint": "Geçmiş içerik zaten kaydedildi. Yeni gelişmeler burada kendiliğinden görünecek.",
+    "noMatch": "Bu filtrelere uyan bir şey yok",
+    "pick": "Burada okumak için listeden birini seçin",
+    "total": "Toplam: {{n}}",
+    "direct": "Beni ilgilendiriyor",
+    "mailed": "E-posta gönderildi",
+    "sources": "Kaynak: {{n}}",
+    "updated": "Güncelleme: {{time}}"
+  },
+  "detail": {
+    "gone": "Bu kayıt bulunamadı. Kaldırılmış olabilir.",
+    "oldVersion": "{{version}}. sürümü okuyorsunuz ({{time}}). En yenisi {{latest}}. sürüm.",
+    "toLatest": "En yenisini göster",
+    "firstSeen": "İlk görülme: {{time}}",
+    "thisVersion": "Bu sürüm: {{time}}",
+    "mailedAt": "E-posta gönderimi: {{time}}",
+    "changed": {
+      "update": "Bu sürümdeki yenilikler",
+      "correction": "Bu sürümün düzelttikleri"
+    },
+    "facts": "Olgular",
+    "factsHint": "Kaynaklarda açıkça yazanlar. Nereden geldiğini görmek için numaraya basın.",
+    "goToSource": "{{n}}. kaynağa git",
+    "noSource": "Kaynak yok",
+    "analysis": "Analiz",
+    "analysisHint": "Olgulara dayanan bir değerlendirme; kaynağın sözleri değil.",
+    "projection": "Öngörü",
+    "projectionHint": "Bundan sonra olabilecekler. Henüz olmadı, yalnızca bir tahmin.",
+    "notAnalysed": "Bu sürüm henüz analiz edilmedi.",
+    "impact": "Etkisi",
+    "counterEvidence": "Aksi yöndeki kanıtlar",
+    "relevance": "Benim için anlamı",
+    "watch": "İzlenecekler",
+    "sources": "Kaynaklar",
+    "published": "Yayımlanma: {{time}}",
+    "noPublishTime": "Kaynak yayımlanma zamanını belirtmiyor",
+    "versions": "Sürüm geçmişi",
+    "version": "{{version}}. sürüm"
+  },
+  "reports": {
+    "empty": "Henüz günlük özet yok",
+    "next": "Sonraki özetin beklenen zamanı: {{time}}.",
+    "dateNote": "Tarihler Los Angeles saatine göredir.",
+    "visibleAt": "Hazırlanma: {{time}}",
+    "byProgram": "Kullanılabilir model yoktu. Bu özeti program, analiz yapmadan derledi.",
+    "items": "Günün en önemlileri",
+    "why": "Neden önemli: {{why}}",
+    "links": "Bağlantılar ve eğilimler",
+    "changes": "Değerlendirmede ne değişti",
+    "relevance": "Benim için anlamı",
+    "tomorrow": "Yarın izlenecekler",
+    "sources": "Özgün kaynaklar",
+    "gone": "Bu gün için özet yok"
+  },
+  "mail": {
+    "queued": "Gönderilmeyi bekliyor",
+    "sending": "Gönderiliyor",
+    "sent": "E-posta gönderildi",
+    "failed": "Gönderilemedi",
+    "held": "Gönderilmedi, yalnızca bu sayfada",
+    "none": "E-posta gönderilmedi",
+    "noneYet": "Henüz e-posta yok",
+    "recent": "Son e-postalar",
+    "reason": "Neden: {{reason}}",
+    "kind": {
+      "flash": "Son dakika",
+      "daily": "Günlük özet"
+    },
+    "cause": {
+      "limit": "günlük sınıra ulaşıldı",
+      "permission": "gönderme izni yok",
+      "ended": "gönderme izninin süresi doldu",
+      "old": "gönderilebildiğinde artık eskimişti"
+    }
+  },
+  "notice": {
+    "stopped": "Toplayıcı durdu. Yeni bir şey gelmiyor.",
+    "stoppedSince": "Toplayıcı durdu. Son çalışma: {{time}}. Yeni bir şey gelmiyor.",
+    "never": "Toplayıcı hiç başlatılmadı, bu yüzden henüz yeni bir şey yok.",
+    "paused": "Toplama duraklatıldı. Siz sürdürene kadar yeni bir şey gelmeyecek.",
+    "offline": "Toplayıcı ağa ulaşamıyor. Bağlantı gelince devam edecek.",
+    "mailFailed": "Gönderilemeyen e-posta: {{n}}. Neden: {{reason}}",
+    "unknownReason": "belirtilmemiş",
+    "sourcesFailing": "Hata veren kaynak: {{n}}. Bazı haberler eksik olabilir.",
+    "details": "Ayrıntıları göster"
+  },
+  "run": {
+    "collector": "Toplayıcı",
+    "state": {
+      "running": "Çalışıyor",
+      "stopped": "Durdu",
+      "paused": "Duraklatıldı",
+      "never": "Hiç başlatılmadı"
+    },
+    "offline": "Çevrimdışı",
+    "refresh": "Şimdi topla",
+    "refreshAsked": "Toplayıcıya istek iletildi. Sonuçlar birazdan görünecek.",
+    "pause": "Duraklat",
+    "resume": "Sürdür",
+    "pausedDone": "Toplama duraklatıldı",
+    "resumed": "Toplama sürüyor",
+    "failed": "İşlem başarısız oldu. Lütfen yeniden deneyin.",
+    "lastRun": "Son tur",
+    "nextRun": "Sonraki tur",
+    "interval": "Aralık",
+    "nextReport": "Sonraki günlük özet",
+    "waiting": "İşlenmeyi bekleyen",
+    "articles": "Kayıtlı makale",
+    "events": "Kayıtlı bilgi",
+    "notYet": "Henüz yok",
+    "notPlanned": "Planlanmadı",
+    "model": "Bugünkü model kullanımı",
+    "modelError": "Model hatası: {{reason}}",
+    "usedUp": "Bugünlük tükendi",
+    "role": {
+      "triage": "İlk eleme",
+      "search": "Arama ve doğrulama",
+      "analysis": "Derin analiz",
+      "report": "Günlük özet"
+    }
+  },
+  "permission": {
+    "title": "E-posta gönderme izni",
+    "active": "Geçerli",
+    "inactive": "Geçerli değil",
+    "inactiveHint": "Şu anda otomatik e-posta gönderilmiyor. Her şey bu sayfada kalıyor.",
+    "account": "Gönderen hesap",
+    "expires": "Son geçerlilik",
+    "dailyLimit": "Günlük en fazla",
+    "sentToday": "Bugün gönderilen",
+    "flashLeft": "Bugün kalan son dakika hakkı"
+  },
+  "sources": {
+    "title": "Kaynaklar ({{n}})",
+    "name": "Ad",
+    "state": "Durum",
+    "lastOk": "Son başarılı okuma",
+    "articles": "Makale",
+    "error": "Hata nedeni",
+    "failingOnly": "Yalnızca hatalı olanlar ({{n}})",
+    "noneFailing": "Hatalı kaynak yok",
+    "empty": "Henüz kaynak yok",
+    "fails": "art arda {{n}} kez",
+    "states": {
+      "ok": "Normal",
+      "failing": "Hata",
+      "waiting": "Bekliyor",
+      "off": "Kapalı"
+    },
+    "via": {
+      "poll": "Düzenli okunuyor",
+      "push": "Kendisi iletiyor"
+    }
+  },
+  "runs": {
+    "title": "Son turlar",
+    "started": "Başlangıç",
+    "finished": "Bitiş",
+    "unfinished": "Tamamlanmadı",
+    "fetched": "Okunan",
+    "fresh": "Yeni makale",
+    "events": "Yeni bilgi",
+    "gap": "Öncesindeki kesinti",
+    "noGap": "Kesinti yok",
+    "error": "Hata",
+    "empty": "Henüz tur yok"
+  }
+}

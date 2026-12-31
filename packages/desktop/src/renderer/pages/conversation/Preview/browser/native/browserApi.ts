@@ -3,7 +3,7 @@
  * use, and two small stores every browser frame shares.
  */
 
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { BrowserEngine, BrowserEvent } from './types';
 
 /** One request to the browser (`workbarnAPI.request('browser', { op, … })`). */
@@ -132,6 +132,14 @@ export function useViewedConversation(): string | null {
   return useSyncExternalStore(viewedStore.subscribe, viewedStore.get, viewedStore.get);
 }
 
+/**
+ * The tab group the preview panel shows on the page at `pathname`: a conversation, or a group chat opened on its own
+ * page. Null elsewhere (Messages and apps have browser panels of their own).
+ */
+export function previewGroupOnScreen(pathname: string): string | null {
+  return conversationOfPath(pathname) ?? (pathname.startsWith('/team/') ? viewedStore.get() : null);
+}
+
 /** The conversation id in an app address (`/conversation/<id>`), if it is one. */
 export function conversationOfPath(pathname: string): string | null {
   const match = /^\/conversation\/([^/?#]+)/.exec(pathname);
@@ -148,6 +156,34 @@ export function linkConversationParts(root: string, parts: string[]): void {
   void loadBrowserEngine()
     .then((engine) => (engine === 'native' ? browserRequest('group.alias', { root, parts }) : undefined))
     .catch((): undefined => undefined);
+}
+
+/**
+ * A group chat shares one tab group, the one of its conversation (`root`): every member's agent reports a conversation
+ * id of its own, so without this the panel would show an empty group while the members' pages are open out of sight.
+ * Each member still works on tabs of its own. Returns the shared group once the main process has linked it.
+ */
+export function useGroupChatBrowser(root: string | undefined, memberIds: string[]): string | null {
+  const [group, setGroup] = useState<string | null>(null);
+  const key = memberIds.filter(Boolean).join(',');
+  useEffect(() => {
+    if (!root || !key) return undefined;
+    let stale = false;
+    void loadBrowserEngine()
+      .then((engine) =>
+        engine === 'native'
+          ? browserRequest<{ group?: string }>('group.alias', { root, parts: key.split(','), members: true })
+          : undefined
+      )
+      .then((answer) => {
+        if (!stale) setGroup(answer?.group || root);
+      })
+      .catch((): undefined => undefined);
+    return () => {
+      stale = true;
+    };
+  }, [root, key]);
+  return group;
 }
 
 const CLAIM_EVERY_MS = 3000;

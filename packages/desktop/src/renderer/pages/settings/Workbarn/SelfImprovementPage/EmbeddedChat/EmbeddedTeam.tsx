@@ -1,8 +1,8 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { Spin } from '@arco-design/web-react';
 import useSWR from 'swr';
 import { ipcBridge } from '@/common';
-import { linkConversationParts } from '@renderer/pages/conversation/Preview/browser/native/browserApi';
+import { useGroupChatBrowser } from '@renderer/pages/conversation/Preview/browser/native/browserApi';
 import TeamPage from '@renderer/pages/team/TeamPage';
 import type { TeamEmbedding } from '@renderer/pages/team/TeamEmbeddedFrame';
 
@@ -25,11 +25,10 @@ export default function EmbeddedTeam({
 }): React.ReactElement {
   const { data: team, isLoading } = useSWR(`team/${teamId}`, () => ipcBridge.team.get.invoke({ id: teamId }));
   // A member's browser tools report its own conversation id; the page's browser shows the conversation's tab group.
-  const memberIds = (team?.assistants ?? []).map((assistant) => assistant.conversation_id).filter(Boolean);
-  const memberKey = memberIds.join(',');
-  useEffect(() => {
-    if (memberKey) linkConversationParts(conversationId, memberKey.split(','));
-  }, [conversationId, memberKey]);
+  useGroupChatBrowser(
+    conversationId,
+    (team?.assistants ?? []).map((assistant) => assistant.conversation_id)
+  );
   if (isLoading) return <Spin className='w-full py-24px' />;
   if (!team) return fallback;
   return <TeamPage key={team.id} team={team} embedded={embedding} />;

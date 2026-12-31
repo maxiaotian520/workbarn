@@ -48,6 +48,7 @@ const PAGE_PATHS = new Set([
   '/guid',
   '/apps',
   '/inbox',
+  '/intelligence',
   '/updates',
   '/improvements',
   '/workspace',

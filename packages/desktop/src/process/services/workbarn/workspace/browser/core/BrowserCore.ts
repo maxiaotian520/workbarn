@@ -28,7 +28,9 @@ import type {
   RunMeta,
   TabId,
   TabInfo,
+  WorkerId,
 } from '../types';
+import { MemberTabs } from './memberTabs';
 import { ActivityLog } from './ActivityLog';
 import {
   bareHost,
@@ -112,6 +114,7 @@ type DownloadWaiter = {
 type Tab = {
   id: TabId;
   groupId: GroupId;
+  worker?: WorkerId;
   openerId?: TabId;
   createdAt: number;
   lastUsedAt: number;
@@ -179,6 +182,8 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
 
   const tabs = new Map<TabId, Tab>();
   const groups = new Map<GroupId, Group>();
+  const onScreen = (groupId: GroupId): Tab | undefined => tabs.get(groups.get(groupId)?.active ?? '');
+  const members = new MemberTabs<Tab>({ tab: (id) => tabs.get(id), onScreen, now });
   const listeners = new Set<(event: BrowserEvent) => void>();
   const hooks: PageHook[] = [];
   const activity = new ActivityLog(undefined, now);
@@ -212,6 +217,7 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
     canGoForward: tab.canGoForward,
     muted: tab.muted,
     audible: tab.audible,
+    ...(tab.worker ? { worker: tab.worker } : {}),
     ...(tab.openerId ? { openerId: tab.openerId } : {}),
     createdAt: tab.createdAt,
     lastUsedAt: tab.lastUsedAt,
@@ -343,7 +349,13 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
       // Measured on 45.8.2 with an ad frame whose certificate had expired: at once or in a microtask crashes, on a
       // later turn of the event loop does not. So the answer always waits for the next turn.
       const answer = (trusted: boolean): void => {
-        setImmediate(() => callback(trusted));
+        setImmediate(() => {
+          try {
+            callback(trusted);
+          } catch {
+            // The request is gone (its page closed in between): nothing is left to answer.
+          }
+        });
       };
       void check.then(
         (verdict) => {
@@ -365,7 +377,11 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
         createWindow: (popup) => {
           const child = createTab(tab.groupId, tab.id);
           mount(child, (popup as { webContents: WebContents }).webContents);
-          groupOf(tab.groupId).active = child.id;
+          child.worker = tab.worker;
+          const group = groupOf(tab.groupId);
+          if (!child.worker || group.active === tab.id || members.mayShow(tab.groupId, child.id, child.worker))
+            group.active = child.id;
+          members.follow(tab.id, child.id);
           emitTabs(tab.groupId);
           return child.view?.webContents ?? (popup as { webContents: WebContents }).webContents;
         },
@@ -550,8 +566,14 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
       );
     const opener = open.openerId ? tabs.get(open.openerId) : undefined;
     const tab = createTab(groupId, opener?.groupId === groupId ? opener.id : undefined);
+    const { worker } = open;
+    if (worker) {
+      tab.worker = worker;
+      members.use(tab.id, worker);
+    }
     mount(tab);
-    if (open.activate !== false || !group.active) group.active = tab.id;
+    const wanted = open.activate !== false && (!worker || members.mayShow(groupId, tab.id, worker));
+    if (wanted || !group.active) group.active = tab.id;
     emitTabs(groupId);
     if (url) {
       tab.url = url;
@@ -585,6 +607,10 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
         const other = tabs.get(id);
         if (other?.openerId === tabId) other.openerId = undefined;
       }
+      members.closed(
+        tab,
+        group.tabs.flatMap((id): Tab[] => (tabs.has(id) ? [tabs.get(id)!] : []))
+      );
     }
     const view = tab.view;
     const engine = tab.engine;
@@ -610,14 +636,33 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
     for (const id of Array.from(groups.get(groupId)?.tabs ?? [])) await closeTab(id);
   };
 
-  const activateTab = (tabId: TabId): void => {
+  const activateTab = (tabId: TabId, worker?: WorkerId): void => {
     const tab = must(tabId);
     const group = groupOf(tab.groupId);
+    if (worker) members.use(tabId, worker);
+    const shown = !worker || members.mayShow(tab.groupId, tabId, worker);
     tab.lastUsedAt = now();
-    if (group.active === tabId && !tab.asleep) return;
-    group.active = tabId;
+    if ((group.active === tabId || !shown) && !tab.asleep) return;
+    if (shown) group.active = tabId;
     emitTabs(tab.groupId);
     if (tab.asleep) void wakeTab(tab).catch(noop);
+  };
+
+  const currentTab = (groupId: GroupId, worker?: WorkerId): TabInfo | undefined => {
+    const tab = worker ? members.of(groupId, worker) : onScreen(groupId);
+    return tab && !tab.closed ? info(tab) : undefined;
+  };
+
+  const workTab: BrowserCore['workTab'] = async (groupId, worker, navigate) => {
+    const open = (): Promise<TabInfo> => openTab(groupId, { activate: true, actor: 'agent', worker });
+    if (!worker) return currentTab(groupId) ?? open();
+    const tab = members.of(groupId, worker);
+    if (!tab || tab.closed || (navigate && !members.mayNavigate(tab, worker))) return open();
+    if (navigate) {
+      tab.worker = worker;
+      activateTab(tab.id, worker);
+    } else members.use(tab.id, worker);
+    return info(tab);
   };
 
   const setMuted = (tabId: TabId, muted: boolean): TabInfo => {
@@ -631,7 +676,7 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
     return info(tab);
   };
 
-  const adoptGroup = (from: GroupId, to: GroupId): void => {
+  const adoptGroup = (from: GroupId, to: GroupId, worker?: WorkerId): void => {
     const source = groups.get(from);
     if (!source || from === to) return;
     const target = groupOf(to);
@@ -639,9 +684,15 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
       const tab = tabs.get(id);
       if (!tab) continue;
       tab.groupId = to;
+      if (worker) tab.worker ??= worker;
       target.tabs.push(id);
     }
-    target.active ??= source.active;
+    if (worker && source.active) members.use(source.active, worker);
+    // A page that waits for the user comes on screen, and any page replaces an empty tab.
+    const shown = tabs.get(target.active ?? '');
+    const waiting = source.tabs.find((id) => tabs.get(id)?.attention);
+    if (!shown?.attention && (waiting || !shown || !shown.url || shown.url === 'about:blank'))
+      target.active = waiting ?? source.active ?? target.active;
     groups.delete(from);
     activity.regroup(from, to);
     emit({ type: 'tabs', groupId: from, tabs: [] });
@@ -670,7 +721,8 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
       };
       tab.attention = attention;
       // The page the person has to look at becomes the current tab of its group.
-      groupOf(tab.groupId).active = tab.id;
+      // (In a group chat, a page of another member that already waits for the user stays; the bar above it leads here.)
+      if (!tab.worker || !onScreen(tab.groupId)?.attention) groupOf(tab.groupId).active = tab.id;
       emitTabs(tab.groupId);
       emit({
         type: 'notice',
@@ -855,6 +907,8 @@ export function createBrowserCore(options: BrowserCoreOptions): BrowserCore {
       const tab = active ? tabs.get(active) : undefined;
       return tab && !tab.closed ? info(tab) : undefined;
     },
+    currentTab,
+    workTab,
     openTab,
     closeTab,
     closeGroup,

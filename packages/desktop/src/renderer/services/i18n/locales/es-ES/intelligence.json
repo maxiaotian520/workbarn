@@ -1,0 +1,238 @@
+{
+  "title": "Inteligencia",
+  "description": "Recopila noticias por sí sola, comprueba las fuentes y separa los hechos, el análisis y lo que puede ocurrir.",
+  "desktopOnly": "Inteligencia solo está disponible en la versión de escritorio",
+  "desktopOnlyHint": "Abre esta página en el ordenador donde está instalado Workbarn.",
+  "back": "Volver a la lista",
+  "loadMore": "Cargar más",
+  "importance": "Importancia {{value}}",
+  "delayed": "Retraso: {{duration}}",
+  "delayedHint": "El ordenador estaba en suspensión o sin conexión y esto no llegó a tiempo.",
+  "official": "Fuente oficial",
+  "notOfficial": "No oficial",
+  "tab": {
+    "live": "En directo",
+    "reports": "Resumen diario",
+    "status": "Fuentes y funcionamiento"
+  },
+  "state": {
+    "loading": "Cargando…",
+    "failed": "No se pudo leer el contenido",
+    "retry": "Reintentar",
+    "stale": "No se pudo actualizar. Esto es lo que se leyó la última vez."
+  },
+  "link": {
+    "blocked": "enlace no seguro, desactivado",
+    "failed": "No se pudo abrir el enlace"
+  },
+  "category": {
+    "ai": "IA",
+    "tech": "Tecnología",
+    "science": "Ciencia",
+    "dental": "Odontología",
+    "economy": "Economía",
+    "world": "Internacional",
+    "business": "Empresas",
+    "cyber": "Ciberseguridad"
+  },
+  "status": {
+    "verified": "Verificado",
+    "single": "Una sola fuente",
+    "pending": "Por verificar",
+    "corrected": "Corregido"
+  },
+  "confidence": {
+    "high": "Confianza alta",
+    "medium": "Confianza media",
+    "low": "Confianza baja"
+  },
+  "kind": {
+    "new": "Primera noticia",
+    "update": "Novedad",
+    "correction": "Corrección"
+  },
+  "filter": {
+    "search": "Buscar en títulos, resúmenes o símbolos",
+    "category": "Categoría",
+    "allCategories": "Todas las categorías",
+    "range": {
+      "today": "Hoy",
+      "week": "7 días",
+      "month": "30 días",
+      "all": "Cualquier fecha"
+    },
+    "importanceAll": "Todo",
+    "importanceHigh": "Importante (4 o más)",
+    "direct": "Solo lo que me afecta",
+    "clear": "Quitar filtros"
+  },
+  "live": {
+    "firstRunTitle": "Todavía no hay novedades",
+    "firstRunHint": "El contenido anterior ya está guardado. Las novedades aparecerán aquí por sí solas.",
+    "noMatch": "Nada coincide con estos filtros",
+    "pick": "Elige un elemento de la lista para leerlo aquí",
+    "total": "Total: {{n}}",
+    "direct": "Me afecta",
+    "mailed": "Correo enviado",
+    "sources": "Fuentes: {{n}}",
+    "updated": "Actualizado {{time}}"
+  },
+  "detail": {
+    "gone": "No se encuentra este elemento. Puede que se haya eliminado.",
+    "oldVersion": "Estás leyendo la versión {{version}} ({{time}}). La más reciente es la versión {{latest}}.",
+    "toLatest": "Ver la más reciente",
+    "firstSeen": "Visto por primera vez: {{time}}",
+    "thisVersion": "Esta versión: {{time}}",
+    "mailedAt": "Correo enviado: {{time}}",
+    "changed": {
+      "update": "Qué hay de nuevo en esta versión",
+      "correction": "Qué corrige esta versión"
+    },
+    "facts": "Hechos",
+    "factsHint": "Lo que dicen expresamente las fuentes. Pulsa un número para ver su origen.",
+    "goToSource": "Ir a la fuente {{n}}",
+    "noSource": "Sin fuente",
+    "analysis": "Análisis",
+    "analysisHint": "Una valoración basada en los hechos, no palabras de una fuente.",
+    "projection": "Proyección",
+    "projectionHint": "Lo que puede ocurrir después. Todavía no ha pasado; es una suposición.",
+    "notAnalysed": "Esta versión aún no se ha analizado.",
+    "impact": "Consecuencias",
+    "counterEvidence": "Indicios en contra",
+    "relevance": "Qué supone para mí",
+    "watch": "Qué vigilar",
+    "sources": "Fuentes",
+    "published": "Publicado: {{time}}",
+    "noPublishTime": "La fuente no indica cuándo se publicó",
+    "versions": "Historial de versiones",
+    "version": "Versión {{version}}"
+  },
+  "reports": {
+    "empty": "Todavía no hay resumen diario",
+    "next": "El próximo está previsto para: {{time}}.",
+    "dateNote": "Las fechas siguen la hora de Los Ángeles.",
+    "visibleAt": "Redactado: {{time}}",
+    "byProgram": "No había ningún modelo disponible. El programa preparó este resumen sin análisis.",
+    "items": "Lo más importante del día",
+    "why": "Por qué importa: {{why}}",
+    "links": "Relaciones y tendencias",
+    "changes": "Qué ha cambiado en la valoración",
+    "relevance": "Qué supone para mí",
+    "tomorrow": "Qué vigilar mañana",
+    "sources": "Fuentes originales",
+    "gone": "No hay resumen de este día"
+  },
+  "mail": {
+    "queued": "Pendiente de envío",
+    "sending": "Enviando",
+    "sent": "Correo enviado",
+    "failed": "Error al enviar",
+    "held": "Sin enviar, solo en esta página",
+    "none": "No se envió ningún correo",
+    "noneYet": "Todavía no hay correos",
+    "recent": "Correos recientes",
+    "reason": "Motivo: {{reason}}",
+    "kind": {
+      "flash": "Aviso urgente",
+      "daily": "Resumen diario"
+    },
+    "cause": {
+      "limit": "se alcanzó el límite del día",
+      "permission": "no hay permiso para enviar",
+      "ended": "el permiso para enviar ha caducado",
+      "old": "ya era demasiado antiguo cuando se pudo enviar"
+    }
+  },
+  "notice": {
+    "stopped": "El recopilador se ha detenido. No llegan novedades.",
+    "stoppedSince": "El recopilador se ha detenido. Última actividad: {{time}}. No llegan novedades.",
+    "never": "El recopilador no se ha iniciado nunca, así que todavía no hay novedades.",
+    "paused": "La recopilación está en pausa. No llegará nada nuevo hasta que la reanudes.",
+    "offline": "El recopilador no tiene conexión. Continuará cuando vuelva la red.",
+    "mailFailed": "Correos sin enviar: {{n}}. Motivo: {{reason}}",
+    "unknownReason": "no indicado",
+    "sourcesFailing": "Fuentes con errores: {{n}}. Puede faltar información.",
+    "details": "Ver detalles"
+  },
+  "run": {
+    "collector": "Recopilador",
+    "state": {
+      "running": "En marcha",
+      "stopped": "Detenido",
+      "paused": "En pausa",
+      "never": "Nunca iniciado"
+    },
+    "offline": "Sin conexión",
+    "refresh": "Recopilar ahora",
+    "refreshAsked": "Se ha avisado al recopilador. Los resultados aparecerán en breve.",
+    "pause": "Pausar",
+    "resume": "Reanudar",
+    "pausedDone": "La recopilación está en pausa",
+    "resumed": "La recopilación se ha reanudado",
+    "failed": "No ha funcionado. Inténtalo de nuevo.",
+    "lastRun": "Última ronda",
+    "nextRun": "Próxima ronda",
+    "interval": "Intervalo",
+    "nextReport": "Próximo resumen diario",
+    "waiting": "Pendientes de procesar",
+    "articles": "Artículos guardados",
+    "events": "Elementos guardados",
+    "notYet": "Todavía no",
+    "notPlanned": "Sin programar",
+    "model": "Uso de modelos hoy",
+    "modelError": "Error del modelo: {{reason}}",
+    "usedUp": "Agotado por hoy",
+    "role": {
+      "triage": "Primera selección",
+      "search": "Búsqueda y comprobación",
+      "analysis": "Análisis a fondo",
+      "report": "Resumen diario"
+    }
+  },
+  "permission": {
+    "title": "Permiso para enviar correo",
+    "active": "Vigente",
+    "inactive": "No vigente",
+    "inactiveHint": "Ahora no se envían correos automáticamente. Todo queda en esta página.",
+    "account": "Cuenta de envío",
+    "expires": "Válido hasta",
+    "dailyLimit": "Máximo al día",
+    "sentToday": "Enviados hoy",
+    "flashLeft": "Avisos urgentes que quedan hoy"
+  },
+  "sources": {
+    "title": "Fuentes ({{n}})",
+    "name": "Nombre",
+    "state": "Estado",
+    "lastOk": "Última lectura correcta",
+    "articles": "Artículos",
+    "error": "Motivo del error",
+    "failingOnly": "Solo con errores ({{n}})",
+    "noneFailing": "Ninguna fuente tiene errores",
+    "empty": "Todavía no hay fuentes",
+    "fails": "{{n}} veces seguidas",
+    "states": {
+      "ok": "Correcto",
+      "failing": "Error",
+      "waiting": "En espera",
+      "off": "Desactivada"
+    },
+    "via": {
+      "poll": "Lectura periódica",
+      "push": "Envío automático"
+    }
+  },
+  "runs": {
+    "title": "Rondas recientes",
+    "started": "Inicio",
+    "finished": "Fin",
+    "unfinished": "Sin terminar",
+    "fetched": "Leídos",
+    "fresh": "Artículos nuevos",
+    "events": "Elementos nuevos",
+    "gap": "Interrupción previa",
+    "noGap": "Sin interrupción",
+    "error": "Error",
+    "empty": "Todavía no hay rondas"
+  }
+}

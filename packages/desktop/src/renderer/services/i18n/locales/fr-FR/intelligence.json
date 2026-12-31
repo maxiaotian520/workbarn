@@ -1,0 +1,238 @@
+{
+  "title": "Veille",
+  "description": "Recueille l’actualité automatiquement, vérifie les sources et sépare les faits, l’analyse et les suites possibles.",
+  "desktopOnly": "La veille n’est disponible que dans la version de bureau",
+  "desktopOnlyHint": "Ouvrez cette page sur l’ordinateur où Workbarn est installé.",
+  "back": "Retour à la liste",
+  "loadMore": "Charger plus",
+  "importance": "Importance {{value}}",
+  "delayed": "Retard : {{duration}}",
+  "delayedHint": "L’ordinateur était en veille ou hors ligne : ce contenu n’est pas arrivé à temps.",
+  "official": "Source officielle",
+  "notOfficial": "Non officielle",
+  "tab": {
+    "live": "En direct",
+    "reports": "Bilan quotidien",
+    "status": "Sources et fonctionnement"
+  },
+  "state": {
+    "loading": "Chargement…",
+    "failed": "Impossible de lire le contenu",
+    "retry": "Réessayer",
+    "stale": "L’actualisation a échoué. Voici le contenu lu la dernière fois."
+  },
+  "link": {
+    "blocked": "lien non sûr, désactivé",
+    "failed": "Impossible d’ouvrir le lien"
+  },
+  "category": {
+    "ai": "IA",
+    "tech": "Technologie",
+    "science": "Science",
+    "dental": "Dentaire",
+    "economy": "Économie",
+    "world": "International",
+    "business": "Entreprises",
+    "cyber": "Cybersécurité"
+  },
+  "status": {
+    "verified": "Vérifié",
+    "single": "Source unique",
+    "pending": "À vérifier",
+    "corrected": "Corrigé"
+  },
+  "confidence": {
+    "high": "Confiance élevée",
+    "medium": "Confiance moyenne",
+    "low": "Confiance faible"
+  },
+  "kind": {
+    "new": "Première annonce",
+    "update": "Mise à jour",
+    "correction": "Correction"
+  },
+  "filter": {
+    "search": "Rechercher un titre, un résumé ou un symbole",
+    "category": "Catégorie",
+    "allCategories": "Toutes les catégories",
+    "range": {
+      "today": "Aujourd’hui",
+      "week": "7 jours",
+      "month": "30 jours",
+      "all": "Toute la période"
+    },
+    "importanceAll": "Tout",
+    "importanceHigh": "Important (4 et plus)",
+    "direct": "Seulement ce qui me concerne",
+    "clear": "Effacer les filtres"
+  },
+  "live": {
+    "firstRunTitle": "Rien de nouveau pour l’instant",
+    "firstRunHint": "Les contenus passés sont déjà enregistrés. Les nouveautés apparaîtront ici d’elles-mêmes.",
+    "noMatch": "Aucun élément ne correspond à ces filtres",
+    "pick": "Choisissez un élément dans la liste pour le lire ici",
+    "total": "Total : {{n}}",
+    "direct": "Me concerne",
+    "mailed": "E-mail envoyé",
+    "sources": "Sources : {{n}}",
+    "updated": "Mis à jour {{time}}"
+  },
+  "detail": {
+    "gone": "Cet élément est introuvable. Il a peut-être été supprimé.",
+    "oldVersion": "Vous lisez la version {{version}} ({{time}}). La plus récente est la version {{latest}}.",
+    "toLatest": "Voir la plus récente",
+    "firstSeen": "Première détection : {{time}}",
+    "thisVersion": "Cette version : {{time}}",
+    "mailedAt": "E-mail envoyé : {{time}}",
+    "changed": {
+      "update": "Nouveautés de cette version",
+      "correction": "Ce que cette version corrige"
+    },
+    "facts": "Faits",
+    "factsHint": "Écrit noir sur blanc dans les sources. Le numéro mène à la source.",
+    "goToSource": "Aller à la source {{n}}",
+    "noSource": "Sans source",
+    "analysis": "Analyse",
+    "analysisHint": "Un jugement fondé sur les faits, pas les mots d’une source.",
+    "projection": "Projection",
+    "projectionHint": "Ce qui pourrait se passer ensuite. Rien n’est encore arrivé, c’est une hypothèse.",
+    "notAnalysed": "Cette version n’a pas encore été analysée.",
+    "impact": "Conséquences",
+    "counterEvidence": "Éléments contraires",
+    "relevance": "Ce que cela change pour moi",
+    "watch": "À surveiller",
+    "sources": "Sources",
+    "published": "Publié : {{time}}",
+    "noPublishTime": "La source n’indique pas de date de publication",
+    "versions": "Historique des versions",
+    "version": "Version {{version}}"
+  },
+  "reports": {
+    "empty": "Pas encore de bilan quotidien",
+    "next": "Le prochain est prévu : {{time}}.",
+    "dateNote": "Les dates suivent l’heure de Los Angeles.",
+    "visibleAt": "Rédigé : {{time}}",
+    "byProgram": "Aucun modèle n’était disponible. Le programme a assemblé ce bilan sans analyse.",
+    "items": "L’essentiel du jour",
+    "why": "Pourquoi c’est important : {{why}}",
+    "links": "Liens et tendances",
+    "changes": "Ce qui change dans notre jugement",
+    "relevance": "Ce que cela change pour moi",
+    "tomorrow": "À surveiller demain",
+    "sources": "Sources d’origine",
+    "gone": "Il n’y a pas de bilan pour ce jour"
+  },
+  "mail": {
+    "queued": "En attente d’envoi",
+    "sending": "Envoi en cours",
+    "sent": "E-mail envoyé",
+    "failed": "Échec de l’envoi",
+    "held": "Non envoyé, conservé sur cette page",
+    "none": "Aucun e-mail envoyé",
+    "noneYet": "Aucun e-mail pour l’instant",
+    "recent": "E-mails récents",
+    "reason": "Motif : {{reason}}",
+    "kind": {
+      "flash": "Flash",
+      "daily": "Bilan quotidien"
+    },
+    "cause": {
+      "limit": "la limite du jour est atteinte",
+      "permission": "aucune autorisation d'envoi",
+      "ended": "l'autorisation d'envoi a expiré",
+      "old": "trop ancien au moment où l'envoi était possible"
+    }
+  },
+  "notice": {
+    "stopped": "Le collecteur est arrêté. Plus rien de nouveau n’arrive.",
+    "stoppedSince": "Le collecteur est arrêté. Dernière activité : {{time}}. Plus rien de nouveau n’arrive.",
+    "never": "Le collecteur n’a jamais été démarré, il n’y a donc encore rien de nouveau.",
+    "paused": "La collecte est en pause. Rien de nouveau n’arrivera avant sa reprise.",
+    "offline": "Le collecteur n’a pas accès au réseau. Il reprendra dès le retour de la connexion.",
+    "mailFailed": "E-mails non envoyés : {{n}}. Motif : {{reason}}",
+    "unknownReason": "non précisé",
+    "sourcesFailing": "Sources en erreur : {{n}}. Des informations peuvent manquer.",
+    "details": "Voir les détails"
+  },
+  "run": {
+    "collector": "Collecteur",
+    "state": {
+      "running": "En marche",
+      "stopped": "Arrêté",
+      "paused": "En pause",
+      "never": "Jamais démarré"
+    },
+    "offline": "Hors ligne",
+    "refresh": "Collecter maintenant",
+    "refreshAsked": "La demande est transmise au collecteur. Les résultats arrivent bientôt.",
+    "pause": "Mettre en pause",
+    "resume": "Reprendre",
+    "pausedDone": "La collecte est en pause",
+    "resumed": "La collecte a repris",
+    "failed": "L’opération a échoué. Veuillez réessayer.",
+    "lastRun": "Dernière collecte",
+    "nextRun": "Prochaine collecte",
+    "interval": "Intervalle",
+    "nextReport": "Prochain bilan quotidien",
+    "waiting": "En attente de traitement",
+    "articles": "Articles enregistrés",
+    "events": "Éléments enregistrés",
+    "notYet": "Pas encore",
+    "notPlanned": "Non prévu",
+    "model": "Utilisation des modèles aujourd’hui",
+    "modelError": "Erreur du modèle : {{reason}}",
+    "usedUp": "Épuisé pour aujourd’hui",
+    "role": {
+      "triage": "Premier tri",
+      "search": "Recherche et vérification",
+      "analysis": "Analyse approfondie",
+      "report": "Bilan quotidien"
+    }
+  },
+  "permission": {
+    "title": "Autorisation d’envoi d’e-mails",
+    "active": "Valide",
+    "inactive": "Non valide",
+    "inactiveHint": "Aucun e-mail n’est envoyé automatiquement pour le moment. Tout reste sur cette page.",
+    "account": "Compte d’envoi",
+    "expires": "Valable jusqu’au",
+    "dailyLimit": "Maximum par jour",
+    "sentToday": "Envoyés aujourd’hui",
+    "flashLeft": "Flashs encore possibles aujourd’hui"
+  },
+  "sources": {
+    "title": "Sources ({{n}})",
+    "name": "Nom",
+    "state": "État",
+    "lastOk": "Dernière réussite",
+    "articles": "Articles",
+    "error": "Motif de l’erreur",
+    "failingOnly": "Seulement en erreur ({{n}})",
+    "noneFailing": "Aucune source en erreur",
+    "empty": "Pas encore de sources",
+    "fails": "{{n}} fois de suite",
+    "states": {
+      "ok": "Normal",
+      "failing": "Erreur",
+      "waiting": "En attente",
+      "off": "Désactivée"
+    },
+    "via": {
+      "poll": "Lue régulièrement",
+      "push": "Envoi automatique"
+    }
+  },
+  "runs": {
+    "title": "Collectes récentes",
+    "started": "Début",
+    "finished": "Fin",
+    "unfinished": "Inachevée",
+    "fetched": "Lus",
+    "fresh": "Nouveaux articles",
+    "events": "Nouveaux éléments",
+    "gap": "Interruption avant",
+    "noGap": "Aucune interruption",
+    "error": "Erreur",
+    "empty": "Aucune collecte pour l’instant"
+  }
+}

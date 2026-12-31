@@ -6,6 +6,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import useSWR from 'swr';
 import ChatConversation from './components/ChatConversation';
 import { usePreviewContext } from '@/renderer/pages/conversation/Preview';
+import { useGroupChatBrowser } from '@/renderer/pages/conversation/Preview/browser/native/browserApi';
 import { previewScopeKey } from '@/renderer/pages/conversation/Preview/context/previewScope';
 import { setCurrentProject } from '@/renderer/pages/conversation/explorer/currentProjectStore';
 import { setCurrentConversation } from '@/renderer/pages/conversation/explorer/currentConversationStore';
@@ -155,13 +156,27 @@ const ChatConversationIndex: React.FC = () => {
   if (isLoading || home) return <Spin loading></Spin>;
   // A conversation that gained teammates stays this conversation: the group chat opens right here, in its own tab.
   if (team)
-    return <ConversationTeamView teamId={team.id} fallback={<ChatConversation conversation={data ?? undefined} />} />;
+    return (
+      <ConversationTeamView
+        conversationId={id!}
+        teamId={team.id}
+        fallback={<ChatConversation conversation={data ?? undefined} />}
+      />
+    );
   return <ChatConversation conversation={data ?? undefined} thread={thread}></ChatConversation>;
 };
 
 /** The conversation's team (members on top, chosen member answers, group chat switch), loaded fresh by id. */
-const ConversationTeamView: React.FC<{ teamId: string; fallback: React.ReactElement }> = ({ teamId, fallback }) => {
+const ConversationTeamView: React.FC<{ conversationId: string; teamId: string; fallback: React.ReactElement }> = ({
+  conversationId,
+  teamId,
+  fallback,
+}) => {
   const { data: team, isLoading } = useSWR(`team/${teamId}`, () => ipcBridge.team.get.invoke({ id: teamId }));
+  useGroupChatBrowser(
+    conversationId,
+    (team?.assistants ?? []).map((member) => member.conversation_id)
+  );
   if (isLoading) return <Spin loading />;
   // The team is gone (deleted elsewhere): back to the plain conversation.
   if (!team) return fallback;

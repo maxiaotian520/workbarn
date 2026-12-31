@@ -3,7 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  asksForDecision,
   classifyAd,
+  classifyCategory,
   decodeEntities,
   looksLikeNotice,
   senderKey,
@@ -157,6 +159,21 @@ describe('mail inbox parsing', () => {
     expect(senderKey('Zillow <News@Zillow.example>')).toBe('news@zillow.example');
   });
 
+  it('files a request for a decision in the inbox proper, although a machine sent it', () => {
+    const powerBi = 'Microsoft Power BI <no-reply-powerbi@microsoft.example>';
+    for (const [from, subject] of [
+      [powerBi, 'Ann Lee has requested access to Power BI Report Sales by Customer'],
+      ['OpenAI <noreply@tm.openai.example>', 'Action required: Ann Lee requested more usage'],
+      ['SharePoint Online <no-reply@sharepointonline.example>', "Ann Lee wants to share 'Orders' with Bob Shi"],
+      ['审批中心 <noreply@oa.example>', '李安请求访问销售报表'],
+    ])
+      expect([subject, classifyCategory(true, from, subject)]).toEqual([subject, 'main']);
+    // Marketing with the same words stays advertising; ordinary machine mail stays routine.
+    expect(classifyCategory(true, 'Shop <a@news.shop.example>', 'You requested more deals')).toBe('ad');
+    expect(classifyCategory(false, powerBi, 'Your refresh has failed')).toBe('routine');
+    expect(asksForDecision('Shop <a@shop.example>', 'Your order has shipped')).toBe(false);
+  });
+
   it('decodes the HTML entities Gmail puts in snippets', () => {
     expect(decodeEntities('Editors&#39; Picks &amp; more &#x2014; &lt;b&gt; &unknown;')).toBe(
       "Editors' Picks & more \u2014 <b> &unknown;"
@@ -188,7 +205,8 @@ describe('MailInboxService', () => {
         return gmail();
       }
       expect(tool).toBe('list-mail-folder-messages');
-      expect(args).toMatchObject({ mailFolderId: 'inbox', top: 20 });
+      expect(args).toMatchObject({ mailFolderId: 'inbox' });
+      expect([20, 50]).toContain(args.top);
       return outlookRows();
     });
     let now = new Date('2026-10-28T01:00:00Z');
@@ -218,6 +236,40 @@ describe('MailInboxService', () => {
 
     await service.check();
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the mail of a quiet mailbox however much a busy one gets, and mail however many ads arrive', async () => {
+    let batch = 0;
+    const hour = (index: number): string => new Date(Date.UTC(2026, 9, 1, index)).toISOString();
+    const { service } = setup(
+      () => outlookOutput([{ id: 'quiet', at: '2026-09-01T10:00:00Z', isRead: true }]),
+      () => gmailOutput(Array.from({ length: 20 }, (_, i) => [`g${batch * 20 + i}`, hour(batch * 20 + i)])),
+      // Every batch but the first one is advertising.
+      () => gmailOutput(batch ? Array.from({ length: 20 }, (_, i) => [`g${batch * 20 + i}`, hour(0)]) : [])
+    );
+    // eslint-disable-next-line no-await-in-loop -- the checks follow one another
+    for (; batch < 14; batch++) await service.check();
+    const rows = service.read().messages;
+    expect(rows.some((row) => row.key === 'outlook-me:quiet')).toBe(true);
+    expect(rows.filter((row) => row.isAd)).toHaveLength(75);
+    expect(rows.filter((row) => row.accountId === 'gmail-me' && !row.isAd)).toHaveLength(20);
+  });
+
+  it('reads further back once after a start, without announcing the old mail it brings back', async () => {
+    const rows: OutlookRow[] = Array.from({ length: 30 }, (_, index) => ({
+      id: `m${index}`,
+      at: new Date(Date.UTC(2026, 9, 27, 0) - index * 3_600_000).toISOString(),
+      isRead: false,
+    }));
+    const first = setup(() => outlookOutput(rows.slice(0, 20)));
+    await first.service.check();
+    const second = setup(() => outlookOutput(rows));
+    const state = await second.service.check();
+    expect(state.messages).toHaveLength(30);
+    expect(second.notify).not.toHaveBeenCalled();
+    await second.service.check();
+    const tops = second.callTool.mock.calls.filter(([box]) => box.name === 'outlook-me').map(([, , args]) => args.top);
+    expect(tops).toEqual([50, 20]);
   });
 
   it('counts messages newer than the last visit and clears the count when the page is opened', async () => {

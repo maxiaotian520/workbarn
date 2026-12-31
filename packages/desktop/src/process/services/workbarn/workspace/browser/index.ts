@@ -34,6 +34,7 @@ import type {
   ToolResult,
   VaultApi,
   VaultSealer,
+  WorkerId,
 } from './types';
 
 export * from './types';
@@ -116,6 +117,13 @@ export class BrowserService {
    * anonymous launchers (a CLI that does not pass the conversation id on) once it is known whose they are.
    */
   private readonly aliases = new Map<GroupId, GroupId>();
+  /**
+   * Members of a group chat: their id, and the launcher ids known to be theirs → the member. They share the tab group
+   * of the group chat's conversation, and each still has a tab of its own (`core/memberTabs.ts`).
+   */
+  private readonly members = new Map<GroupId, WorkerId>();
+  /** Conversations with a group chat; the conversation's own agent counts as one of its members. */
+  private readonly groupChats = new Set<GroupId>();
   /** Tool calls in flight per launcher id, to tell which anonymous launcher a conversation's running call is. */
   private readonly inFlight = new Map<GroupId, number>();
 
@@ -184,12 +192,36 @@ export class BrowserService {
     return current;
   }
 
+  /** Which member of a group chat an id stands for; nothing in a conversation with one agent. */
+  private workerOf(id: GroupId): WorkerId | undefined {
+    let current = id;
+    for (let hops = 0; hops < 8; hops += 1) {
+      const member = this.members.get(current);
+      if (member) return member;
+      const next = this.aliases.get(current);
+      if (!next || next === current) break;
+      current = next;
+    }
+    return this.groupChats.has(current) ? current : undefined;
+  }
+
   /** From now on `from` means the group of `to`; tabs already opened under `from` move over. */
   private alias(from: GroupId, to: GroupId): void {
     const target = this.resolveGroup(to);
     if (!from || !target || from === target || this.resolveGroup(from) === target) return;
+    const worker = this.members.get(from) ?? this.workerOf(to);
+    if (worker) this.members.set(from, worker);
     this.aliases.set(from, target);
-    this.parts?.core.adoptGroup(from, target);
+    this.parts?.core.adoptGroup(from, target, worker);
+  }
+
+  /** `member` is an agent of the group chat of conversation `root`: it works in that conversation's tab group. */
+  private join(member: GroupId, root: GroupId): void {
+    const target = this.resolveGroup(root);
+    if (!member || !target || member === target) return;
+    this.groupChats.add(target);
+    this.members.set(member, member);
+    this.alias(member, target);
   }
 
   /**
@@ -223,9 +255,10 @@ export class BrowserService {
     try {
       // Resolved per use: the caller may be recognised (`claim`) while this very call is running.
       const groupId = this.resolveGroup(caller);
-      const refused = vault.guard?.({ tool: name, args, groupId });
+      const worker = this.workerOf(caller);
+      const refused = vault.guard?.({ tool: name, args, groupId, worker });
       if (refused) return { text: refused, isError: true };
-      const result = await tool.handler(args, { ...context, groupId });
+      const result = await tool.handler(args, { ...context, groupId, worker });
       return { ...result, text: vault.scrub(result.text) };
     } catch (error) {
       return { text: vault.scrub(error instanceof Error ? error.message : String(error)), isError: true };
@@ -244,7 +277,10 @@ export class BrowserService {
       const parts = Array.isArray(payload.parts)
         ? payload.parts.filter((id): id is string => typeof id === 'string')
         : [];
-      if (root) for (const part of parts) this.alias(part, root);
+      if (root)
+        for (const part of parts)
+          if (payload.members === true) this.join(part, root);
+          else this.alias(part, root);
       return { group: this.resolveGroup(root) };
     }
     if (op === 'group.claim') {

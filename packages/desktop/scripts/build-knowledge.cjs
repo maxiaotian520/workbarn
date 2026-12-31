@@ -7,6 +7,7 @@ Promise.all(
   [
     ['memory/worker.ts', 'knowledge-worker.cjs'],
     ['improvement/worker.ts', 'improvement-worker.cjs'],
+    ['intelligence/worker.ts', 'intelligence-worker.cjs'],
   ].map(([entry, out]) =>
     build({
       entryPoints: [path.join(root, 'packages/desktop/src/process/services/workbarn', entry)],

@@ -31,8 +31,17 @@ import { connectStdio, createMcpPool } from './inbox/mcpPool';
 export const CHECK_MS = 30_000;
 /** Newest inbox messages read per mailbox and check. */
 const PAGE = 20;
-/** Mail kept for the page across all mailboxes (chats are not counted: they are one row each and all are kept). */
-const KEEP = 200;
+/**
+ * Newest messages read on an Outlook mailbox's first check after a start: brings back mail that is still in the inbox
+ * but no longer in the list, and notices what was moved or deleted meanwhile over a longer stretch.
+ */
+const FIRST_PAGE = 50;
+/**
+ * Mail and advertising kept for the page, for each mailbox by itself: a busy mailbox never pushes a quiet one's mail
+ * out, and advertising never displaces mail. Chats are not counted: they are one row each and all are kept.
+ */
+const KEEP_MAIL = 150;
+const KEEP_ADS = 75;
 /** Teams chats read per page (Graph's maximum) and pages read in a full pass. */
 export const CHAT_PAGE = 50;
 export const CHAT_PAGES = 3;
@@ -61,6 +70,9 @@ type Stored = {
   /** Marks kept here where the source has no equivalent (see `applyAction`), by message key. */
   marks: Record<string, Mark>;
 };
+
+/** One listing of a mailbox. */
+type Listing = { rows: InboxMessage[]; complete: boolean };
 
 /** `read` / `unread`: the Teams message version the user marked. */
 type Mark = { starred?: boolean; flagged?: boolean; read?: string; unread?: string };
@@ -172,6 +184,13 @@ const MARKETING_HOST =
 const MARKETING_SUBJECT =
   /\b(\d+\s?% (off|cash ?back)|cash ?back|deals?|sale|flash sale|(special|exclusive|bonus|limited) offers?|save up to|price drop|discount|coupon|promo(tion)?|webinar|newsletter|rewards?|free trial|limited time|don'?t miss|new arrivals|is hiring|new roles|job alert|jobs? you may|job notifications?)\b|优惠|促销|折扣|返现|限时|特价|大促/i;
 
+/**
+ * Someone asks for a decision through a system's mail ("X has requested access to ...", "approval needed"). Only the
+ * user can answer it, so it belongs in the inbox proper although a machine sent it.
+ */
+const REQUEST_SUBJECT =
+  /\b(has )?request(ed|s|ing) (access|approval|permission|more|to join|your (approval|review|signature))\b|\baccess request\b|\b(approval|signature) (needed|required|requested)\b|\b(awaiting|waiting for|needs) your (approval|review|signature)\b|\bwants to (share|join|access)\b|请求(访问|批准|审批|权限)|申请(访问|权限|加入)|待(您|你)?(审批|批准)/i;
+
 const domainOf = (address: string): string => (replyAddress(address).split('@')[1] ?? '').toLowerCase();
 
 /**
@@ -191,12 +210,18 @@ export function looksLikeNotice(from: string, subject: string, mailbox = ''): bo
 export const looksLikeMarketing = (from: string, subject: string): boolean =>
   MARKETING_HOST.test(domainOf(from)) || MARKETING_SUBJECT.test(subject);
 
+/** A request for the user's decision; the wording in marketing mail does not count. */
+export const asksForDecision = (from: string, subject: string): boolean =>
+  REQUEST_SUBJECT.test(subject) && !looksLikeMarketing(from, subject);
+
 /**
  * Ad check: the provider's own promotions/other classification, an unsubscribe header or marketing signs; a notice
- * about the user's own orders, accounts or work never is.
+ * about the user's own orders, accounts or work, or a request for a decision, never is.
  */
 export const classifyAd = (flagged: boolean, from: string, subject: string, mailbox = ''): boolean =>
-  !looksLikeNotice(from, subject, mailbox) && (flagged || looksLikeMarketing(from, subject));
+  !looksLikeNotice(from, subject, mailbox) &&
+  !asksForDecision(from, subject) &&
+  (flagged || looksLikeMarketing(from, subject));
 
 /** Sender address used for the user's ad corrections. */
 export const senderKey = (from: string): string => replyAddress(from).toLowerCase();
@@ -231,12 +256,13 @@ export function looksRoutine(from: string, subject: string): boolean {
 
 /**
  * The class of a mail by rules alone (no model): `ad` as `classifyAd` says; `routine` for orders, bills, deliveries,
- * system and security notices, calendar responses and codes; `main` for everything else. `flagged` is the mail
- * service's own bulk mark: bulk mail that is kept out of the ads because it is a notice is routine, unless it is a
- * reply or comes from the user's own organisation.
+ * system and security notices, calendar responses and codes; `main` for requests for a decision and everything else.
+ * `flagged` is the mail service's own bulk mark: bulk mail that is kept out of the ads because it is a notice is
+ * routine, unless it is a reply or comes from the user's own organisation.
  */
 export function classifyCategory(flagged: boolean, from: string, subject: string, mailbox = ''): InboxCategory {
   if (classifyAd(flagged, from, subject, mailbox)) return 'ad';
+  if (asksForDecision(from, subject)) return 'main';
   if (looksRoutine(from, subject)) return 'routine';
   if (flagged && !REPLY_PREFIX.test(subject) && !sameOrganisation(from, mailbox)) return 'routine';
   return 'main';
@@ -600,6 +626,8 @@ export class MailInboxService {
   /** Formatted reads in progress, so opening a message being read ahead waits for that read instead of a second one. */
   private readonly reading = new Map<string, Promise<InboxMessageDetail>>();
   private prefetching: Promise<void> | null = null;
+  /** Mailboxes listed since the start (see `FIRST_PAGE`). */
+  private readonly listedOnce = new Set<string>();
   /** Teams chat images already downloaded while Workbarn runs (they never change). */
   private readonly teamsImages = new Map<string, string>();
   private teamsImageChars = 0;
@@ -656,7 +684,7 @@ export class MailInboxService {
       // rules as they are now; the user's "ad / not an ad" choice for the sender always wins.
       const category: InboxCategory = isAd
         ? 'ad'
-        : row.category === 'routine' || looksRoutine(row.from, row.subject)
+        : !asksForDecision(row.from, row.subject) && (row.category === 'routine' || looksRoutine(row.from, row.subject))
           ? 'routine'
           : 'main';
       return isAd === row.isAd && category === row.category ? row : { ...row, isAd, category };
@@ -838,7 +866,7 @@ export class MailInboxService {
    * The rows of one mailbox. For chats, `complete` says whether every chat was read (so chats missing from the
    * result are gone) or only the newest page (the others are kept as they were).
    */
-  private async fetchRows(box: Mailbox): Promise<{ rows: InboxMessage[]; complete: boolean }> {
+  private async fetchRows(box: Mailbox): Promise<Listing> {
     if (box.provider === 'whatsapp') {
       const output = await this.deps.callTool(box.connection, 'whatsapp_list_chats', { limit: WHATSAPP_CHATS });
       const { phone, rows } = parseWhatsAppChats(output, box.id);
@@ -871,12 +899,15 @@ export class MailInboxService {
       if (full) this.chatsReadInFull.set(box.id, now);
       return { rows, complete };
     }
-    return { rows: await this.fetchMail(box), complete: true };
+    const page = box.provider === 'outlook' && !this.listedOnce.has(box.id) ? FIRST_PAGE : PAGE;
+    const rows = await this.fetchMail(box, page);
+    this.listedOnce.add(box.id);
+    return { rows, complete: true };
   }
 
-  private async fetchMail(box: Mailbox): Promise<InboxMessage[]> {
+  private async fetchMail(box: Mailbox, page: number): Promise<InboxMessage[]> {
     if (box.provider === 'gmail') {
-      const all = await this.deps.callTool(box.connection, 'gmail_search', { query: 'in:inbox', max_results: PAGE });
+      const all = await this.deps.callTool(box.connection, 'gmail_search', { query: 'in:inbox', max_results: page });
       const unread = await this.deps.callTool(box.connection, 'gmail_search', {
         query: 'in:inbox is:unread',
         max_results: 25,
@@ -894,7 +925,7 @@ export class MailInboxService {
     }
     const output = await this.deps.callTool(box.connection, 'list-mail-folder-messages', {
       mailFolderId: 'inbox',
-      top: PAGE,
+      top: page,
       orderby: 'receivedDateTime desc',
       // Headers only feed the ad check (List-Unsubscribe); they are not stored.
       select:
@@ -916,11 +947,11 @@ export class MailInboxService {
     const stored = this.load();
     const checkedAt = this.deps.now().toISOString();
     const fresh: InboxMessage[] = [];
-    type Result = { box: Mailbox; rows: InboxMessage[] | null; complete: boolean; error: string | null };
+    type Result = Omit<Listing, 'rows'> & { box: Mailbox; rows: InboxMessage[] | null; error: string | null };
     const results = await Promise.all(
       boxes.map(async (box): Promise<Result> => {
         try {
-          let result: { rows: InboxMessage[]; complete: boolean };
+          let result: Listing;
           try {
             result = await this.fetchRows(box);
           } catch (error) {
@@ -928,7 +959,7 @@ export class MailInboxService {
             await (this.deps.wait ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))))(1000);
             result = await this.fetchRows(box);
           }
-          return { box, rows: result.rows, complete: result.complete, error: null };
+          return { box, ...result, error: null };
         } catch (error) {
           return { box, rows: null, complete: false, error: message(error) };
         }
@@ -946,6 +977,10 @@ export class MailInboxService {
           : box.email;
       accounts.push({ id: box.id, provider: box.provider, email, checkedAt, error });
       if (!rows) continue;
+      const times = [...byKey.values()]
+        .filter((row) => row.accountId === box.id)
+        .map((row) => Date.parse(row.receivedAt));
+      const newest = times.length ? Math.max(...times) : Number.POSITIVE_INFINITY;
       // Mail deleted or moved in Outlook / Gmail leaves the list too, instead of staying behind (often as unread).
       if (!isChatProvider(box.provider))
         for (const key of leftInbox([...byKey.values()], rows, box.id, PAGE)) {
@@ -966,9 +1001,11 @@ export class MailInboxService {
       const knownIds = new Set(known ?? []);
       // A Teams chat is new again when its newest message changes.
       const seenKey = (row: InboxMessage): string => (row.version ? `${row.key}@${row.version}` : row.key);
-      for (const row of this.applyRules(rows, stored)) {
-        // The first check of a mailbox only learns what is there; it does not announce the whole inbox as new.
-        if (known && !knownIds.has(seenKey(row)) && !row.isAd) fresh.push(row);
+      for (const [index, row] of this.applyRules(rows, stored).entries()) {
+        // The first check of a mailbox only learns what is there; it does not announce the whole inbox as new. Nor
+        // does the longer first page announce old mail it brings back.
+        const arrived = isChatProvider(box.provider) || index < PAGE || Date.parse(row.receivedAt) > newest;
+        if (known && arrived && !knownIds.has(seenKey(row)) && !row.isAd) fresh.push(row);
         byKey.set(row.key, row);
       }
       const latest = new Set(rows.map(seenKey));
@@ -976,14 +1013,18 @@ export class MailInboxService {
     }
     const live = new Set(boxes.map((box) => box.id));
     stored.accounts = accounts;
-    // Mail is capped; chats are all kept (one row per chat), so busy mailboxes never push older chats out.
+    // Mail is capped per mailbox; chats are all kept (one row per chat).
     const kept = [...byKey.values()]
       .filter((row) => live.has(row.accountId))
       .toSorted((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
-    stored.messages = [
-      ...kept.filter((row) => !isChatProvider(row.provider)).slice(0, KEEP),
-      ...kept.filter((row) => isChatProvider(row.provider)),
-    ].toSorted((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
+    const count = new Map<string, number>();
+    stored.messages = kept.filter((row) => {
+      if (isChatProvider(row.provider)) return true;
+      const pile = `${row.accountId}:${row.isAd ? 'ad' : 'mail'}`;
+      const place = (count.get(pile) ?? 0) + 1;
+      count.set(pile, place);
+      return place <= (row.isAd ? KEEP_ADS : KEEP_MAIL);
+    });
     for (const id of Object.keys(stored.known)) if (!live.has(id)) delete stored.known[id];
     this.save(stored);
     for (const key of this.chatFacts.keys()) if (!byKey.has(key)) this.chatFacts.delete(key);

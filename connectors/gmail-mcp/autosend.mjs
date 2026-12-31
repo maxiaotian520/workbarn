@@ -13,6 +13,9 @@ export const AUTO_SEND_LOG = path.join(DATA_DIR, 'gmail-auto-send.log');
  * Rules the user wrote by hand in `data/platform/gmail-auto-send-rules.json`, a JSON array such as
  *   [{ "account": "you@example.com", "subjectPrefix": "Daily report ", "expires": "2027-01-01T00:00:00Z", "dailyLimit": 6 }]
  * No file, an unreadable file or a malformed entry means no rule: every send asks first.
+ *
+ * Optional: "sender" limits a rule to one program of Workbarn, started with `--unattended <sender>`; the connections
+ * agents use never match it. "reservedPrefix" keeps the day's last place for the mail whose subject starts like that.
  */
 export function loadAutoSendRules(file = AUTO_SEND_RULES_FILE) {
   let list;
@@ -31,13 +34,19 @@ export function loadAutoSendRules(file = AUTO_SEND_RULES_FILE) {
         item.subjectPrefix.length > 0 &&
         Number.isFinite(new Date(item.expires).getTime()) &&
         Number.isInteger(item.dailyLimit) &&
-        item.dailyLimit > 0
+        item.dailyLimit > 0 &&
+        // A limit that cannot be read must not widen the rule: the whole entry is dropped.
+        (item.sender === undefined || (typeof item.sender === 'string' && item.sender.length > 0)) &&
+        (item.reservedPrefix === undefined ||
+          (typeof item.reservedPrefix === 'string' && item.reservedPrefix.startsWith(item.subjectPrefix)))
     )
     .map((item) => ({
       account: item.account.trim().toLowerCase(),
       subjectPrefix: item.subjectPrefix,
       expires: item.expires,
       dailyLimit: item.dailyLimit,
+      ...(item.sender === undefined ? {} : { sender: item.sender }),
+      ...(item.reservedPrefix === undefined ? {} : { reservedPrefix: item.reservedPrefix }),
     }));
 }
 export const AUTO_SEND_RULES = loadAutoSendRules();
@@ -70,9 +79,18 @@ export function decodeHeader(value) {
 
 /**
  * Whether a draft may be sent without the dialog. `headers` are the draft's To/Cc/Bcc/Subject headers from Gmail;
- * `sentToday` is how many such sends this account already made today.
+ * `sentToday` is how many such sends this account already made today, `subjectsToday` their subjects. `sender` names the
+ * program this connection was started for (nothing for agents): rules and senders must match exactly.
  */
-export function autoSendDecision({ account, headers, now = new Date(), sentToday = 0, rules = AUTO_SEND_RULES }) {
+export function autoSendDecision({
+  account,
+  headers,
+  now = new Date(),
+  sentToday = 0,
+  subjectsToday = [],
+  sender = undefined,
+  rules = AUTO_SEND_RULES,
+}) {
   const values = (name) =>
     (headers ?? [])
       .filter((item) => String(item?.name).toLowerCase() === name)
@@ -86,11 +104,19 @@ export function autoSendDecision({ account, headers, now = new Date(), sentToday
   const subjects = values('subject');
   const subject = subjects.length === 1 ? decodeHeader(subjects[0]) : '';
   const rule = rules.find(
-    (item) => item.account === account && item.subjectPrefix && subject.startsWith(item.subjectPrefix)
+    (item) =>
+      item.account === account && item.sender === sender && item.subjectPrefix && subject.startsWith(item.subjectPrefix)
   );
   if (!rule) return no('no rule for this subject');
   if (!(now.getTime() < new Date(rule.expires).getTime())) return no('the rule has expired');
   if (!(sentToday < rule.dailyLimit)) return no(`the daily limit of ${rule.dailyLimit} is reached`);
+  if (
+    rule.reservedPrefix &&
+    !subject.startsWith(rule.reservedPrefix) &&
+    !subjectsToday.some((sent) => sent.startsWith(rule.reservedPrefix)) &&
+    sentToday >= rule.dailyLimit - 1
+  )
+    return no(`the last of the ${rule.dailyLimit} sends a day is kept for "${rule.reservedPrefix}"`);
   return { allowed: true, rule, subject };
 }
 
@@ -111,6 +137,25 @@ export function autoSendsToday(account, now = new Date(), file = AUTO_SEND_LOG, 
       return false;
     }
   }).length;
+}
+
+/** Subjects of the sends `autoSendsToday` counts. */
+export function autoSubjectsToday(account, now = new Date(), file = AUTO_SEND_LOG, timeZone = undefined) {
+  let lines;
+  try {
+    lines = fs.readFileSync(file, 'utf8').split('\n');
+  } catch {
+    return [];
+  }
+  const today = dayIn(now, timeZone);
+  return lines.flatMap((line) => {
+    try {
+      const entry = JSON.parse(line);
+      return entry.account === account && dayIn(new Date(entry.at), timeZone) === today ? [String(entry.subject)] : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /** Log a send before it happens; returns false (so the dialog is used instead) when the log cannot be written. */

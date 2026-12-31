@@ -106,7 +106,8 @@ describe('all chats are listed', () => {
 
     let state = await service.check();
     expect(teams(state.messages)).toHaveLength(80);
-    expect(state.messages.filter((row) => row.provider === 'outlook')).toHaveLength(200);
+    // Mail has its own cap per mailbox.
+    expect(state.messages.filter((row) => row.provider === 'outlook')).toHaveLength(150);
     const listCalls = () => callTool.mock.calls.filter(([, tool]) => tool === 'list-chats');
     expect(listCalls()).toHaveLength(2);
     expect(listCalls()[1][2]).toMatchObject({ skiptoken: 'next', top: CHAT_PAGE });

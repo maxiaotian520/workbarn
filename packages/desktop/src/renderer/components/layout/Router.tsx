@@ -10,6 +10,7 @@ import { TEAM_MODE_ENABLED } from '@/common/config/constants';
 import { SCREEN_ASK_ANSWER_ROUTE, SCREEN_ASK_SELECT_ROUTE } from '@/common/types/screenAsk';
 const WorkbarnModules = React.lazy(() => import('@renderer/pages/settings/Workbarn'));
 const InboxPage = React.lazy(() => import('@renderer/pages/inbox'));
+const IntelligencePage = React.lazy(() => import('@renderer/pages/intelligence'));
 const Conversation = React.lazy(() => import('@renderer/pages/conversation'));
 const Guid = React.lazy(() => import('@renderer/pages/guid'));
 const AgentSettings = React.lazy(() => import('@renderer/pages/settings/AgentSettings'));
@@ -106,6 +107,7 @@ const PanelRoute: React.FC<{ layout: React.ReactElement }> = ({ layout }) => {
       <Route path='/workspace' element={withRouteFallback(WorkbarnModules)} />
       <Route path='/fleet' element={withRouteFallback(WorkbarnModules)} />
       <Route path='/inbox' element={withRouteFallback(InboxPage)} />
+      <Route path='/intelligence' element={withRouteFallback(IntelligencePage)} />
       <Route path='/conversation/:id' element={withRouteFallback(Conversation)} />
       <Route
         path='/team/:id'

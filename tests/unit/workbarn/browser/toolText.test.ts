@@ -187,6 +187,8 @@ describe('the line each tool reports for its operation', () => {
     const core = {
       tab: () => tab,
       activeTab: () => tab,
+      currentTab: () => tab,
+      workTab: async () => tab,
       tabs: () => [tab],
       on: () => () => undefined,
       run: note,

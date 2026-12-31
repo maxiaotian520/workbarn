@@ -12,12 +12,13 @@
 import { describe, it, expect, vi } from 'vitest';
 import { gunzipSync } from 'node:zlib';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 
 vi.mock('electron', () => ({
   app: { getVersion: () => '0.0.0-test', getPath: () => '/tmp', isPackaged: false },
+  crashReporter: { start: vi.fn() },
 }));
 
 let sentryInitOptions: { beforeSend?: (event: unknown) => unknown } | undefined;
@@ -56,7 +57,15 @@ vi.mock('@/process/services/autoUpdateDiagnostics', () => ({
 }));
 
 import * as Sentry from '@sentry/electron/main';
-import { listLogFilesSync, selectRecentLogFiles, packAndCap, captureBackendStartupFailure, initSentry } from '@/sentry';
+import {
+  listLogFilesSync,
+  selectRecentLogFiles,
+  packAndCap,
+  captureBackendStartupFailure,
+  initSentry,
+  startLocalCrashRecords,
+  takeNewCrashRecords,
+} from '@/sentry';
 
 describe('selectRecentLogFiles', () => {
   it('returns every file from the N most recent non-empty days', () => {
@@ -85,6 +94,57 @@ describe('selectRecentLogFiles', () => {
     ];
     const picked = selectRecentLogFiles(files, 7);
     expect(picked).toHaveLength(2);
+  });
+});
+
+describe('local crash records', () => {
+  it('records crashes on this computer only, and leaves them to Sentry when it has an address', () => {
+    const start = vi.fn();
+    expect(startLocalCrashRecords({ start }, {})).toBe(true);
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ uploadToServer: false }));
+    start.mockClear();
+    expect(startLocalCrashRecords({ start }, { SENTRY_DSN: 'https://key@sentry.example/1' })).toBe(false);
+    expect(start).not.toHaveBeenCalled();
+    // A reporter that cannot start must not stop Workbarn from starting.
+    const failing = vi.fn(() => {
+      throw new Error('no crashpad');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(startLocalCrashRecords({ start: failing }, {})).toBe(false);
+    warn.mockRestore();
+  });
+
+  it('reports each crash record once, newest first, and keeps only the newest ones', () => {
+    const folder = mkdtempSync(path.join(tmpdir(), 'crash-records-'));
+    try {
+      // No crash has ever been recorded.
+      expect(takeNewCrashRecords(folder)).toEqual([]);
+      const reports = path.join(folder, 'reports');
+      mkdirSync(reports);
+      const record = (name: string, minutesAgo: number): string => {
+        const file = path.join(reports, name);
+        writeFileSync(file, 'MDMP');
+        const time = new Date(Date.now() - minutesAgo * 60_000);
+        utimesSync(file, time, time);
+        return file;
+      };
+      const older = record('a.dmp', 30);
+      const newer = record('b.dmp', 20);
+      writeFileSync(path.join(reports, 'notes.txt'), 'not a record');
+      expect(takeNewCrashRecords(folder)).toEqual([newer, older]);
+      // Looked at: the same records are not reported again.
+      expect(takeNewCrashRecords(folder)).toEqual([]);
+      // A crash after the last look is reported; with room for two, the oldest record is removed.
+      const seen = new Date(Date.now() - 10 * 60_000);
+      utimesSync(path.join(folder, 'workbarn-seen'), seen, seen);
+      const latest = record('c.dmp', 5);
+      expect(takeNewCrashRecords(folder, 2)).toEqual([latest]);
+      expect(existsSync(older)).toBe(false);
+      expect(existsSync(newer)).toBe(true);
+      expect(existsSync(path.join(reports, 'notes.txt'))).toBe(true);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
 

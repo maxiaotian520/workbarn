@@ -14,7 +14,12 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { BROWSER_BLANK_URL, BROWSER_TAB_FALLBACK_TITLE, MAX_BROWSER_TABS } from '../browser/constants';
 import { isBrowserMcpActivity, isBrowserMcpSettled } from '../browser/agentActivity';
 import { maybeNotifyFirstAgentBrowserUse } from '../browser/firstUseNotice';
-import { browserEngineNow, conversationOfPath, onBrowserEvent, requestBrowserOpen } from '../browser/native/browserApi';
+import {
+  browserEngineNow,
+  onBrowserEvent,
+  previewGroupOnScreen,
+  requestBrowserOpen,
+} from '../browser/native/browserApi';
 import { listPersistedPreviewScopeKeys, previewScopeStorageKey, type PreviewScopeKey } from './previewScope';
 import { peKey } from '@/renderer/pages/conversation/explorer/explorerModel';
 import { reflessTabKey } from './reflessTabKey';
@@ -920,7 +925,7 @@ export const PreviewProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const shownFor = shownBrowserForRef.current;
     return onBrowserEvent((event) => {
       if (browserEngineNow() !== 'native') return;
-      const onScreen = conversationOfPath(window.location.hash.replace(/^#/, ''));
+      const onScreen = previewGroupOnScreen(window.location.hash.replace(/^#/, ''));
       let key: string | undefined;
       if (event.type === 'tabs' && event.groupId === onScreen) {
         key = event.tabs

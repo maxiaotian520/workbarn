@@ -136,6 +136,74 @@ describe('bringing an old conversation up to date', () => {
     ).toBeNull();
   });
 
+  it('moves only the memory and browser tools of a group chat conversation to the current release', () => {
+    const oldMemory = {
+      id: 'workbarn-project-memory',
+      name: 'workbarn_project_memory',
+      transport: {
+        type: 'stdio',
+        command: 'node',
+        args: ['releases/old/worker.cjs', '--scope', 'project_app', '--engine', 'codex'],
+      },
+    };
+    const oldBrowser = {
+      id: 'workbarn-browser-row',
+      name: 'workbarn-browser',
+      transport: { type: 'stdio', command: 'node', args: ['releases/old/builtin-mcp-browser.js'], env: {} },
+    };
+    const browser = {
+      ...oldBrowser,
+      transport: { ...oldBrowser.transport, args: ['current/builtin-mcp-browser.js'] },
+    };
+    // Everything an ordinary conversation would get changed: mode, model, skills, connections.
+    const owner = {
+      backend: 'codex',
+      agent_id: 'x1',
+      workspace: 'D:/Projects/App',
+      workbarn_team_id: 'team-1',
+      session_mode: 'auto',
+      current_mode_id: 'auto',
+      current_model_id: 'gpt-5.6-sol',
+      thought_level: 'high',
+      skills: ['cron'],
+      mcp_server_ids: ['trade'],
+      mcp_servers: ['stock-notes', 'workbarn_project_memory', 'workbarn-browser'],
+      mcp_statuses: [
+        { id: 'trade', name: 'stock-notes', status: 'failed' },
+        { id: 'workbarn-project-memory', name: 'workbarn_project_memory', status: 'failed' },
+        { id: 'workbarn-browser-row', name: 'workbarn-browser', status: 'loaded' },
+      ],
+      session_mcp_servers: [oldMemory, oldBrowser],
+    };
+    // `attach: true` must not count here: a group chat conversation is given nothing it did not have.
+    const withBrowser = { ...ctx, browser: { server: () => browser, attach: true } };
+    const result = upgradeExtra(owner, withBrowser, 'conv-1');
+    expect(result?.serversOnly).toBe(true);
+    expect(result?.changes).toEqual(['memory-refresh', 'browser']);
+    expect(result?.extra).toEqual({
+      ...owner,
+      session_mcp_servers: [memoryServer('project_app', 'codex', 'gpt-5.6-sol', 'high'), browser],
+    });
+    // Already at the current release: nothing to do.
+    expect(upgradeExtra(result!.extra, withBrowser, 'conv-1')).toBeNull();
+
+    // Without memory or browser of its own it gets neither, whatever its project says.
+    const bare = { ...owner, session_mcp_servers: [{ id: 'other', name: 'other', transport: {} }] };
+    expect(upgradeExtra(bare, withBrowser, 'conv-1')).toBeNull();
+
+    // The browser switched off: its entry goes, and with it its name and status in the chat.
+    const off = upgradeExtra(result!.extra, { ...withBrowser, browserDisabled: true }, 'conv-1');
+    expect(off?.changes).toEqual(['browser']);
+    expect(off?.extra.session_mcp_servers).toEqual([memoryServer('project_app', 'codex', 'gpt-5.6-sol', 'high')]);
+    expect(off?.extra.mcp_servers).toEqual(['stock-notes', 'workbarn_project_memory']);
+    expect(off?.extra.mcp_statuses).toEqual(owner.mcp_statuses.slice(0, 2));
+    expect(off?.extra.session_mode).toBe('auto');
+
+    // The same conversation as a member of its team stays the team's.
+    expect(upgradeExtra({ ...owner, teamId: 'team-1' }, withBrowser, 'conv-1')).toBeNull();
+    expect(upgradeExtra({ ...owner, slot_id: 's1' }, withBrowser, 'conv-1')).toBeNull();
+  });
+
   it('gives a conversation the in-app browser, refreshes an old entry, and takes it out when it is switched off', () => {
     const browser = {
       id: 'workbarn-browser',
@@ -280,9 +348,22 @@ describe('upgrading WorkbarnCore conversations', () => {
     insert.run('new', 'acp', JSON.stringify(newest), 2);
     insert.run('old', 'acp', JSON.stringify(old), 1);
     insert.run('team', 'acp', JSON.stringify({ ...old, teamId: 't' }), 1);
+    // The conversation a group chat was made from, with its memory at a release that is gone.
+    const moved = memoryServer('project_app', 'claude');
+    const gone = {
+      ...moved,
+      transport: {
+        ...moved.transport,
+        args: ['releases/old/worker.cjs', '--scope', 'project_app', '--engine', 'claude'],
+      },
+    };
+    insert.run('owner', 'acp', JSON.stringify({ ...old, workbarn_team_id: 't', session_mcp_servers: [gone] }), 1);
     db.prepare(
-      "INSERT INTO conversation_assistant_snapshots VALUES ('old','def1','c1',1,'[]','opus','plan'),('new','def1','c1',2,'[\"mail\"]','haiku','bypassPermissions')"
+      "INSERT INTO conversation_assistant_snapshots VALUES ('old','def1','c1',1,'[]','opus','plan'),('new','def1','c1',2,'[\"mail\"]','haiku','bypassPermissions'),('owner','def1','c1',1,'[]','opus','plan')"
     ).run();
+    db.prepare("INSERT INTO acp_session VALUES ('owner', ?)").run(
+      JSON.stringify({ runtime: { current_mode_id: 'plan' } })
+    );
     db.prepare("INSERT INTO acp_session VALUES ('old', ?)").run(
       JSON.stringify({ runtime: { current_mode_id: 'plan', current_model_id: 'opus' }, other: 1 })
     );
@@ -296,7 +377,11 @@ describe('upgrading WorkbarnCore conversations', () => {
     const run = () =>
       upgradeConversations({ database: file, undoDir, memoryServer, scopeOf: () => 'project_app', now: new Date(0) });
     const report = run();
-    expect(report).toMatchObject({ checked: 3, upgraded: 2, changes: { memory: 2, mcp: 1, skills: 1, permission: 1 } });
+    expect(report).toMatchObject({
+      checked: 4,
+      upgraded: 3,
+      changes: { memory: 2, 'memory-refresh': 1, mcp: 1, skills: 1, permission: 1 },
+    });
     const db = new DatabaseSync(file);
     const row = (id: string) =>
       JSON.parse(String((db.prepare('SELECT extra FROM conversations WHERE id=?').get(id) as { extra: string }).extra));
@@ -309,6 +394,20 @@ describe('upgrading WorkbarnCore conversations', () => {
       workspace: 'D:/Projects/App',
     });
     expect(row('team').session_mode).toBe('plan');
+    // The group chat conversation: its memory file moved, its mode, session and snapshot were not written.
+    expect(row('owner').session_mode).toBe('plan');
+    expect(row('owner').session_mcp_servers).toEqual([memoryServer('project_app', 'claude', 'opus', undefined)]);
+    expect(row('owner').mcp_server_ids).toEqual([]);
+    expect(db.prepare("SELECT session_config AS c FROM acp_session WHERE conversation_id='owner'").get()).toEqual({
+      c: JSON.stringify({ runtime: { current_mode_id: 'plan' } }),
+    });
+    expect(
+      db
+        .prepare(
+          "SELECT resolved_permission_value AS p FROM conversation_assistant_snapshots WHERE conversation_id='owner'"
+        )
+        .get()
+    ).toEqual({ p: 'plan' });
     const session = JSON.parse(
       String(
         (
@@ -335,8 +434,13 @@ describe('upgrading WorkbarnCore conversations', () => {
     expect(saved.find((entry) => entry.id === 'old')?.extra.session_mode).toBe('plan');
     expect(run()).toMatchObject({ upgraded: 0 });
 
-    expect(undoConversationUpgrade(file, report.undoFile!)).toBe(2);
+    expect(undoConversationUpgrade(file, report.undoFile!)).toBe(3);
     const after = new DatabaseSync(file);
+    expect(
+      JSON.parse(
+        String((after.prepare("SELECT extra FROM conversations WHERE id='owner'").get() as { extra: string }).extra)
+      ).session_mcp_servers[0].transport.args[0]
+    ).toBe('releases/old/worker.cjs');
     expect(
       JSON.parse(
         String((after.prepare("SELECT extra FROM conversations WHERE id='old'").get() as { extra: string }).extra)

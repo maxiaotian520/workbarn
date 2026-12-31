@@ -864,6 +864,40 @@ export async function harness(lib, dir) {
     }
   });
 
+  await check(
+    '23 a group chat: the members’ pages come up in the chat’s panel, each member keeps its own',
+    async () => {
+      const member = (worker) => async (name, args) => {
+        const result = await tools.get(name).handler(args, { groupId: 'chat', worker });
+        outputs.push(result.text);
+        return result;
+      };
+      const [one, two] = [member('member-1'), member('member-2')];
+      // Before the chat is on screen: the panel has an empty tab, the member's page sits under the member's own id.
+      await core.openTab('chat', { actor: 'user' });
+      await go('/main', 'member-1');
+      core.adoptGroup('member-1', 'chat', 'member-1');
+      expect(core.activeTab('chat')?.url.endsWith('/main'), `on screen: ${core.activeTab('chat')?.url}`);
+      const paying = core.activeTab('chat').id;
+      const waiting = core.ask(paying, { prompt: 'Please sign in', kind: 'login' });
+      await Promise.all([
+        two('browser_navigate', { url: `${origin}/popup-opener` }),
+        member('member-3')('browser_navigate', { url: `${origin}/late` }),
+      ]);
+      acted(await two('browser_act', { steps: [{ action: 'click', text: 'Open popup' }] }));
+      await until(() => core.currentTab('chat', 'member-2')?.url.endsWith('/popup'));
+      expect((await two('browser_read', {})).text.includes('Popup window'), 'member-2 lost its popup');
+      expect((await one('browser_read', {})).text.includes('Validation Page'), 'member-1 lost its page');
+      expect(core.currentTab('chat', 'member-3')?.url.endsWith('/late'), 'member-3 lost its page');
+      expect(core.activeTab('chat')?.id === paying, 'the page waiting for the user was replaced');
+      core.resolveAsk(paying, core.tab(paying).attention.id, 'done');
+      expect((await waiting) === 'done', 'the answer of the user did not arrive');
+      const count = core.tabs('chat').length;
+      await core.closeGroup('chat');
+      return `${count} tabs`;
+    }
+  );
+
   console.log(`##REPORT##${JSON.stringify({ checks, captures })}`);
   await core.dispose().catch(() => undefined);
   site.close();

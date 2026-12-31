@@ -369,6 +369,7 @@ function harness(sealer: VaultSealer | null = xorSealer) {
     tab: (id: string) => tabs.get(id),
     tabs: () => [...tabs.values()],
     activeTab: (groupId: string) => [...tabs.values()].find((tab) => tab.groupId === groupId && tab.active),
+    currentTab: (groupId: string) => [...tabs.values()].find((tab) => tab.groupId === groupId && tab.active),
     notice: (event: Notice) => notices.push(event),
     on: (listener: (event: BrowserEvent) => void) => {
       listeners.push(listener);

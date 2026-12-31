@@ -49,7 +49,7 @@ export function loginTools(options: LoginToolsOptions): ToolDef[] {
   /** The tab an agent may work on: one of its own group, the group's current tab by default. */
   const resolveTab = (args: Record<string, unknown>, context: ToolContext): TabInfo | undefined => {
     const wanted = typeof args.tab === 'string' ? args.tab.trim() : '';
-    const tab = wanted ? core.tab(wanted) : core.activeTab(context.groupId);
+    const tab = wanted ? core.tab(wanted) : core.currentTab(context.groupId, context.worker);
     return tab && tab.groupId === context.groupId ? tab : undefined;
   };
 

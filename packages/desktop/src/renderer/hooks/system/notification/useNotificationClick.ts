@@ -12,7 +12,7 @@ import type { DeskOpenTarget } from '@/common/platformTypes';
 import { appTabPath } from '@/renderer/components/layout/Navigation/tabModel';
 
 /** Pages a notification may open besides a conversation. */
-const NOTIFICATION_ROUTES = new Set(['/inbox']);
+const NOTIFICATION_ROUTES = new Set(['/inbox', '/intelligence']);
 
 /**
  * Where the main window goes for an item of the desk assistant: its conversation (which finds its own page), the

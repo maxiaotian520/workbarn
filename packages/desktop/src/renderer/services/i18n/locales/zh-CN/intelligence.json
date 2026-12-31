@@ -1,0 +1,238 @@
+{
+  "title": "情报",
+  "description": "自动收集各类新消息，核对来源，写清楚事实、分析和可能的影响。",
+  "desktopOnly": "情报只在桌面版可用",
+  "desktopOnlyHint": "请在装了 Workbarn 的电脑上打开这一页。",
+  "back": "返回列表",
+  "loadMore": "加载更多",
+  "importance": "重要度 {{value}}",
+  "delayed": "晚到 {{duration}}",
+  "delayedHint": "电脑睡眠或断网，这条内容没能及时收到。",
+  "official": "官方来源",
+  "notOfficial": "非官方",
+  "tab": {
+    "live": "实时情报",
+    "reports": "每日总结",
+    "status": "来源和运行状态"
+  },
+  "state": {
+    "loading": "正在加载…",
+    "failed": "没能读到内容",
+    "retry": "重试",
+    "stale": "刷新没有成功，下面是上次读到的内容。"
+  },
+  "link": {
+    "blocked": "链接不安全，已禁用",
+    "failed": "链接没能打开"
+  },
+  "category": {
+    "ai": "人工智能",
+    "tech": "科技",
+    "science": "科学",
+    "dental": "牙科",
+    "economy": "经济",
+    "world": "国际",
+    "business": "商业",
+    "cyber": "网络安全"
+  },
+  "status": {
+    "verified": "已核实",
+    "single": "单一来源",
+    "pending": "待核实",
+    "corrected": "有更正"
+  },
+  "confidence": {
+    "high": "把握大",
+    "medium": "把握一般",
+    "low": "把握小"
+  },
+  "kind": {
+    "new": "首次报道",
+    "update": "有新进展",
+    "correction": "更正"
+  },
+  "filter": {
+    "search": "搜索标题、摘要或代码",
+    "category": "类别",
+    "allCategories": "全部类别",
+    "range": {
+      "today": "今天",
+      "week": "7 天",
+      "month": "30 天",
+      "all": "全部时间"
+    },
+    "importanceAll": "全部",
+    "importanceHigh": "重要（4 以上）",
+    "direct": "只看与我有关",
+    "clear": "清除筛选"
+  },
+  "live": {
+    "firstRunTitle": "还没有新情报",
+    "firstRunHint": "历史内容已经入库。之后有新情况，会自动出现在这里。",
+    "noMatch": "没有符合条件的情报",
+    "pick": "从左边选一条，在这里看详情",
+    "total": "共 {{n}} 条",
+    "direct": "与我有关",
+    "mailed": "已发邮件",
+    "sources": "来源 {{n}} 个",
+    "updated": "更新于 {{time}}"
+  },
+  "detail": {
+    "gone": "找不到这条情报，可能已经被移除",
+    "oldVersion": "你在看第 {{version}} 版（{{time}}），最新的是第 {{latest}} 版。",
+    "toLatest": "看最新版",
+    "firstSeen": "首次发现：{{time}}",
+    "thisVersion": "本版时间：{{time}}",
+    "mailedAt": "邮件发出：{{time}}",
+    "changed": {
+      "update": "这一版的新内容",
+      "correction": "这一版更正了什么"
+    },
+    "facts": "事实",
+    "factsHint": "来源里明确写到的内容，点编号可以看出处。",
+    "goToSource": "查看来源 {{n}}",
+    "noSource": "没有出处",
+    "analysis": "分析",
+    "analysisHint": "根据事实作出的判断，不是来源原话。",
+    "projection": "推演",
+    "projectionHint": "接下来可能发生什么。还没有发生，只是推测。",
+    "notAnalysed": "这一版还没有分析。",
+    "impact": "影响",
+    "counterEvidence": "反面证据",
+    "relevance": "与我有关",
+    "watch": "后续观察",
+    "sources": "来源",
+    "published": "发布时间：{{time}}",
+    "noPublishTime": "来源没写发布时间",
+    "versions": "版本记录",
+    "version": "第 {{version}} 版"
+  },
+  "reports": {
+    "empty": "还没有每日总结",
+    "next": "下一份预计 {{time}} 生成。",
+    "dateNote": "日期按洛杉矶时间算。",
+    "visibleAt": "生成时间：{{time}}",
+    "byProgram": "模型不可用，这份总结由程序整理，没有经过分析。",
+    "items": "今天最重要的事",
+    "why": "为什么重要：{{why}}",
+    "links": "事件之间的联系和趋势",
+    "changes": "判断有什么变化",
+    "relevance": "与我有关",
+    "tomorrow": "明天关注",
+    "sources": "原始出处",
+    "gone": "找不到这一天的总结"
+  },
+  "mail": {
+    "queued": "等待发送",
+    "sending": "正在发送",
+    "sent": "邮件已发",
+    "failed": "发送失败",
+    "held": "没有发，只留在本页",
+    "none": "没有发邮件",
+    "noneYet": "还没有邮件记录",
+    "recent": "最近的邮件",
+    "reason": "原因：{{reason}}",
+    "kind": {
+      "flash": "快讯",
+      "daily": "每日总结"
+    },
+    "cause": {
+      "limit": "当天的封数已用完",
+      "permission": "还没有发信授权",
+      "ended": "发信授权已到期",
+      "old": "等到能发时已经过时"
+    }
+  },
+  "notice": {
+    "stopped": "采集程序停了，现在收不到新情报。",
+    "stoppedSince": "采集程序停了，最后一次工作是 {{time}}。现在收不到新情报。",
+    "never": "采集程序还没启动过，所以还没有新情报。",
+    "paused": "采集已暂停，点「继续」之前不会有新情报。",
+    "offline": "采集程序连不上网络，网络恢复后会接着采集。",
+    "mailFailed": "有 {{n}} 封邮件没发出去。原因：{{reason}}",
+    "unknownReason": "没有写明",
+    "sourcesFailing": "有 {{n}} 个来源读取出错，相关消息可能不全。",
+    "details": "查看详情"
+  },
+  "run": {
+    "collector": "采集程序",
+    "state": {
+      "running": "运行中",
+      "stopped": "已停",
+      "paused": "已暂停",
+      "never": "还没启动过"
+    },
+    "offline": "没有网络",
+    "refresh": "现在采集一次",
+    "refreshAsked": "已经通知采集程序，结果稍后出现",
+    "pause": "暂停",
+    "resume": "继续",
+    "pausedDone": "采集已暂停",
+    "resumed": "采集已继续",
+    "failed": "操作没有成功，请重试",
+    "lastRun": "上次采集",
+    "nextRun": "下次采集",
+    "interval": "采集间隔",
+    "nextReport": "下次每日总结",
+    "waiting": "待处理条数",
+    "articles": "已收文章",
+    "events": "已有情报",
+    "notYet": "还没有",
+    "notPlanned": "没有安排",
+    "model": "今天的模型用量",
+    "modelError": "模型出错：{{reason}}",
+    "usedUp": "今天已用完",
+    "role": {
+      "triage": "初步筛选",
+      "search": "搜索核实",
+      "analysis": "深入分析",
+      "report": "每日总结"
+    }
+  },
+  "permission": {
+    "title": "发信授权",
+    "active": "生效中",
+    "inactive": "没有生效",
+    "inactiveHint": "现在不会自动发邮件，内容只留在本页。",
+    "account": "发信邮箱",
+    "expires": "截止日期",
+    "dailyLimit": "每天最多几封",
+    "sentToday": "今天已发",
+    "flashLeft": "今天还能发几封快讯"
+  },
+  "sources": {
+    "title": "来源（{{n}}）",
+    "name": "名称",
+    "state": "状态",
+    "lastOk": "最近成功",
+    "articles": "文章数",
+    "error": "出错原因",
+    "failingOnly": "只看出错的（{{n}}）",
+    "noneFailing": "没有出错的来源",
+    "empty": "还没有来源",
+    "fails": "连续 {{n}} 次",
+    "states": {
+      "ok": "正常",
+      "failing": "出错",
+      "waiting": "等待",
+      "off": "停用"
+    },
+    "via": {
+      "poll": "定时读取",
+      "push": "自动推送"
+    }
+  },
+  "runs": {
+    "title": "最近几轮采集",
+    "started": "开始",
+    "finished": "结束",
+    "unfinished": "没有结束",
+    "fetched": "读到",
+    "fresh": "新文章",
+    "events": "新情报",
+    "gap": "之前中断",
+    "noGap": "没有中断",
+    "error": "错误",
+    "empty": "还没有采集记录"
+  }
+}

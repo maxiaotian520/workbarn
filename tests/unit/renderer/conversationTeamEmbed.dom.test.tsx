@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TChatConversation } from '@/common/config/storage';
@@ -34,6 +34,7 @@ vi.mock('@/common', () => ({
 }));
 
 import ChatConversationIndex from '@/renderer/pages/conversation/index';
+import { resetBrowserEngine } from '@/renderer/pages/conversation/Preview/browser/native/browserApi';
 
 const renderIndex = () =>
   render(
@@ -56,6 +57,27 @@ describe('a conversation that gained members', () => {
     renderIndex();
     expect((await screen.findByTestId('group-chat')).textContent).toBe('team-1');
     expect(screen.queryByTestId('chat')).toBeNull();
+  });
+  it('shares the tab group of the browser beside it with every member', async () => {
+    const request = vi.fn(async (_channel: string, payload: { op: string }) =>
+      payload.op === 'config' ? { engine: 'native' } : { group: 'c1' }
+    );
+    window.workbarnAPI = { request, onBrowserEvent: () => () => {} } as unknown as typeof window.workbarnAPI;
+    resetBrowserEngine();
+    mocks.conversation.mockResolvedValue({ id: 'c1', name: 'Design review', extra: {} } as TChatConversation);
+    mocks.team.mockResolvedValue({ id: 'team-1', assistants: [{ conversation_id: 'm1' }, { conversation_id: 'm2' }] });
+    mocks.linkedTeam = { id: 'team-1' };
+    renderIndex();
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('browser', {
+        op: 'group.alias',
+        root: 'c1',
+        parts: ['m1', 'm2'],
+        members: true,
+      })
+    );
+    delete window.workbarnAPI;
+    resetBrowserEngine();
   });
   it('stays a plain conversation when it has no members, or its team is gone', async () => {
     mocks.conversation.mockResolvedValue({ id: 'c1', name: 'Design review', extra: {} } as TChatConversation);

@@ -1,0 +1,238 @@
+{
+  "title": "情報",
+  "description": "自動收集各類新消息，核對來源，寫清楚事實、分析和可能的影響。",
+  "desktopOnly": "情報只在桌面版可用",
+  "desktopOnlyHint": "請在安裝了 Workbarn 的電腦上開啟這一頁。",
+  "back": "返回列表",
+  "loadMore": "載入更多",
+  "importance": "重要度 {{value}}",
+  "delayed": "晚到 {{duration}}",
+  "delayedHint": "電腦睡眠或斷網，這則內容沒能及時收到。",
+  "official": "官方來源",
+  "notOfficial": "非官方",
+  "tab": {
+    "live": "即時情報",
+    "reports": "每日總結",
+    "status": "來源和執行狀態"
+  },
+  "state": {
+    "loading": "正在載入…",
+    "failed": "沒能讀到內容",
+    "retry": "重試",
+    "stale": "重新整理沒有成功，下面是上次讀到的內容。"
+  },
+  "link": {
+    "blocked": "連結不安全，已停用",
+    "failed": "連結沒能開啟"
+  },
+  "category": {
+    "ai": "人工智慧",
+    "tech": "科技",
+    "science": "科學",
+    "dental": "牙科",
+    "economy": "經濟",
+    "world": "國際",
+    "business": "商業",
+    "cyber": "網路安全"
+  },
+  "status": {
+    "verified": "已核實",
+    "single": "單一來源",
+    "pending": "待核實",
+    "corrected": "有更正"
+  },
+  "confidence": {
+    "high": "把握大",
+    "medium": "把握一般",
+    "low": "把握小"
+  },
+  "kind": {
+    "new": "首次報導",
+    "update": "有新進展",
+    "correction": "更正"
+  },
+  "filter": {
+    "search": "搜尋標題、摘要或代碼",
+    "category": "類別",
+    "allCategories": "全部類別",
+    "range": {
+      "today": "今天",
+      "week": "7 天",
+      "month": "30 天",
+      "all": "全部時間"
+    },
+    "importanceAll": "全部",
+    "importanceHigh": "重要（4 以上）",
+    "direct": "只看與我有關",
+    "clear": "清除篩選"
+  },
+  "live": {
+    "firstRunTitle": "還沒有新情報",
+    "firstRunHint": "歷史內容已經入庫。之後有新情況，會自動出現在這裡。",
+    "noMatch": "沒有符合條件的情報",
+    "pick": "從左邊選一則，在這裡看詳情",
+    "total": "共 {{n}} 則",
+    "direct": "與我有關",
+    "mailed": "已寄郵件",
+    "sources": "來源 {{n}} 個",
+    "updated": "更新於 {{time}}"
+  },
+  "detail": {
+    "gone": "找不到這則情報，可能已經被移除",
+    "oldVersion": "你在看第 {{version}} 版（{{time}}），最新的是第 {{latest}} 版。",
+    "toLatest": "看最新版",
+    "firstSeen": "首次發現：{{time}}",
+    "thisVersion": "本版時間：{{time}}",
+    "mailedAt": "郵件寄出：{{time}}",
+    "changed": {
+      "update": "這一版的新內容",
+      "correction": "這一版更正了什麼"
+    },
+    "facts": "事實",
+    "factsHint": "來源裡明確寫到的內容，點編號可以看出處。",
+    "goToSource": "查看來源 {{n}}",
+    "noSource": "沒有出處",
+    "analysis": "分析",
+    "analysisHint": "根據事實作出的判斷，不是來源原話。",
+    "projection": "推演",
+    "projectionHint": "接下來可能發生什麼。還沒有發生，只是推測。",
+    "notAnalysed": "這一版還沒有分析。",
+    "impact": "影響",
+    "counterEvidence": "反面證據",
+    "relevance": "與我有關",
+    "watch": "後續觀察",
+    "sources": "來源",
+    "published": "發布時間：{{time}}",
+    "noPublishTime": "來源沒寫發布時間",
+    "versions": "版本記錄",
+    "version": "第 {{version}} 版"
+  },
+  "reports": {
+    "empty": "還沒有每日總結",
+    "next": "下一份預計 {{time}} 產生。",
+    "dateNote": "日期按洛杉磯時間計算。",
+    "visibleAt": "產生時間：{{time}}",
+    "byProgram": "模型無法使用，這份總結由程式整理，沒有經過分析。",
+    "items": "今天最重要的事",
+    "why": "為什麼重要：{{why}}",
+    "links": "事件之間的關聯和趨勢",
+    "changes": "判斷有什麼變化",
+    "relevance": "與我有關",
+    "tomorrow": "明天關注",
+    "sources": "原始出處",
+    "gone": "找不到這一天的總結"
+  },
+  "mail": {
+    "queued": "等待寄送",
+    "sending": "正在寄送",
+    "sent": "郵件已寄",
+    "failed": "寄送失敗",
+    "held": "沒有寄，只留在本頁",
+    "none": "沒有寄郵件",
+    "noneYet": "還沒有郵件記錄",
+    "recent": "最近的郵件",
+    "reason": "原因：{{reason}}",
+    "kind": {
+      "flash": "快訊",
+      "daily": "每日總結"
+    },
+    "cause": {
+      "limit": "當天的封數已用完",
+      "permission": "還沒有寄信授權",
+      "ended": "寄信授權已到期",
+      "old": "等到能寄時已經過時"
+    }
+  },
+  "notice": {
+    "stopped": "採集程式停了，現在收不到新情報。",
+    "stoppedSince": "採集程式停了，最後一次工作是 {{time}}。現在收不到新情報。",
+    "never": "採集程式還沒啟動過，所以還沒有新情報。",
+    "paused": "採集已暫停，點「繼續」之前不會有新情報。",
+    "offline": "採集程式連不上網路，網路恢復後會接著採集。",
+    "mailFailed": "有 {{n}} 封郵件沒寄出去。原因：{{reason}}",
+    "unknownReason": "沒有寫明",
+    "sourcesFailing": "有 {{n}} 個來源讀取出錯，相關消息可能不完整。",
+    "details": "查看詳情"
+  },
+  "run": {
+    "collector": "採集程式",
+    "state": {
+      "running": "執行中",
+      "stopped": "已停",
+      "paused": "已暫停",
+      "never": "還沒啟動過"
+    },
+    "offline": "沒有網路",
+    "refresh": "現在採集一次",
+    "refreshAsked": "已經通知採集程式，結果稍後出現",
+    "pause": "暫停",
+    "resume": "繼續",
+    "pausedDone": "採集已暫停",
+    "resumed": "採集已繼續",
+    "failed": "操作沒有成功，請重試",
+    "lastRun": "上次採集",
+    "nextRun": "下次採集",
+    "interval": "採集間隔",
+    "nextReport": "下次每日總結",
+    "waiting": "待處理則數",
+    "articles": "已收文章",
+    "events": "已有情報",
+    "notYet": "還沒有",
+    "notPlanned": "沒有安排",
+    "model": "今天的模型用量",
+    "modelError": "模型出錯：{{reason}}",
+    "usedUp": "今天已用完",
+    "role": {
+      "triage": "初步篩選",
+      "search": "搜尋核實",
+      "analysis": "深入分析",
+      "report": "每日總結"
+    }
+  },
+  "permission": {
+    "title": "寄信授權",
+    "active": "生效中",
+    "inactive": "沒有生效",
+    "inactiveHint": "現在不會自動寄郵件，內容只留在本頁。",
+    "account": "寄信信箱",
+    "expires": "截止日期",
+    "dailyLimit": "每天最多幾封",
+    "sentToday": "今天已寄",
+    "flashLeft": "今天還能寄幾封快訊"
+  },
+  "sources": {
+    "title": "來源（{{n}}）",
+    "name": "名稱",
+    "state": "狀態",
+    "lastOk": "最近成功",
+    "articles": "文章數",
+    "error": "出錯原因",
+    "failingOnly": "只看出錯的（{{n}}）",
+    "noneFailing": "沒有出錯的來源",
+    "empty": "還沒有來源",
+    "fails": "連續 {{n}} 次",
+    "states": {
+      "ok": "正常",
+      "failing": "出錯",
+      "waiting": "等待",
+      "off": "停用"
+    },
+    "via": {
+      "poll": "定時讀取",
+      "push": "自動推送"
+    }
+  },
+  "runs": {
+    "title": "最近幾輪採集",
+    "started": "開始",
+    "finished": "結束",
+    "unfinished": "沒有結束",
+    "fetched": "讀到",
+    "fresh": "新文章",
+    "events": "新情報",
+    "gap": "之前中斷",
+    "noGap": "沒有中斷",
+    "error": "錯誤",
+    "empty": "還沒有採集記錄"
+  }
+}
