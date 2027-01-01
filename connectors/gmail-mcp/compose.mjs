@@ -45,11 +45,28 @@ export function readBodyFile(file) {
   return fs.readFileSync(file, 'utf8').replace(/^﻿/, '');
 }
 
+const newBoundary = () => `workbarn-${crypto.randomBytes(12).toString('hex')}`;
+// Gmail reads the plain parameter (as an encoded word) and ignores the standard `*=` form; other programs read that one.
+const fileNameParameters = (key, name) => {
+  if (/^[\x20-\x7e]*$/.test(name) && !/["\\]/.test(name)) return `${key}="${name}"`;
+  const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  const word = `${key}="=?UTF-8?B?${Buffer.from(name).toString('base64')}?="`;
+  // A mail line holds at most 998 characters.
+  return encoded.length > 900 ? word : `${word};\r\n ${key}*=UTF-8''${encoded}`;
+};
+const attachmentPart = ({ name, type, content }) => [
+  `Content-Type: ${type}; ${fileNameParameters('name', name)}`,
+  `Content-Disposition: attachment; ${fileNameParameters('filename', name)}`,
+  'Content-Transfer-Encoding: base64',
+  '',
+  base64Lines(content),
+];
+
 /**
  * RFC 822 text of a draft. With `html`, the message carries both the HTML and a plain-text version (`text`, or
- * one derived from the HTML) so every mail program can show it.
+ * one derived from the HTML) so every mail program can show it. `attachments` are { name, type, content (Buffer) }.
  */
-export function buildMessage({ to, cc, subject = '', text = '', html = '', replyHeaders = [] }) {
+export function buildMessage({ to, cc, subject = '', text = '', html = '', replyHeaders = [], attachments = [] }) {
   for (const [name, value] of [
     ['to', to],
     ['cc', cc ?? ''],
@@ -68,17 +85,21 @@ export function buildMessage({ to, cc, subject = '', text = '', html = '', reply
     '',
     base64Lines(content),
   ];
-  if (!html) return [...lines, ...part('text/plain', text)].join('\r\n');
-  const boundary = `workbarn-${crypto.randomBytes(12).toString('hex')}`;
+  const multipart = (kind, parts) => {
+    const boundary = newBoundary();
+    return [
+      `Content-Type: multipart/${kind}; boundary="${boundary}"`,
+      '',
+      ...parts.flatMap((content) => [`--${boundary}`, ...content]),
+      `--${boundary}--`,
+      '',
+    ];
+  };
+  const body = html
+    ? multipart('alternative', [part('text/plain', text || htmlToText(html)), part('text/html', html)])
+    : part('text/plain', text);
   return [
     ...lines,
-    `Content-Type: multipart/alternative; boundary="${boundary}"`,
-    '',
-    `--${boundary}`,
-    ...part('text/plain', text || htmlToText(html)),
-    `--${boundary}`,
-    ...part('text/html', html),
-    `--${boundary}--`,
-    '',
+    ...(attachments.length ? multipart('mixed', [body, ...attachments.map(attachmentPart)]) : body),
   ].join('\r\n');
 }

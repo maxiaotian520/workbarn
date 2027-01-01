@@ -18,8 +18,8 @@ const page = (inner: string): string =>
 const list = (items: string[]): string =>
   `<ul style="margin:0 0 10px;padding-left:20px">${items.map((item) => `<li style="${P}">${item}</li>`).join('')}</ul>`;
 /** A titled piece of the mail: a list when the text is one, a paragraph otherwise. */
-function addSection(html: string[], text: string[], name: string, body: string): void {
-  const points = pointsOf(body);
+function addSection(html: string[], text: string[], name: string, body: string | string[]): void {
+  const points = typeof body === 'string' ? pointsOf(body) : body;
   if (!points.length) return;
   const several = points.length > 1;
   html.push(
@@ -67,7 +67,7 @@ export function flashMail(events: FlashEvent[], ref: string, timeZone: string): 
     const listed = sources
       .filter((source) => used.has(source.id))
       .toSorted((a, b) => used.get(a.id)! - used.get(b.id)!);
-    const status = version.status === 'verified' ? '已核实' : '单一来源';
+    const status = version.status === 'single' ? '单一来源' : '已核实';
     const tags = [
       KIND[firstMail ? 'new' : version.kind],
       CATEGORY_NAMES[category] ?? category,
@@ -82,7 +82,7 @@ export function flashMail(events: FlashEvent[], ref: string, timeZone: string): 
       `<p style="${P}">${escape(version.summary)}</p>`
     );
     text.push(version.title, tags.join(' · '), '', version.summary);
-    const section = (name: string, body: string): void => addSection(html, text, name, body);
+    const section = (name: string, body: string | string[]): void => addSection(html, text, name, body);
     if (!firstMail) section('这次改了什么', version.whatChanged);
     html.push(
       `<p style="${H}">事实</p>` +
@@ -98,7 +98,7 @@ export function flashMail(events: FlashEvent[], ref: string, timeZone: string): 
     section('影响', version.impact);
     section('反证和不确定', version.counterEvidence);
     section('与你有关', version.relevance);
-    section('接下来看什么', version.watch.join('；'));
+    section('接下来看什么', version.watch);
     html.push(`<p style="${H}">来源</p>`);
     text.push('', '来源');
     listed.forEach((source, index) => {
@@ -144,11 +144,11 @@ export function dailyMail(report: Omit<IntelReport, 'mail'>, ref: string, timeZo
     );
     text.push('', `${index + 1}. ${item.title}`, item.what, ...(item.why ? ['为什么重要：' + item.why] : []));
   });
-  const section = (name: string, body: string): void => addSection(html, text, name, body);
+  const section = (name: string, body: string | string[]): void => addSection(html, text, name, body);
   section('放在一起看', report.links);
   section('判断有什么变化', report.changes);
   section('与你有关', report.relevance);
-  section('明天看什么', report.tomorrow.join('；'));
+  section('明天看什么', report.tomorrow);
   if (report.sources.length) {
     html.push(`<p style="${H}">原始出处</p>`);
     text.push('', '原始出处');

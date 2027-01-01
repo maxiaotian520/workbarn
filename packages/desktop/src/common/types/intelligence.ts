@@ -2,12 +2,12 @@
 
 export const INTEL_CATEGORIES = ['ai', 'tech', 'science', 'dental', 'economy', 'world', 'business', 'cyber'] as const;
 
-/** The points of a text a model wrote as "- one. - two.", in lines or run together; running text is one point. */
+/** The points of a text a model wrote in lines, or as "- one. - two." run together; running text is one point. */
 export function pointsOf(text: string): string[] {
   const body = text.trim();
-  if (!/^[-•] /.test(body)) return body ? [body] : [];
+  const bullets = /^[-•] /.test(body);
   return body
-    .split(/\s*\n\s*[-•] |(?<=[。！？；.!?;）)”"])\s+[-•] /)
+    .split(bullets ? /\s*\n\s*|(?<=[。！？；.!?;）)”"])\s+(?=[-•] )/ : /\s*\n\s*/)
     .map((point) => point.replace(/^[-•] /, '').trim())
     .filter(Boolean);
 }

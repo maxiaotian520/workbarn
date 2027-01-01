@@ -414,6 +414,7 @@ export class IntelEngine {
         direct,
         mail:
           analysis.status === 'verified' &&
+          (!known || confirms(known, analysis) || analysis.changeVerified) &&
           (analysis.importance >= MAJOR || (direct && analysis.importance >= 3)) &&
           !isOldStory(analysis.latestOn, articles),
       },
@@ -664,8 +665,15 @@ const confirms = (known: VersionRow, analysis: Analysis): boolean =>
 
 function earlierText(known: VersionRow | undefined): string {
   if (!known) return '';
-  const { facts } = JSON.parse(known.body) as { facts: { text: string }[] };
-  return [known.title, known.summary, ...facts.map((fact) => '- ' + fact.text)].join('\n');
+  const { facts, whatChanged } = JSON.parse(known.body) as { facts: { text: string }[]; whatChanged: string };
+  // A major change that was only shown on the page: it is mailed once somebody else confirms it.
+  const open = known.kind !== 'new' && !known.mail && known.importance >= MAJOR && whatChanged;
+  return [
+    known.title,
+    known.summary,
+    ...facts.map((fact) => '- ' + fact.text),
+    ...(open ? ['UNCONFIRMED so far: ' + whatChanged] : []),
+  ].join('\n');
 }
 
 /** An article as evidence, with the text its feed gave. */

@@ -50,6 +50,28 @@ export function formatSize(bytes) {
   return `${bytes} bytes`;
 }
 
+const MIME_TYPES = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  doc: 'application/msword',
+  xls: 'application/vnd.ms-excel',
+  ppt: 'application/vnd.ms-powerpoint',
+  zip: 'application/zip',
+  csv: 'text/csv',
+  txt: 'text/plain',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  mp4: 'video/mp4',
+};
+
+/** MIME type of a mail attachment, from its file name. */
+export const mimeType = (name) =>
+  MIME_TYPES[path.extname(name).slice(1).toLowerCase()] ?? 'application/octet-stream';
+
 /**
  * Check a file the agent wants to send. Returns { error } or
  * { path (real path), name, size, outside (true when not under a usual folder) }.

@@ -2,6 +2,7 @@
 // the confirmation dialog. No network, no mailbox.
 // Run: node selftest.mjs   (exits 1 on any failure)
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,6 +89,36 @@ test('htmlToText drops scripts and styles and decodes entities', () => {
     htmlToText('<table>\n<tr>\n<th>整机</th>\n<th>到手</th>\n</tr>\n<tr>\n<td>A</td>\n<td>$1</td>\n</tr>\n</table>'),
     '整机\t到手\nA\t$1'
   );
+});
+
+test('files are carried whole, next to the text, under their own names', () => {
+  const pdf = crypto.randomBytes(700_000);
+  const files = [
+    { name: 'report.pdf', type: 'application/pdf', content: pdf },
+    { name: '盘点 "终版".xlsx', type: 'application/octet-stream', content: Buffer.from('x') },
+  ];
+  const raw = buildMessage({ to: ME, subject: 's', html: '<p>hi</p>', attachments: files });
+  const mixed = /\r\nContent-Type: multipart\/mixed; boundary="([^"]+)"\r\n/.exec(raw)?.[1];
+  const parts = raw.split(`--${mixed}`);
+  assert.equal(parts.length, 5, 'header, text, two files, end');
+  assert.match(parts[1], /^\r\nContent-Type: multipart\/alternative;/);
+  assert.match(parts[2], /^\r\nContent-Type: application\/pdf; name="report\.pdf"\r\nContent-Disposition: attachment; filename="report\.pdf"\r\n/);
+  assert.ok(Buffer.from(parts[2].split('\r\n\r\n')[1], 'base64').equals(pdf));
+  const encoded = /filename\*=UTF-8''(\S+)/.exec(parts[3])[1];
+  assert.equal(decodeURIComponent(encoded), files[1].name);
+  assert.equal(decodeHeader(/filename="([^"]+)"/.exec(parts[3])[1]), files[1].name, 'the form Gmail reads');
+  assert.equal(Buffer.byteLength(raw), raw.length, 'only ASCII');
+});
+
+test('a plain-text draft with a file, and a file name that tries to add a header', () => {
+  const raw = buildMessage({
+    to: ME,
+    subject: 's',
+    text: 'see file',
+    attachments: [{ name: 'a\r\nBcc: x@example.com', type: 'text/plain', content: Buffer.from('1') }],
+  });
+  assert.equal(decodePart(raw, 'text/plain'), 'see file');
+  assert.ok(!raw.includes('\r\nBcc:'));
 });
 
 test('body files: absolute text or HTML files only', () => {

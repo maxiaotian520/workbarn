@@ -182,6 +182,7 @@ export const judged = (quote: string, patch: Record<string, unknown> = {}): Reco
   new_facts: true,
   corrects: false,
   what_changed: '有新数字',
+  change_sources: ['S1'],
   symbols: ['NVDA'],
   industries: ['人工智能'],
   ...patch,

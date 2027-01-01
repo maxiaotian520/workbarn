@@ -11,6 +11,14 @@ import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { CHAT_SEND_FILE_TOOL, sendChatFile } from './chatSend.mjs';
 import { confirmWithUser } from './confirm.mjs';
+import {
+  ATTACH_FILE_TOOL,
+  attachFileToDraft,
+  attachmentLine,
+  listAttachments,
+  UPLOAD_TOOL,
+  uploadDirs,
+} from './mailAttach.mjs';
 
 export const MS365_POLICY = {
   allow: new Set([
@@ -231,6 +239,7 @@ export async function describeCall(label, name, args, lookup) {
       ...(addresses(m.ccRecipients) ? [`Cc: ${addresses(m.ccRecipients)}`] : []),
       ...(addresses(m.bccRecipients) ? [`Bcc: ${addresses(m.bccRecipients)}`] : []),
       `Subject: ${clip(m.subject, 200) || '(no subject)'}`,
+      attachmentLine(await listAttachments(lookup, args?.messageId)),
       '',
       clip(m.bodyPreview ?? (found.json ? '' : found.text), 600)
     );
@@ -375,6 +384,11 @@ export function createGuard({
       if (outcome.error) return refuse(message.id, outcome.error);
       return toClient({ jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: outcome.text }] } });
     }
+    if (name === ATTACH_FILE_TOOL.name) {
+      const outcome = await attachFileToDraft({ args: message.params?.arguments, lookup, confirm });
+      if (outcome.error) return refuse(message.id, outcome.error);
+      return toClient({ jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: outcome.text }] } });
+    }
     if (DRAFT_ONLY_TOOLS.has(name) && draftEditingEnabled) {
       const error = draftEditError(name, message.params?.arguments);
       if (error) return refuse(message.id, error);
@@ -412,6 +426,7 @@ export function createGuard({
     }
     if (listIds.has(message.id) && Array.isArray(message.result?.tools)) {
       listIds.delete(message.id);
+      const canAttach = message.result.tools.some((tool) => tool.name === UPLOAD_TOOL);
       message.result.tools = message.result.tools
         .filter(
           (tool) =>
@@ -427,6 +442,14 @@ export function createGuard({
                 description:
                   'Download an image pasted into a Teams chat, as base64. [Workbarn: only targets of the form /chats/{chat-id}/messages/{message-id}/hostedContents/{id}/$value are allowed.]',
               }
+            : tool.name === 'add-mail-attachment' && canAttach
+              ? {
+                  ...tool,
+                  description:
+                    `Do not use this for a file on this computer: use ${ATTACH_FILE_TOOL.name}, which takes the file path and any size. ` +
+                    'This one only takes a few KB of generated content as complete base64 (body: {"@odata.type": "#microsoft.graph.fileAttachment", "name", "contentType", "contentBytes"}). ' +
+                    '[Workbarn: only unsent drafts.]',
+                }
             : DRAFT_ONLY_TOOLS.has(tool.name)
               ? {
                   ...tool,
@@ -438,6 +461,7 @@ export function createGuard({
                 ? { ...tool, description: (tool.description ?? '') + NOTE }
                 : tool
         );
+      if (canAttach) message.result.tools.push(ATTACH_FILE_TOOL);
       if (chatFilesDir && !message.result.tools.some((tool) => tool.name === CHAT_FILE_TOOL.name))
         message.result.tools.push(CHAT_FILE_TOOL);
       if (chatSendEnabled && !message.result.tools.some((tool) => tool.name === CHAT_SEND_FILE_TOOL.name))
@@ -459,7 +483,11 @@ function main() {
   }
   const label = labelAt >= 0 && labelAt < split ? process.argv[labelAt + 1] : 'mailbox';
   const [command, ...args] = process.argv.slice(split + 1);
-  const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+  const child = spawn(command, args, {
+    stdio: ['pipe', 'pipe', 'inherit'],
+    windowsHide: true,
+    env: { ...process.env, MS365_MCP_UPLOAD_DIRS: uploadDirs() },
+  });
   const write = (stream) => (message) => stream.write(JSON.stringify(message) + '\n');
   const draftEditingEnabled = process.argv.slice(2, split).includes('--allow-draft-editing');
   const filesAt = process.argv.indexOf('--chat-files');

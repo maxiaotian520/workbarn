@@ -20,7 +20,7 @@ powershell -ExecutionPolicy Bypass -File scripts\workbarn\Setup-Connectors.ps1 -
 powershell -ExecutionPolicy Bypass -File scripts\workbarn\Setup-Connectors.ps1 -Only mail-guard,gmail-mcp
 ```
 
-`gmail-mcp` and `whatsapp-mcp` load `..\mail-guard\confirm.mjs`, so install `mail-guard` with them.
+`gmail-mcp` and `whatsapp-mcp` load `..\mail-guard\confirm.mjs` and `sendFile.mjs`, so install `mail-guard` with them.
 
 ## Things to know before you use them
 
@@ -28,6 +28,7 @@ powershell -ExecutionPolicy Bypass -File scripts\workbarn\Setup-Connectors.ps1 -
 - **Gmail needs your own Google OAuth client.** Create a desktop OAuth client in Google Cloud, enable the Gmail API, and point the connection at the downloaded client file.
 - **WhatsApp uses an unofficial interface.** `baileys` talks to WhatsApp the way WhatsApp Web does. This is not an official API; using it may break WhatsApp's terms, and an account can be restricted. Decide for yourself whether to connect one.
 - **Licences of dependencies.** The sources in this folder are MIT. `baileys` (MIT) depends on `libsignal`, which is GPL-3.0. It is installed on your computer by `npm` and is not shipped in this repository. Anyone who redistributes an installed copy has to follow that licence for that part.
+- **Attachments go by file path.** Outlook drafts take files up to 150 MB through `attach-file-to-draft`; Gmail drafts take up to 25 MB through `attachments` of `gmail_create_draft`. Files outside the usual folders (see `mail-guard\sendFile.mjs`) first need your approval, sign-in and key files are refused, and the send dialog lists the attachments.
 - **Sending without a dialog** is off unless you write a rule yourself in `data\platform\gmail-auto-send-rules.json`. A rule only ever covers mail to the account's own address. See the top of `gmail-mcp\autosend.mjs`.
 
 ## Self-tests

@@ -53,8 +53,18 @@ export function amounts(text: string): string {
   );
 }
 
-/** Text written by a model for the reader. */
+/** Text written by a model for the reader, in one line. */
 export const proseOf = (value: unknown, limit: number): string => amounts(textOf(value, limit));
+/** The same for a longer text: its lines stay apart. */
+export const linesOf = (value: unknown, limit: number): string =>
+  typeof value === 'string'
+    ? value
+        .split('\n')
+        .map((line) => proseOf(line, limit))
+        .filter(Boolean)
+        .join('\n')
+        .slice(0, limit)
+    : '';
 
 export const WRITING =
   'Amounts: copy the number and the English word exactly as the source has them and put the currency after it (757 million 美元, 1.2 billion 欧元); never turn million, billion or trillion into 万 or 亿, the program does that. ' +

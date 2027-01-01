@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGuard, shareId } from './guard.mjs';
 import { attachmentGuid, CHUNK_BYTES, sendChatFile } from './chatSend.mjs';
+import { attachFileToDraft, attachmentLine, MAX_ATTACH_BYTES } from './mailAttach.mjs';
 import { allowLocation, checkSendFile } from './sendFile.mjs';
 
 function harness(answer, message = { isDraft: true }) {
@@ -356,6 +357,121 @@ try {
     };
     assert.ok(!(await list(false)).includes('send-chat-file'));
     assert.ok((await list(true)).includes('send-chat-file'));
+  });
+
+  // ---- attaching files to drafts by path (attach-file-to-draft) ----
+  /** A fake mailbox with one message; `upload` decides what the connector's upload answers. */
+  function mailbox({ isDraft = true, upload = 'ok', existing = [], storedName } = {}) {
+    const calls = [];
+    const files = [...existing];
+    const lookup = async (name, args) => {
+      calls.push([name, args]);
+      const ok = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
+      if (name === 'get-mail-message') return ok({ id: args.messageId, isDraft });
+      if (name === 'list-mail-attachments') return ok({ value: [...files] });
+      if (name !== 'upload-attachment-from-file') return { isError: true, content: [{ type: 'text', text: 'unexpected ' + name }] };
+      if (upload === 'timeout') return null;
+      if (upload === 'error') return { isError: true, content: [{ type: 'text', text: '{"error":"HTTP 413"}' }] };
+      if (upload === 'ok') files.push({ id: 'new', name: storedName ?? path.basename(args.filePath), size: 9, isInline: false });
+      return ok({ name: path.basename(args.filePath) });
+    };
+    return { calls, lookup, uploads: () => calls.filter((c) => c[0] === 'upload-attachment-from-file') };
+  }
+  const attach = (box, { file = DOC, roots = usual, confirm = async () => assert.fail('no dialog expected'), ...extra } = {}) =>
+    attachFileToDraft({
+      args: { messageId: 'AAMk_draft-1=', path: file, ...extra },
+      lookup: box.lookup,
+      confirm,
+      checkFile: (p, options) => checkSendFile(p, { roots, ...options }),
+    });
+
+  await check('attach-file-to-draft: a file above 3 MB goes by its path, never as base64', async () => {
+    const box = mailbox({ existing: [{ id: 'old', name: 'Quote 12.docx', size: 1 }] });
+    const out = await attach(box);
+    assert.ok(!out.error, out.error);
+    assert.deepEqual(box.uploads(), [
+      [
+        'upload-attachment-from-file',
+        {
+          target: '/me/messages/AAMk_draft-1=/attachments',
+          filePath: fs.realpathSync.native(DOC),
+          contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        },
+      ],
+    ]);
+    const answer = JSON.parse(out.text);
+    assert.equal(answer.attachmentId, 'new');
+    assert.equal(answer.bytes, CHUNK_BYTES + 1000);
+    assert.ok(!(await attach(mailbox({ storedName: 'Quote_12.docx' }))).error, 'a name the mailbox cleaned up');
+  });
+
+  await check('attach-file-to-draft: sent mail, secret files and odd arguments never reach the upload', async () => {
+    for (const [box, options] of [
+      [mailbox({ isDraft: false }), {}],
+      [mailbox(), { file: path.join(OUT, '.env') }],
+      [mailbox(), { file: path.join(OUT, 'mcp-auth-like', 'data', 'mcp-auth', 'creds.json') }],
+      [mailbox(), { file: path.join(OUT, 'missing.pdf') }],
+      [mailbox(), { file: 'relative.pdf' }],
+      [mailbox(), { messageId: '../users/boss@example.com/messages/1' }],
+      [mailbox(), { messageId: '' }],
+      [mailbox(), { target: '/me/events/1/attachments' }],
+    ]) {
+      assert.ok((await attach(box, options)).error);
+      assert.equal(box.uploads().length, 0);
+    }
+    assert.ok(MAX_ATTACH_BYTES === 150 * 1024 * 1024);
+  });
+
+  await check('attach-file-to-draft: a file elsewhere is only attached after the user allows it', async () => {
+    const no = mailbox();
+    assert.match((await attach(no, { roots: ['Z:\\nowhere'], confirm: async () => false })).error, /did not allow/);
+    assert.equal(no.uploads().length, 0);
+    const yes = mailbox();
+    assert.ok(!(await attach(yes, { roots: ['Z:\\nowhere'], confirm: async () => true })).error);
+    assert.equal(yes.uploads().length, 1);
+  });
+
+  await check('attach-file-to-draft: success is only reported when the file is seen on the draft', async () => {
+    assert.match((await attach(mailbox({ upload: 'error' }))).error, /413/);
+    assert.match((await attach(mailbox({ upload: 'timeout' }))).error, /did not finish/);
+    assert.match((await attach(mailbox({ upload: 'lost' }))).error, /could not be seen/);
+  });
+
+  await check('the tool is listed by the guard, the connector’s upload tools stay hidden, the send dialog lists files', async () => {
+    const out = [];
+    const sent = [];
+    const g = createGuard({
+      label: 'T',
+      draftEditingEnabled: true,
+      confirm: async (_title, lines) => (sent.push(lines), false),
+      toClient: (m) => out.push(m),
+      toChild: (m) =>
+        queueMicrotask(() => {
+          const name = m.params?.name;
+          const reply = (value) => g.fromChild({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify(value) }] } });
+          if (m.method === 'tools/list')
+            g.fromChild({
+              jsonrpc: '2.0',
+              id: m.id,
+              result: { tools: ['add-mail-attachment', 'upload-attachment-from-file', 'get-upload-url', 'create-mail-attachment-upload-session'].map((n) => ({ name: n })) },
+            });
+          else if (name === 'get-mail-message') reply({ isDraft: true, subject: 'S' });
+          else if (name === 'list-mail-attachments') reply({ value: [{ name: 'count.xlsx', size: 710656 }, { name: 'logo.png', size: 5, isInline: true }] });
+          else assert.fail('reached the connector: ' + name);
+        }),
+    });
+    await g.fromClient({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    await settle();
+    const { tools } = out[0].result;
+    assert.deepEqual(tools.map((t) => t.name), ['add-mail-attachment', 'attach-file-to-draft']);
+    assert.match(tools[0].description, /attach-file-to-draft/);
+    for (const name of ['upload-attachment-from-file', 'get-upload-url', 'create-mail-attachment-upload-session'])
+      await g.fromClient(call(2, name, { target: '/me/messages/1/attachments', filePath: DOC }));
+    assert.ok(out.slice(1).length === 3 && out.slice(1).every((m) => m.result.isError && /blocked/.test(m.result.content[0].text)));
+    await g.fromClient(call(3, 'send-draft-message', { messageId: 'm1' }));
+    assert.ok(sent[0].includes('Attachments (1): count.xlsx (694 KB)'));
+    assert.equal(attachmentLine([]), 'Attachments: none');
+    assert.match(attachmentLine(null), /could not be checked/);
   });
 
   // A fake Graph behind the guard's lookups, and a fake upload endpoint.
