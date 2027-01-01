@@ -10,6 +10,7 @@ import styles from '../Intelligence.module.css';
 import EventDetail from './EventDetail';
 import EventRow from './EventRow';
 import FeedFilters from './FeedFilters';
+import Folders from './Folders';
 
 type Props = {
   selectedId: string | null;
@@ -80,12 +81,17 @@ const LivePanel: React.FC<Props> = ({ selectedId, onSelect, noEvents }) => {
     return (
       <Spin loading={outdated} block>
         {error && <StaleNotice onRetry={retry} />}
-        <div className={styles.muted}>{t('intelligence.live.total', { n: format.number(data.total) })}</div>
+        <div className={styles.muted}>
+          {data.board
+            ? t('intelligence.live.newest', { n: format.number(data.total) })
+            : t('intelligence.live.total', { n: format.number(data.total) })}
+        </div>
         <div className={styles.rows}>
           {data.events.map((event) => (
             <EventRow key={event.id} event={event} selected={event.id === selectedId} onSelect={onSelect} />
           ))}
         </div>
+        {data.board && <Folders board={data.board} selectedId={selectedId} onSelect={onSelect} />}
         {data.events.length < data.total && (
           <Button
             long

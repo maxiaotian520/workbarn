@@ -45,11 +45,16 @@ export function overlap(a: string, b: string): number {
 export const isPrimary = (evidence: Pick<Evidence, 'url' | 'official'>): boolean =>
   evidence.official || isOfficialSite(evidence.url);
 
+/** Encyclopedias, forums and social posts repeat what others found: worth a link, no confirmation of their own. */
+const REPEATS =
+  /(?:^|\.)(?:wikipedia\.org|wikinews\.org|baike\.baidu\.com|reddit\.com|x\.com|twitter\.com|facebook\.com|youtube\.com|quora\.com|zhihu\.com|medium\.com|news\.ycombinator\.com)$/;
+
 /** Publishers that report on their own: one per site, and copies of the same text count once. */
 export function independentCount(list: Evidence[]): number {
   const kept: Evidence[] = [];
   for (const item of list) {
     const site = siteOf(item.url);
+    if (REPEATS.test(site)) continue;
     if (kept.some((other) => siteOf(other.url) === site || overlap(other.text, item.text) > 0.5)) continue;
     kept.push(item);
   }

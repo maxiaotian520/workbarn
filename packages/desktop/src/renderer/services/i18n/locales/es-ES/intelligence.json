@@ -75,7 +75,11 @@
     "direct": "Me afecta",
     "mailed": "Correo enviado",
     "sources": "Fuentes: {{n}}",
-    "updated": "Actualizado {{time}}"
+    "updated": "Actualizado {{time}}",
+    "newest": "Más recientes: {{n}}",
+    "folders": "Anteriores, por categoría",
+    "folderImportant": "Importantes: {{n}}",
+    "keep": "Los elementos normales se quedan {{days}} días; los importantes, los que te afectan y los enviados por correo, {{important}} días. Después salen solos de esta lista. La búsqueda y los filtros los siguen encontrando."
   },
   "detail": {
     "gone": "No se encuentra este elemento. Puede que se haya eliminado.",

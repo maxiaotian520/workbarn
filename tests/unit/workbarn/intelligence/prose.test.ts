@@ -1,5 +1,42 @@
 import { describe, expect, it } from 'vitest';
+import { pointsOf } from '@/common/types/intelligence';
+import { isVerified, type Evidence } from '@process/services/workbarn/intelligence/analysis/evidence';
 import { amounts } from '@process/services/workbarn/intelligence/analysis/prose';
+
+describe('points', () => {
+  it('splits points that run together or stand on lines', () => {
+    expect(pointsOf('- 一是关税。 - 二是稀土（见下）。\n- Third one.')).toEqual([
+      '一是关税。',
+      '二是稀土（见下）。',
+      'Third one.',
+    ]);
+  });
+
+  it('leaves running text, dashes and ranges alone', () => {
+    expect(pointsOf('影响有限 - 至少短期如此。')).toEqual(['影响有限 - 至少短期如此。']);
+    expect(pointsOf('- 涨幅 3 - 5 个点。')).toEqual(['涨幅 3 - 5 个点。']);
+    expect(pointsOf(' ')).toEqual([]);
+  });
+});
+
+describe('independent publishers', () => {
+  const page = (url: string, text: string): Evidence => ({
+    url,
+    publisher: '',
+    title: '',
+    lang: 'en',
+    official: false,
+    publishedAt: null,
+    text,
+  });
+
+  it('does not take an encyclopedia or a forum for a confirmation', () => {
+    const paper = page('https://www.example-news.com/a', 'The law was signed on Wednesday in Washington.');
+    expect(isVerified([paper, page('https://en.wikipedia.org/wiki/A', 'An act of Congress about cars.')])).toBe(false);
+    expect(isVerified([paper, page('https://www.reddit.com/r/a', 'Did you all see this one today?')])).toBe(false);
+    expect(isVerified([paper, page('https://www.other-paper.com/b', 'Lawmakers welcomed the new rule.')])).toBe(true);
+  });
+});
 
 describe('amounts', () => {
   it.each([

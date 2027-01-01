@@ -75,7 +75,11 @@
     "direct": "Beni ilgilendiriyor",
     "mailed": "E-posta gönderildi",
     "sources": "Kaynak: {{n}}",
-    "updated": "Güncelleme: {{time}}"
+    "updated": "Güncelleme: {{time}}",
+    "newest": "En yeni: {{n}}",
+    "folders": "Daha eskiler, kategoriye göre",
+    "folderImportant": "Önemli: {{n}}",
+    "keep": "Sıradan kayıtlar {{days}} gün; önemli olanlar, sizi ilgilendirenler ve e-postayla gönderilenler {{important}} gün kalır. Sonra bu listeden kendiliğinden çıkar. Arama ve filtreler onları yine bulur."
   },
   "detail": {
     "gone": "Bu kayıt bulunamadı. Kaldırılmış olabilir.",

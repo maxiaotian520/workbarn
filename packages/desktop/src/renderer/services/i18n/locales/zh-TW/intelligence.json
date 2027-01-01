@@ -75,7 +75,11 @@
     "direct": "與我有關",
     "mailed": "已寄郵件",
     "sources": "來源 {{n}} 個",
-    "updated": "更新於 {{time}}"
+    "updated": "更新於 {{time}}",
+    "newest": "最新 {{n}} 則",
+    "folders": "較早的，依類別收起",
+    "folderImportant": "重要 {{n}} 則",
+    "keep": "一般的保留 {{days}} 天，重要的、與你有關的和寄過郵件的保留 {{important}} 天，之後自動從這裡清掉。用搜尋或篩選仍找得到。"
   },
   "detail": {
     "gone": "找不到這則情報，可能已經被移除",

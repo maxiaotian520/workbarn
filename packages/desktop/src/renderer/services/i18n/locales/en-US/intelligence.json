@@ -75,7 +75,11 @@
     "direct": "Concerns me",
     "mailed": "Emailed",
     "sources": "Sources: {{n}}",
-    "updated": "Updated {{time}}"
+    "updated": "Updated {{time}}",
+    "newest": "Newest: {{n}}",
+    "folders": "Earlier, by category",
+    "folderImportant": "Important: {{n}}",
+    "keep": "Ordinary items stay for {{days}} days; important ones, those that concern you and those that were emailed stay for {{important}} days. Then they leave this list by themselves. Search and filters still find them."
   },
   "detail": {
     "gone": "This item was not found. It may have been removed.",

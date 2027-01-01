@@ -75,7 +75,11 @@
     "direct": "与我有关",
     "mailed": "已发邮件",
     "sources": "来源 {{n}} 个",
-    "updated": "更新于 {{time}}"
+    "updated": "更新于 {{time}}",
+    "newest": "最新 {{n}} 条",
+    "folders": "更早的，按类别收起",
+    "folderImportant": "重要 {{n}} 条",
+    "keep": "普通的保留 {{days}} 天，重要的、与你有关的和发过邮件的保留 {{important}} 天，之后自动从这里清掉。用搜索或筛选仍能找到。"
   },
   "detail": {
     "gone": "找不到这条情报，可能已经被移除",

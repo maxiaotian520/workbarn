@@ -118,6 +118,8 @@ describe('the page', () => {
     const root = tempDir();
     const service = new IntelligenceService(root, h.platformData, undefined, () => h.now);
     expect(await service.request({ op: 'feed' })).toEqual({ events: [], total: 0 });
+    expect(await service.request({ op: 'board' })).toMatchObject({ events: [], folders: [], keepDays: 30 });
+    expect(await service.request({ op: 'folder', category: 'ai' })).toEqual({ events: [], total: 0 });
     expect(await service.request({ op: 'status' })).toMatchObject({
       collector: 'never',
       nextReportAt: '2026-12-31T04:00:00.000Z',

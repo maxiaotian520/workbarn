@@ -1,19 +1,22 @@
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import type {
-  IntelCategory,
-  IntelEventDetail,
-  IntelEventRow,
-  IntelFeed,
-  IntelFeedQuery,
-  IntelMail,
-  IntelReport,
-  IntelReportRow,
-  IntelRun,
-  IntelSource,
-  IntelSourceRow,
-  IntelStatusView,
-  IntelVersion,
+import {
+  INTEL_CATEGORIES,
+  type IntelBoard,
+  type IntelCategory,
+  type IntelEventDetail,
+  type IntelEventRow,
+  type IntelFeed,
+  type IntelFeedQuery,
+  type IntelFolder,
+  type IntelMail,
+  type IntelReport,
+  type IntelReportRow,
+  type IntelRun,
+  type IntelSource,
+  type IntelSourceRow,
+  type IntelStatusView,
+  type IntelVersion,
 } from '@/common/types/intelligence';
 import { dayOf, nextReport } from '../clock';
 import type { IntelConfig, ModelRole } from '../config';
@@ -36,6 +39,41 @@ type SourceDbRow = {
 type Listed = VersionRow & { category: IntelCategory; first_visible_at: string; mailed_at: string | null };
 /** Later than any time that is ever stored. */
 const EVER = '9999';
+
+const DAY_MS = 24 * 60 * 60_000;
+/** The page without a filter: this many of the newest events are always in the open, however old they are. */
+const OPEN_ALWAYS = 10;
+/** Of the last two days this many are; important ones of these days all are. */
+const OPEN_FRESH = 30;
+const FRESH_MS = 2 * DAY_MS;
+const IMPORTANT = 4;
+const MAILED_AT = `(SELECT m.sent_at FROM mail_events x JOIN mails m ON m.key=x.mail_key
+        WHERE x.event_id=v.event_id AND x.version=v.version AND m.state='sent') AS mailed_at`;
+/**
+ * Where the unfiltered page shows each event: 'open', in the 'folder' of its category, or 'gone' once its time is up.
+ * Worked out from what is stored, so an event with a new version comes back into the open by itself and nothing has
+ * to be moved or deleted (programs that ask what was known at some moment need the old events). Takes the times:
+ * fresh since, important kept since, ordinary kept since.
+ */
+const PLACED = `WITH newest AS (
+  SELECT v.event_id, v.version, v.visible_at, v.importance, e.category,
+    ROW_NUMBER() OVER (ORDER BY v.visible_at DESC, v.event_id) AS place,
+    (v.importance>=${IMPORTANT} OR v.direct=1 OR EXISTS(SELECT 1 FROM mail_events x JOIN mails m ON m.key=x.mail_key
+      WHERE x.event_id=v.event_id AND m.state='sent')) AS matters
+  FROM event_versions v JOIN events e ON e.id=v.event_id
+  WHERE v.version=(SELECT MAX(version) FROM event_versions WHERE event_id=v.event_id)
+), placed AS (
+  SELECT *, CASE
+    WHEN place<=${OPEN_ALWAYS} OR (visible_at>=? AND (place<=${OPEN_FRESH} OR importance>=${IMPORTANT})) THEN 'open'
+    WHEN visible_at>=CASE WHEN matters THEN ? ELSE ? END THEN 'folder'
+    ELSE 'gone' END AS spot
+  FROM newest
+) `;
+type Keep = Pick<IntelConfig, 'keepDays' | 'keepImportantDays'>;
+const placedTimes = (keep: Keep, now: Date): string[] =>
+  [FRESH_MS, keep.keepImportantDays * DAY_MS, keep.keepDays * DAY_MS].map((age) =>
+    new Date(now.getTime() - age).toISOString()
+  );
 
 export const versionOf = (row: VersionRow): IntelVersion => ({
   version: row.version,
@@ -149,6 +187,50 @@ export class IntelReader {
       bounded(query.offset, 0, 1_000_000)
     );
     return { total, events: rows.map((row) => this.listed(row, asOf)) };
+  }
+  /** The page without a filter: the newest events, and what the folders hold. */
+  board(keep: Keep, now: Date): IntelBoard {
+    const times = placedTimes(keep, now);
+    const open = this.all<Listed>(
+      `${PLACED}SELECT v.*, p.category, e.first_visible_at, ${MAILED_AT}
+       FROM placed p JOIN event_versions v ON v.event_id=p.event_id AND v.version=p.version
+       JOIN events e ON e.id=p.event_id WHERE p.spot='open' ORDER BY p.place`,
+      ...times
+    );
+    const folders = new Map(
+      this.all<{ category: IntelCategory; total: number; important: number; newest: string }>(
+        `${PLACED}SELECT category, COUNT(*) AS total, SUM(importance>=${IMPORTANT}) AS important,
+         MAX(visible_at) AS newest FROM placed WHERE spot='folder' GROUP BY category`,
+        ...times
+      ).map((row): [IntelCategory, IntelFolder] => [
+        row.category,
+        { category: row.category, total: row.total, important: row.important, newestAt: row.newest },
+      ])
+    );
+    return {
+      events: open.map((row) => this.listed(row, EVER)),
+      // Always in the same order, so a folder stays where the user last saw it.
+      folders: INTEL_CATEGORIES.flatMap((category): IntelFolder | IntelFolder[] => folders.get(category) ?? []),
+      keepDays: keep.keepDays,
+      keepImportantDays: keep.keepImportantDays,
+    };
+  }
+  /** The events in one folder of the board, newest first. */
+  folder(keep: Keep, now: Date, category: string, offset?: number, limit?: number): IntelFeed {
+    const values = [...placedTimes(keep, now), category];
+    const total = this.all<{ n: number }>(
+      `${PLACED}SELECT COUNT(*) AS n FROM placed WHERE spot='folder' AND category=?`,
+      ...values
+    )[0].n;
+    const rows = this.all<Listed>(
+      `${PLACED}SELECT v.*, p.category, e.first_visible_at, ${MAILED_AT}
+       FROM placed p JOIN event_versions v ON v.event_id=p.event_id AND v.version=p.version
+       JOIN events e ON e.id=p.event_id WHERE p.spot='folder' AND p.category=? ORDER BY p.place LIMIT ? OFFSET ?`,
+      ...values,
+      bounded(limit, 50, 500),
+      bounded(offset, 0, 1_000_000)
+    );
+    return { total, events: rows.map((row) => this.listed(row, EVER)) };
   }
   private sources(eventId: string, asOf: string): IntelSource[] {
     return this.all<SourceDbRow>(

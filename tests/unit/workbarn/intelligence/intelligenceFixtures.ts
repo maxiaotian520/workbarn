@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import type {
+  IntelBoard,
   IntelEventDetail,
   IntelEventRow,
   IntelFeedQuery,
@@ -121,7 +122,10 @@ export const report = (patch: Partial<IntelReport> = {}): IntelReport => ({
 });
 
 export type Backend = {
+  /** Answers a filter, and gives the open events of the board. */
   feed: (query: IntelFeedQuery) => { events: IntelEventRow[]; total: number };
+  folders: IntelBoard['folders'];
+  folder: (query: IntelFeedQuery) => { events: IntelEventRow[]; total: number };
   event: (id: string) => IntelEventDetail | null;
   reports: IntelReportRow[];
   report: IntelReport | null;
@@ -135,6 +139,8 @@ type Payload = { op: string; id?: string } & IntelFeedQuery;
 export function installBackend(patch: Partial<Backend> = {}) {
   const backend: Backend = {
     feed: () => ({ events: [row('a'), row('b')], total: 2 }),
+    folders: [],
+    folder: () => ({ events: [], total: 0 }),
     event: (id) => detail(id),
     reports: [{ date: '2026-12-29', headline: 'Headline of the day', visibleAt: '', mailState: 'sent' }],
     report: report(),
@@ -145,6 +151,9 @@ export function installBackend(patch: Partial<Backend> = {}) {
   const request = vi.fn(async (_action: string, payload?: Record<string, unknown>): Promise<unknown> => {
     const { op, ...query } = payload as Payload;
     if (op === 'feed') return backend.feed(query);
+    if (op === 'board')
+      return { events: backend.feed({}).events, folders: backend.folders, keepDays: 30, keepImportantDays: 180 };
+    if (op === 'folder') return backend.folder(query);
     if (op === 'event') return backend.event(query.id ?? '');
     if (op === 'reports') return backend.reports;
     if (op === 'report') return backend.report;

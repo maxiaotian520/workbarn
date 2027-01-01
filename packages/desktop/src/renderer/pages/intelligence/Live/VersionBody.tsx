@@ -3,6 +3,7 @@ import classNames from 'classnames';
 import { Button, Tag } from '@arco-design/web-react';
 import { useTranslation } from 'react-i18next';
 import type { IntelVersion } from '@/common/types/intelligence';
+import Prose from '../components/Prose';
 import TextSection from '../components/TextSection';
 import styles from '../Intelligence.module.css';
 
@@ -24,7 +25,7 @@ const VersionBody: React.FC<Props> = ({ version, numbers, onCite }) => {
           data-testid='intel-changed'
         >
           <h3 className={styles.blockTitle}>{t(`intelligence.detail.changed.${version.kind}`)}</h3>
-          <p className={styles.text}>{version.whatChanged}</p>
+          <Prose text={version.whatChanged} />
         </section>
       )}
       {version.summary && <p className={styles.lead}>{version.summary}</p>}
@@ -73,14 +74,14 @@ const VersionBody: React.FC<Props> = ({ version, numbers, onCite }) => {
             )}
           </h3>
           <div className={styles.blockHint}>{t('intelligence.detail.analysisHint')}</div>
-          <p className={styles.text}>{version.analysis}</p>
+          <Prose text={version.analysis} />
         </section>
       )}
       {version.projection && (
         <section className={classNames(styles.block, styles.projection)} data-testid='intel-projection'>
           <h3 className={styles.blockTitle}>{t('intelligence.detail.projection')}</h3>
           <div className={styles.blockHint}>{t('intelligence.detail.projectionHint')}</div>
-          <p className={styles.text}>{version.projection}</p>
+          <Prose text={version.projection} />
         </section>
       )}
       {!version.analysedAt && <p className={styles.muted}>{t('intelligence.detail.notAnalysed')}</p>}

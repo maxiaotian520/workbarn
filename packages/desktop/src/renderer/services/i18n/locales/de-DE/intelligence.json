@@ -75,7 +75,11 @@
     "direct": "Betrifft mich",
     "mailed": "E-Mail gesendet",
     "sources": "Quellen: {{n}}",
-    "updated": "Aktualisiert {{time}}"
+    "updated": "Aktualisiert {{time}}",
+    "newest": "Neueste: {{n}}",
+    "folders": "Älteres nach Kategorie",
+    "folderImportant": "Wichtig: {{n}}",
+    "keep": "Gewöhnliche Einträge bleiben {{days}} Tage; wichtige, Sie betreffende und per E-Mail gesendete bleiben {{important}} Tage. Danach verschwinden sie von selbst aus dieser Liste. Suche und Filter finden sie weiterhin."
   },
   "detail": {
     "gone": "Dieser Eintrag wurde nicht gefunden. Möglicherweise wurde er entfernt.",

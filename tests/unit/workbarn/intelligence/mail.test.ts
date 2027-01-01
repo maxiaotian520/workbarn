@@ -217,7 +217,7 @@ describe('the evening report', () => {
 
 describe('mail bodies', () => {
   it('escape everything from outside and link only web addresses', () => {
-    const { html, subject } = flashMail(
+    const { html, subject, text } = flashMail(
       [
         {
           category: 'ai',
@@ -235,7 +235,7 @@ describe('mail bodies', () => {
             facts: [{ text: '<script>1</script>', sources: [1] }],
             analysis: '',
             projection: '',
-            impact: '',
+            impact: '- 车企受益。 - 买家 <b>选择</b> 变少。',
             counterEvidence: '',
             relevance: '',
             watch: [],
@@ -265,5 +265,7 @@ describe('mail bodies', () => {
     );
     expect(html).not.toMatch(/<script|<img|<b>|href="javascript/);
     expect(subject).not.toContain('\n');
+    expect(html).toMatch(/影响<\/p><ul[^>]*><li[^>]*>车企受益。<\/li><li[^>]*>买家 &lt;b&gt;/);
+    expect(text).toContain('影响\n- 车企受益。\n- 买家');
   });
 });

@@ -1,9 +1,11 @@
 import { useCallback } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import type {
+  IntelBoard,
   IntelCategory,
   IntelEventDetail,
   IntelEventRow,
+  IntelFeed,
   IntelFeedQuery,
   IntelReport,
   IntelReportRow,
@@ -62,22 +64,50 @@ export type LoadedFeed = {
   fetchedAt: string;
   events: IntelEventRow[];
   total: number;
+  /** Only without a filter: what is put away in folders. Absent when a filter is on. */
+  board?: Omit<IntelBoard, 'events'>;
 };
 
 export const filterKeyOf = (filter: FeedFilter): string => JSON.stringify(filter);
 
 /** Reads all loaded pages again, so a refresh keeps the rows that "load more" added. */
-async function loadFeed(filter: FeedFilter, pages: number): Promise<LoadedFeed> {
-  const fetchedAt = new Date().toISOString();
-  const query = feedQuery(filter);
+async function loadPages(
+  pages: number,
+  read: (page: { offset: number; limit: number }) => Promise<IntelFeed>
+): Promise<IntelFeed> {
   const answers = await Promise.all(
-    pageIndexes(pages).map((page) => requestIntel('feed', { ...query, offset: page * FEED_PAGE, limit: FEED_PAGE }))
+    pageIndexes(pages).map((page) => read({ offset: page * FEED_PAGE, limit: FEED_PAGE }))
   );
   // A row that moved between two pages while they were read comes twice.
   const events = new Map<string, IntelEventRow>();
   for (const row of answers.flatMap((answer) => answer.events)) if (!events.has(row.id)) events.set(row.id, row);
-  return { filterKey: filterKeyOf(filter), pages, fetchedAt, events: [...events.values()], total: answers[0].total };
+  return { events: [...events.values()], total: answers[0].total };
 }
+
+/** Without a filter the newest events and the folders; with one everything that matches, wherever it is put away. */
+async function loadFeed(filter: FeedFilter, pages: number): Promise<LoadedFeed> {
+  const fetchedAt = new Date().toISOString();
+  const filterKey = filterKeyOf(filter);
+  if (filterKey === filterKeyOf(NO_FILTER)) {
+    const { events, ...board } = await requestIntel('board', {});
+    return { filterKey, pages, fetchedAt, events, total: events.length, board };
+  }
+  const query = feedQuery(filter);
+  return {
+    filterKey,
+    pages,
+    fetchedAt,
+    ...(await loadPages(pages, (page) => requestIntel('feed', { ...query, ...page }))),
+  };
+}
+
+/** One folder's events, read only while the folder is open. */
+export const useIntelFolder = (category: IntelCategory, pages: number) =>
+  useSWR<IntelFeed, Error>(
+    ['workbarn.intelligence.folder', category, pages],
+    () => loadPages(pages, (page) => requestIntel('folder', { category, ...page })),
+    { ...POLL, keepPreviousData: true }
+  );
 
 export const useIntelFeed = (filter: FeedFilter, pages: number) =>
   useSWR<LoadedFeed, Error>(['workbarn.intelligence.feed', filterKeyOf(filter), pages], () => loadFeed(filter, pages), {

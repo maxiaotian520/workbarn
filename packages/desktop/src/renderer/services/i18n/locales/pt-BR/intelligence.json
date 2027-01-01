@@ -75,7 +75,11 @@
     "direct": "Me afeta",
     "mailed": "E-mail enviado",
     "sources": "Fontes: {{n}}",
-    "updated": "Atualizado {{time}}"
+    "updated": "Atualizado {{time}}",
+    "newest": "Mais recentes: {{n}}",
+    "folders": "Anteriores, por categoria",
+    "folderImportant": "Importantes: {{n}}",
+    "keep": "Itens comuns ficam por {{days}} dias; os importantes, os que afetam você e os enviados por e-mail ficam por {{important}} dias. Depois saem sozinhos desta lista. A busca e os filtros ainda os encontram."
   },
   "detail": {
     "gone": "Este item não foi encontrado. Pode ter sido removido.",

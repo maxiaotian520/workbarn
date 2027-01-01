@@ -56,11 +56,53 @@ describe('Intelligence page: live list', () => {
     expect(screen.getByTestId('intel-desktop-only')).toBeInTheDocument();
   });
 
-  it('asks for the first page without any filter', async () => {
+  it('asks for the board without any filter, and for everything that matches with one', async () => {
     const { calls } = installBackend();
     renderPage();
     await screen.findByTestId('intel-event-a');
-    expect(calls('feed')[0]).toEqual({ op: 'feed', category: 'all', offset: 0, limit: 50 });
+    expect([calls('board').length, calls('feed').length]).toEqual([1, 0]);
+    fireEvent.click(screen.getByText('intelligence.filter.direct'));
+    await waitFor(() =>
+      expect(calls('feed')[0]).toEqual({ op: 'feed', category: 'all', direct: true, offset: 0, limit: 50 })
+    );
+  });
+
+  it('keeps older events folded up by category until a folder is opened', async () => {
+    const old = Array.from({ length: 60 }, (_, index) => row(`old${index}`));
+    const { calls } = installBackend({
+      folders: [{ category: 'dental', total: 60, important: 2, newestAt: '2026-12-20T12:00:00.000Z' }],
+      folder: ({ offset = 0, limit = 50 }) => ({ events: old.slice(offset, offset + limit), total: old.length }),
+    });
+    renderPage();
+    const folder = await screen.findByTestId('intel-folder-dental');
+    expect(folder).toHaveAttribute('aria-expanded', 'false');
+    expect(folder.textContent).toContain('intelligence.live.folderImportant(2)');
+    expect(screen.getByTestId('intel-keep').textContent).toContain('30,180');
+    expect(calls('folder')).toEqual([]);
+
+    fireEvent.click(folder);
+    fireEvent.click(await screen.findByTestId('intel-event-old0'));
+    expect(await screen.findByTestId('intel-detail')).toBeInTheDocument();
+    expect(calls('folder')[0]).toEqual({ op: 'folder', category: 'dental', offset: 0, limit: 50 });
+    fireEvent.click(screen.getByTestId('intel-folder-more-dental'));
+    expect(await screen.findByTestId('intel-event-old59')).toBeInTheDocument();
+    expect(screen.queryByTestId('intel-folder-more-dental')).toBeNull();
+
+    fireEvent.click(folder);
+    expect(screen.queryByTestId('intel-event-old0')).toBeNull();
+  });
+
+  it('shows no folders while they are empty or a filter is on', async () => {
+    const { backend } = installBackend();
+    renderPage();
+    await screen.findByTestId('intel-event-a');
+    expect(screen.queryByTestId('intel-folders')).toBeNull();
+    backend.folders = [{ category: 'ai', total: 1, important: 0, newestAt: '2026-12-20T12:00:00.000Z' }];
+    fireEvent.click(screen.getByText('intelligence.filter.direct'));
+    fireEvent.click(await screen.findByText('intelligence.filter.clear'));
+    expect(await screen.findByTestId('intel-folders')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('intelligence.filter.direct'));
+    await waitFor(() => expect(screen.queryByTestId('intel-folders')).toBeNull());
   });
 
   it('sends the chosen filters', async () => {
@@ -111,6 +153,7 @@ describe('Intelligence page: live list', () => {
       feed: ({ offset = 0, limit = 50 }) => ({ events: all.slice(offset, offset + limit), total: all.length }),
     });
     renderPage();
+    fireEvent.click(await screen.findByText('intelligence.filter.direct'));
     fireEvent.click(await screen.findByTestId('intel-load-more'));
     expect(await screen.findByTestId('intel-event-e59')).toBeInTheDocument();
     expect(screen.getByTestId('intel-event-e0')).toBeInTheDocument();
@@ -164,12 +207,12 @@ describe('Intelligence page: live list', () => {
     const pane = screen.getByTestId('intel-list-pane');
     pane.scrollTop = 120;
     backend.feed = () => ({ events: [row('new'), row('a'), row('b')], total: 3 });
-    const before = calls('feed').length;
+    const before = calls('board').length;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(61_000);
     });
     expect(await screen.findByTestId('intel-event-new')).toBeInTheDocument();
-    expect(calls('feed').length).toBe(before + 1);
+    expect(calls('board').length).toBe(before + 1);
     expect(screen.getByTestId('intel-event-b')).toHaveAttribute('aria-current', 'true');
     expect(screen.getByTestId('intel-detail')).toBeInTheDocument();
     expect(screen.getByTestId('intel-list-pane')).toBe(pane);

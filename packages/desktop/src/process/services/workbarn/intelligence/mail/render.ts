@@ -1,4 +1,4 @@
-import type { IntelReport, IntelSource, IntelVersion } from '@/common/types/intelligence';
+import { pointsOf, type IntelReport, type IntelSource, type IntelVersion } from '@/common/types/intelligence';
 import { wallTime } from '../clock';
 import { DAILY_PREFIX, SUBJECT_PREFIX } from './gate';
 
@@ -14,6 +14,19 @@ const SMALL = 'margin:0 0 6px;font-size:13px;line-height:1.55;color:#59636e';
 const H = 'margin:18px 0 6px;font-size:14px;font-weight:700;color:#1f2328';
 const page = (inner: string): string =>
   `<div style="margin:0 auto;max-width:640px;padding:16px;font-family:-apple-system,'Segoe UI','Microsoft YaHei',sans-serif">${inner}</div>`;
+
+const list = (items: string[]): string =>
+  `<ul style="margin:0 0 10px;padding-left:20px">${items.map((item) => `<li style="${P}">${item}</li>`).join('')}</ul>`;
+/** A titled piece of the mail: a list when the text is one, a paragraph otherwise. */
+function addSection(html: string[], text: string[], name: string, body: string): void {
+  const points = pointsOf(body);
+  if (!points.length) return;
+  const several = points.length > 1;
+  html.push(
+    `<p style="${H}">${name}</p>${several ? list(points.map(escape)) : `<p style="${P}">${escape(points[0])}</p>`}`
+  );
+  text.push('', name, ...(several ? points.map((point) => '- ' + point) : points));
+}
 
 export const CATEGORY_NAMES: Record<string, string> = {
   ai: 'AI',
@@ -69,19 +82,15 @@ export function flashMail(events: FlashEvent[], ref: string, timeZone: string): 
       `<p style="${P}">${escape(version.summary)}</p>`
     );
     text.push(version.title, tags.join(' · '), '', version.summary);
-    const section = (name: string, body: string): void => {
-      if (!body) return;
-      html.push(`<p style="${H}">${name}</p><p style="${P}">${escape(body)}</p>`);
-      text.push('', name, body);
-    };
+    const section = (name: string, body: string): void => addSection(html, text, name, body);
     if (!firstMail) section('这次改了什么', version.whatChanged);
     html.push(
-      `<p style="${H}">事实</p><ul style="margin:0 0 10px;padding-left:20px">${version.facts
-        .map(
-          (fact) =>
-            `<li style="${P}">${escape(fact.text)} <span style="color:#59636e">[${marks(fact.sources)}]</span></li>`
+      `<p style="${H}">事实</p>` +
+        list(
+          version.facts.map(
+            (fact) => `${escape(fact.text)} <span style="color:#59636e">[${marks(fact.sources)}]</span>`
+          )
         )
-        .join('')}</ul>`
     );
     text.push('', '事实', ...version.facts.map((fact) => `- ${fact.text} [${marks(fact.sources)}]`));
     section('分析', version.analysis);
@@ -135,11 +144,7 @@ export function dailyMail(report: Omit<IntelReport, 'mail'>, ref: string, timeZo
     );
     text.push('', `${index + 1}. ${item.title}`, item.what, ...(item.why ? ['为什么重要：' + item.why] : []));
   });
-  const section = (name: string, body: string): void => {
-    if (!body) return;
-    html.push(`<p style="${H}">${name}</p><p style="${P}">${escape(body)}</p>`);
-    text.push('', name, body);
-  };
+  const section = (name: string, body: string): void => addSection(html, text, name, body);
   section('放在一起看', report.links);
   section('判断有什么变化', report.changes);
   section('与你有关', report.relevance);

@@ -146,6 +146,59 @@
   background: rgb(var(--primary-1));
 }
 
+/* Older events, folded up by category */
+.folders {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 20px;
+}
+
+.foldersTitle {
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--color-fill-1);
+  color: var(--color-text-1);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.folder:hover {
+  background: var(--color-fill-2);
+}
+
+.folder:focus-visible {
+  outline: 2px solid rgb(var(--primary-6));
+  outline-offset: -2px;
+}
+
+.folderName {
+  font-weight: 600;
+}
+
+.folderTime {
+  overflow: hidden;
+  margin-inline-start: auto;
+  color: var(--color-text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folderContent {
+  padding-inline-start: 14px;
+}
+
 .rowTitle {
   color: var(--color-text-1);
   font-size: 14px;

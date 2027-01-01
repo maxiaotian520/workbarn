@@ -1,6 +1,16 @@
 /** Shared shapes of the Intelligence (情报) module: what the resident collector stores and the page shows. */
 
 export const INTEL_CATEGORIES = ['ai', 'tech', 'science', 'dental', 'economy', 'world', 'business', 'cyber'] as const;
+
+/** The points of a text a model wrote as "- one. - two.", in lines or run together; running text is one point. */
+export function pointsOf(text: string): string[] {
+  const body = text.trim();
+  if (!/^[-•] /.test(body)) return body ? [body] : [];
+  return body
+    .split(/\s*\n\s*[-•] |(?<=[。！？；.!?;）)”"])\s+[-•] /)
+    .map((point) => point.replace(/^[-•] /, '').trim())
+    .filter(Boolean);
+}
 export type IntelCategory = (typeof INTEL_CATEGORIES)[number];
 
 /**
@@ -93,6 +103,24 @@ export type IntelFeedQuery = {
   limit?: number;
 };
 export type IntelFeed = { events: IntelEventRow[]; total: number };
+
+/** What the unfiltered page has put away under one category: older, or pushed down by newer events. */
+export type IntelFolder = {
+  category: IntelCategory;
+  total: number;
+  /** Events of importance 4 and above among them. */
+  important: number;
+  newestAt: string;
+};
+/** The page without a filter: the newest events in the open, the rest in folders until their time is up. */
+export type IntelBoard = {
+  events: IntelEventRow[];
+  folders: IntelFolder[];
+  /** Days an ordinary event stays on the page. */
+  keepDays: number;
+  /** The same for important events, those that concern the user, and those that were mailed. */
+  keepImportantDays: number;
+};
 
 export type IntelReportItem = { eventId: string; title: string; what: string; why: string };
 export type IntelReportSource = { publisher: string; title: string; url: string; publishedAt: string | null };
@@ -193,6 +221,9 @@ export type IntelStatusView = {
 /** Requests of the page (`window.workbarnAPI.request('intelligence', { op, … })`) and their answers. */
 export type IntelRequests = {
   feed: { payload: IntelFeedQuery; answer: IntelFeed };
+  board: { payload: Record<string, never>; answer: IntelBoard };
+  /** The events in one folder of the board. */
+  folder: { payload: { category: IntelCategory; offset?: number; limit?: number }; answer: IntelFeed };
   event: { payload: { id: string }; answer: IntelEventDetail | null };
   reports: { payload: { offset?: number; limit?: number }; answer: IntelReportRow[] };
   report: { payload: { date: string }; answer: IntelReport | null };

@@ -17,6 +17,10 @@ export type IntelConfig = {
   /** Stock symbols whose SEC filings are followed in full. */
   symbols: string[];
   disabledSources: string[];
+  /** Days an ordinary event stays on the page; afterwards only a search or filter shows it. */
+  keepDays: number;
+  /** The same for important events, those that concern the user, and those that were mailed. */
+  keepImportantDays: number;
   /** Model calls a day, per role. */
   limits: Record<ModelRole, number>;
 };
@@ -57,6 +61,8 @@ export const DEFAULT_CONFIG: IntelConfig = {
     'XRAY',
   ],
   disabledSources: [],
+  keepDays: 30,
+  keepImportantDays: 180,
   limits: { triage: 140, search: 16, analysis: 20, report: 3 },
 };
 
@@ -83,6 +89,13 @@ export function loadConfig(directory: string): IntelConfig {
     const value = given[role];
     if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 500) limits[role] = value;
   }
+  const days = (key: 'keepDays' | 'keepImportantDays'): number => {
+    const value = own[key];
+    return typeof value === 'number' && Number.isInteger(value) && value >= 3 && value <= 3650
+      ? value
+      : DEFAULT_CONFIG[key];
+  };
+  const keepDays = days('keepDays');
   return {
     intervalMinutes: interval >= 5 && interval <= 180 ? interval : DEFAULT_CONFIG.intervalMinutes,
     timeZone: validZone(own.timeZone) ? own.timeZone : DEFAULT_CONFIG.timeZone,
@@ -92,6 +105,9 @@ export function loadConfig(directory: string): IntelConfig {
     profile: text('profile').slice(0, 4000),
     symbols: strings(own.symbols, DEFAULT_CONFIG.symbols).map((symbol) => symbol.trim().toUpperCase()),
     disabledSources: strings(own.disabledSources, []),
+    keepDays,
+    // What matters never leaves before what does not.
+    keepImportantDays: Math.max(keepDays, days('keepImportantDays')),
     limits,
   };
 }

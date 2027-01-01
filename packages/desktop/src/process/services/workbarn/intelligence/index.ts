@@ -83,6 +83,16 @@ export class IntelligenceService {
       switch (op) {
         case 'feed':
           return reader.feed(query as IntelFeedQuery);
+        case 'board':
+          return reader.board(loadConfig(this.directory), this.now());
+        case 'folder':
+          return reader.folder(
+            loadConfig(this.directory),
+            this.now(),
+            String(query.category ?? ''),
+            Number(query.offset ?? 0),
+            Number(query.limit ?? 50)
+          );
         case 'event':
           return reader.event(String(query.id ?? ''));
         case 'reports':
@@ -114,7 +124,12 @@ export class IntelligenceService {
   private empty(op: unknown): unknown {
     switch (op) {
       case 'feed':
+      case 'folder':
         return { events: [], total: 0 };
+      case 'board': {
+        const { keepDays, keepImportantDays } = loadConfig(this.directory);
+        return { events: [], folders: [], keepDays, keepImportantDays };
+      }
       case 'event':
       case 'report':
         return null;

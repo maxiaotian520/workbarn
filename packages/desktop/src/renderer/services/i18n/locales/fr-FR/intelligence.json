@@ -75,7 +75,11 @@
     "direct": "Me concerne",
     "mailed": "E-mail envoyé",
     "sources": "Sources : {{n}}",
-    "updated": "Mis à jour {{time}}"
+    "updated": "Mis à jour {{time}}",
+    "newest": "Les plus récents : {{n}}",
+    "folders": "Plus anciens, par catégorie",
+    "folderImportant": "Importants : {{n}}",
+    "keep": "Les éléments ordinaires restent {{days}} jours ; ceux qui sont importants, vous concernent ou ont été envoyés par e-mail restent {{important}} jours. Ils quittent ensuite cette liste d’eux-mêmes. La recherche et les filtres les retrouvent toujours."
   },
   "detail": {
     "gone": "Cet élément est introuvable. Il a peut-être été supprimé.",
