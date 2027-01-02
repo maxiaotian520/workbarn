@@ -384,7 +384,7 @@
     "accountAllExhausted": "Every account of this CLI has run out of usage; there is no account left to switch to.",
     "accountSwitchFailed": "Could not switch accounts: {{error}}",
     "accountShareRules": "Let this account use my global rules ({{file}})",
-    "accountShareRulesHint": "Off by default. When on, your rules file is copied into this account’s folder and sent to the model provider under this account whenever it runs.",
+    "accountShareRulesHint": "Off by default. When on, your rules file and skills are copied into this account’s folder, kept up to date at every start, and sent to the model provider under this account when it runs.",
     "groupView": "Group chat",
     "groupChat": "Group chat",
     "groupChatHint": "When on, every message is answered by the members together: the member selected above answers first, the others review and add, and it then writes one final answer. When off, only the selected member answers.",

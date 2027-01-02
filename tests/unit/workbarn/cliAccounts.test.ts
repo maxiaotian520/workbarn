@@ -120,6 +120,41 @@ describe('account folders in the main process', () => {
     }
   });
 
+  it('takes the rules and skills from Workbarn’s own folder, without logins or the skills each account syncs', () => {
+    const { root, spawn } = setup();
+    try {
+      const own = path.join(root, 'data', 'cli-home', 'claude');
+      for (const skill of ['lead', 'synced', '.trash']) {
+        fs.mkdirSync(path.join(own, 'skills', skill), { recursive: true });
+        fs.writeFileSync(path.join(own, 'skills', skill, 'SKILL.md'), skill);
+      }
+      fs.writeFileSync(path.join(own, 'CLAUDE.md'), '# current rules');
+      fs.writeFileSync(path.join(own, '.credentials.json'), 'secret');
+      fs.writeFileSync(path.join(own, 'settings.json'), '{}');
+      const state = path.join(root, 'data', 'platform');
+      const service = new CliAccountService(
+        state,
+        { spawn: spawn as never, home: () => path.join(root, 'home') },
+        root
+      );
+      const plain = path.join(service.root, 'claude-plain');
+      const shared = path.join(service.root, 'claude-shared');
+      fs.mkdirSync(path.join(shared, 'skills', 'synced'), { recursive: true });
+      fs.writeFileSync(path.join(shared, 'skills', 'synced', 'own.md'), 'kept');
+      fs.writeFileSync(path.join(shared, 'CLAUDE.md'), '# old');
+      fs.mkdirSync(plain);
+
+      service.refreshAll();
+      expect(fs.readdirSync(plain)).toEqual([]);
+      expect(fs.readdirSync(shared).toSorted()).toEqual(['CLAUDE.md', 'skills']);
+      expect(fs.readFileSync(path.join(shared, 'CLAUDE.md'), 'utf8')).toBe('# current rules');
+      expect(fs.readdirSync(path.join(shared, 'skills')).toSorted()).toEqual(['lead', 'synced']);
+      expect(fs.readdirSync(path.join(shared, 'skills', 'synced'))).toEqual(['own.md']);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('opens the CLI login in its own window, pointed at the account folder', () => {
     const { root, service, spawn, unref } = setup();
     try {

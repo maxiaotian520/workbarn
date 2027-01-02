@@ -208,7 +208,7 @@ export class WorkbarnService {
       stateRoot: this.store.root,
       now: () => new Date(),
     });
-    this.accounts = new CliAccountService(this.store.root);
+    this.accounts = new CliAccountService(this.store.root, undefined, root);
     this.logins = new BrandLogins({
       agents: () => httpBackend('GET', '/api/agents/management'),
       usage: () => this.usage.read(),

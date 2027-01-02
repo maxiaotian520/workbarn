@@ -384,7 +384,7 @@
     "accountAllExhausted": "这个 CLI 的所有账号额度都已用完，没有可以切换的账号了。",
     "accountSwitchFailed": "切换账号失败：{{error}}",
     "accountShareRules": "让这个账号也使用我的全局规则（{{file}}）",
-    "accountShareRulesHint": "默认不勾选。勾选后，你的规则文件会复制到这个账号的文件夹，每次使用都会以这个账号的名义发送给模型提供方。",
+    "accountShareRulesHint": "默认不勾选。勾选后，你的规则文件和技能会复制到这个账号的文件夹，每次启动时更新，使用时会以这个账号的名义发送给模型提供方。",
     "groupView": "群聊",
     "groupChat": "群聊",
     "groupChatHint": "打开后，你发的每句话都由全体成员合作回答：上方选中的成员先答，其他成员审核、补充，最后由它汇总成一个最终答案。关闭时只有选中的成员回答你。",

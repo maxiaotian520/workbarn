@@ -6,6 +6,7 @@ import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_SPEECH_VOCABULARY,
+  FAST_RETRY_DELAY_MS,
   LocalSpeechService,
   PRELOAD_DELAY_MS,
   applyVocabulary,
@@ -82,8 +83,9 @@ const savedState = (state: Record<string, unknown>): void => {
   fs.writeFileSync(path.join(root, 'data', 'speech', 'state.json'), JSON.stringify(state));
 };
 
-const service = (run = vi.fn(async () => '')): LocalSpeechService =>
-  new LocalSpeechService(root, { run: run as never, spawn: fakeSpawn as never });
+const GB = 1024 ** 3;
+const service = (run = vi.fn(async () => ''), freeMemory = 16 * GB): LocalSpeechService =>
+  new LocalSpeechService(root, { run: run as never, spawn: fakeSpawn as never, freeMemory: () => freeMemory });
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'workbarn-speech-'));
@@ -282,6 +284,66 @@ describe('speech.cpp', () => {
     expect(await speech.transcribe({ audio: 'AAAA' })).toMatchObject({ text: '你好，世界', model: 'qwen3-asr-0.6b' });
     reply = working;
     expect(await speech.transcribe({ audio: 'AAAA' })).toMatchObject({ model: 'qwen3-asr-1.7b-q8' });
+    speech.stop();
+  });
+  it('tries again after a short wait when memory is too short for the older engine, and logs why it failed', async () => {
+    install();
+    installFast();
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const working = reply;
+      reply = () => ({ ok: false, error: 'out of memory' });
+      const speech = service(undefined, 4 * GB);
+      const clip = speech.transcribe({ audio: 'AAAA' });
+      await vi.advanceTimersByTimeAsync(FAST_RETRY_DELAY_MS - 1);
+      expect(requests).toHaveLength(1);
+      reply = working;
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await clip).toMatchObject({ model: 'qwen3-asr-1.7b-q8' });
+      expect(requests.map((request) => request.model)).toEqual(['qwen3-asr-1.7b-q8', 'qwen3-asr-1.7b-q8']);
+      expect(warn.mock.calls.flat().join(' ')).toContain('(4.0 GB memory free): out of memory');
+      speech.stop();
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+  it('still gives the clip to the older engine when the second try fails too', async () => {
+    install();
+    installFast();
+    vi.useFakeTimers();
+    try {
+      const working = reply;
+      reply = (request) =>
+        request.model === 'qwen3-asr-1.7b-q8' ? { ok: false, error: 'out of memory' } : working(request);
+      const speech = service(undefined, 4 * GB);
+      const clip = speech.transcribe({ audio: 'AAAA' });
+      await vi.advanceTimersByTimeAsync(FAST_RETRY_DELAY_MS);
+      expect(await clip).toMatchObject({ model: 'qwen3-asr-0.6b' });
+      expect(requests).toHaveLength(3);
+      speech.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('keeps the requests of the next worker when the replaced one exits late', async () => {
+    install();
+    installFast();
+    reply = () => null;
+    const speech = service();
+    speech.warmup();
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    // Windows reports the exit of a stopped worker a moment later.
+    spawned[0].kill = vi.fn(() => {
+      spawned[0].exitCode = 0;
+    });
+    speech.stop();
+    const clip = speech.transcribe({ audio: 'AAAA' });
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    spawned[0].emit('exit', null);
+    spawned[1].stdout.write(JSON.stringify({ id: requests[1].id, ok: true, text: '好', language: 'zh' }) + '\n');
+    expect(await clip).toMatchObject({ text: '好', model: 'qwen3-asr-1.7b-q8' });
     speech.stop();
   });
   it('reports the failure when there is no older engine', async () => {

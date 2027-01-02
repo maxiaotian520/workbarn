@@ -384,7 +384,7 @@
     "accountAllExhausted": "Tous les comptes de cette CLI ont épuisé leur quota ; aucun compte disponible.",
     "accountSwitchFailed": "Impossible de changer de compte : {{error}}",
     "accountShareRules": "Faire utiliser mes règles globales à ce compte ({{file}})",
-    "accountShareRulesHint": "Désactivé par défaut. Si activé, votre fichier de règles est copié dans le dossier de ce compte et envoyé au fournisseur du modèle sous ce compte à chaque utilisation.",
+    "accountShareRulesHint": "Désactivé par défaut. Si activé, votre fichier de règles et vos skills sont copiés dans le dossier de ce compte, mis à jour à chaque démarrage et envoyés au fournisseur du modèle sous ce compte lors de son utilisation.",
     "groupView": "Discussion de groupe",
     "groupChat": "Discussion de groupe",
     "groupChatHint": "Activée, les membres répondent ensemble à chaque message : le membre choisi en haut répond d’abord, les autres relisent et complètent, puis il rédige une réponse finale. Désactivée, seul le membre choisi répond.",

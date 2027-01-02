@@ -384,7 +384,7 @@
     "accountAllExhausted": "Alle Konten dieser CLI haben ihr Kontingent aufgebraucht; es gibt kein Konto mehr zum Wechseln.",
     "accountSwitchFailed": "Kontowechsel fehlgeschlagen: {{error}}",
     "accountShareRules": "Dieses Konto meine globalen Regeln nutzen lassen ({{file}})",
-    "accountShareRulesHint": "Standardmäßig aus. Wenn aktiviert, wird deine Regeldatei in den Ordner dieses Kontos kopiert und bei jeder Nutzung unter diesem Konto an den Modellanbieter gesendet.",
+    "accountShareRulesHint": "Standardmäßig aus. Wenn aktiviert, werden deine Regeldatei und deine Skills in den Ordner dieses Kontos kopiert, bei jedem Start aktualisiert und unter diesem Konto an den Modellanbieter gesendet.",
     "groupView": "Gruppenchat",
     "groupChat": "Gruppenchat",
     "groupChatHint": "Wenn aktiv, beantworten die Mitglieder jede Nachricht gemeinsam: Das oben gewählte Mitglied antwortet zuerst, die anderen prüfen und ergänzen, dann schreibt es eine finale Antwort. Wenn aus, antwortet nur das gewählte Mitglied.",

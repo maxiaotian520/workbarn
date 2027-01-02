@@ -384,7 +384,7 @@
     "accountAllExhausted": "這個 CLI 的所有帳號額度都已用完，沒有可切換的帳號。",
     "accountSwitchFailed": "切換帳號失敗：{{error}}",
     "accountShareRules": "讓這個帳號也使用我的全域規則（{{file}}）",
-    "accountShareRulesHint": "預設不勾選。勾選後，你的規則檔會複製到這個帳號的資料夾，每次使用都會以這個帳號的名義傳送給模型提供方。",
+    "accountShareRulesHint": "預設不勾選。勾選後，你的規則檔和技能會複製到這個帳號的資料夾，每次啟動時更新，使用時會以這個帳號的名義傳送給模型提供方。",
     "groupView": "群聊",
     "groupChat": "群聊",
     "groupChatHint": "開啟後，你發的每句話都由全體成員合作回答：上方選中的成員先答，其他成員審核、補充，最後由它彙整成一個最終答案。關閉時只有選中的成員回答你。",

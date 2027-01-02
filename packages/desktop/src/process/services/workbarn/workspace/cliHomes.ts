@@ -61,6 +61,30 @@ function copyFresh(source: string, target: string): void {
   fs.utimesSync(target, stat.atime, stat.mtime);
 }
 
+const RULES_FILE: Record<CliEngine, string> = { claude: 'CLAUDE.md', codex: 'AGENTS.md' };
+
+/** True once an extra account follows the user's global rules (the user opted in, which put the file there). */
+export const followsRules = (engine: CliEngine, dir: string): boolean =>
+  fs.existsSync(path.join(dir, RULES_FILE[engine]));
+
+/**
+ * Copies the global rules file and the user's skills into an extra account's folder: from Workbarn's own CLI folder,
+ * where they are kept up to date, else from the user's. Skills an account syncs from its own login (`synced`) and dot
+ * folders (`.trash`, `.system`) belong to each account and stay as they are. Logins and settings are never copied.
+ */
+export function copyRules(engine: CliEngine, dir: string, home: string, platformRoot?: string): void {
+  const own = platformRoot ? cliHomeDir(platformRoot, engine) : '';
+  const from = own && followsRules(engine, own) ? own : path.join(home, USER_FOLDER[engine]);
+  if (!followsRules(engine, from)) return;
+  copyFresh(path.join(from, RULES_FILE[engine]), path.join(dir, RULES_FILE[engine]));
+  const skills = path.join(from, 'skills');
+  if (!fs.existsSync(skills)) return;
+  for (const entry of fs.readdirSync(skills, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name === 'synced' || entry.name.startsWith('.')) continue;
+    copyFresh(path.join(skills, entry.name), path.join(dir, 'skills', entry.name));
+  }
+}
+
 /**
  * A Codex `config.toml` with Workbarn's default model and effort at the top level (user decision 2027-01-01). The user's
  * own `~/.codex/config.toml` keeps whatever it says; settings under a `[section]` stay as they are.

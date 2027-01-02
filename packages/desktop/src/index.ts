@@ -52,6 +52,7 @@ import {
   disableSlowClaudePlugins,
   workbarnClaudeFolders,
 } from './process/services/workbarn/workspace/cliHomes';
+import { CliAccountService } from './process/services/workbarn/updates/CliAccountService';
 import { APP_SPEECH_SCHEME } from './process/services/speech/appSpeech';
 import { notifyTask } from './process/startup/taskLoop/notify';
 import { destroyDeskAssistant, setDeskAssistantMainWindow, startDeskAssistant } from './process/deskAssistant';
@@ -994,6 +995,9 @@ const handleAppReady = async (): Promise<void> => {
             console.warn('[Workbarn] Claude plugin settings unchanged:', folder, error);
           }
         }
+        // Extra accounts that follow the user's global rules get the current rules and skills.
+        const platformRoot = process.env.WORKBARN_PROJECT_ROOT;
+        new CliAccountService(path.join(platformRoot, 'data', 'platform'), undefined, platformRoot).refreshAll();
       } catch (error) {
         console.warn('[Workbarn] CLI folders unchanged:', error);
       }

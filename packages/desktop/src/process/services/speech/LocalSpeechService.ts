@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
   FAST_SPEECH_MODELS,
@@ -130,6 +131,12 @@ const IDLE_MS = 10 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 3 * 60 * 1000;
 /** speech.cpp answers a minute of speech in about 2 s; past this it hangs and the fallback takes the clip. */
 const FAST_TIMEOUT_MS = 45 * 1000;
+/**
+ * Below this much free memory the older engine (about 5.4 GB) would push the PC towards its 3.1 GB red line, and a lack
+ * of memory is the likely reason speech.cpp failed: it gets a second try after a short wait before the older one loads.
+ */
+const ROOM_FOR_FALLBACK_BYTES = 8.5 * 1024 ** 3;
+export const FAST_RETRY_DELAY_MS = 3000;
 const EXTENSIONS: Record<string, string> = {
   'audio/webm': 'webm',
   'audio/ogg': 'ogg',
@@ -153,11 +160,13 @@ type Saved = Pick<LocalSpeechState, 'engine' | 'model' | 'language' | 'device' |
   defaults?: number;
 };
 type Pending = {
+  /** The worker the request was sent to: only its own exit fails the request. */
+  server: ChildProcessWithoutNullStreams;
   resolve: (value: Record<string, unknown>) => void;
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
 };
-type Deps = { run: typeof runCommand; spawn: typeof spawn };
+type Deps = { run: typeof runCommand; spawn: typeof spawn; freeMemory: () => number };
 
 /**
  * Offline dictation with Qwen3-ASR on speech.cpp (default) or PyTorch, or faster-whisper. Each runtime is its own venv under `runtime/speech`
@@ -175,7 +184,6 @@ export class LocalSpeechService {
   private server: ChildProcessWithoutNullStreams | null = null;
   private serverFamily: Family | null = null;
   private pending = new Map<string, Pending>();
-  private buffer = '';
   private idle: NodeJS.Timeout | null = null;
   private readonly deps: Deps;
   /** Lifts the Windows microphone mute while Workbarn records and puts it back afterwards. */
@@ -184,7 +192,7 @@ export class LocalSpeechService {
     this.home = path.join(root, 'runtime', 'speech');
     this.dataDir = path.join(root, 'data', 'speech');
     this.stateFile = path.join(this.dataDir, 'state.json');
-    this.deps = { run: runCommand, spawn, ...deps };
+    this.deps = { run: runCommand, spawn, freeMemory: os.freemem, ...deps };
     this.mic = new MicMuteGuard(
       path.join(this.dataDir, 'mic-unmuted.json'),
       process.platform === 'win32' ? windowsMicHelper(this.home) : null
@@ -455,7 +463,8 @@ export class LocalSpeechService {
   /** Load the model ahead of time (e.g. when recording starts) so the first transcript is fast. */
   warmup(): { ok: boolean } {
     if (!this.status().installed) return { ok: false };
-    void this.request({ warmup: true }, this.activeModel()).catch((): undefined => undefined);
+    const model = this.activeModel();
+    void this.request({ warmup: true }, model).catch((error: unknown) => this.logFailure('warm-up', model, error));
     return { ok: true };
   }
   /** Transcribe one recorded clip (base64) with the selected local model. */
@@ -477,11 +486,12 @@ export class LocalSpeechService {
       const body = { path: file, language: language === 'auto' ? null : language, vocabulary };
       let result: Record<string, unknown>;
       try {
-        result = await this.request(body, model);
+        result = await this.requestWithRetry(body, model);
       } catch (error) {
         // speech.cpp failed or hangs (a driver crash, no graphics memory): this clip goes to the older engine.
         if (!this.canFallBack(model)) throw error;
         model = FALLBACK_MODEL;
+        console.warn('[Workbarn] Speech: this clip goes to', model);
         result = await this.request(body, model);
       }
       if (result.device === 'cuda' || result.device === 'cpu') this.save({ device: result.device });
@@ -497,6 +507,29 @@ export class LocalSpeechService {
       fs.rmSync(file, { force: true });
     }
   }
+  /** One request; speech.cpp gets a second try in a fresh worker when memory is too short for the older engine. */
+  private async requestWithRetry(body: Record<string, unknown>, model: string): Promise<Record<string, unknown>> {
+    try {
+      return await this.request(body, model);
+    } catch (error) {
+      this.logFailure('clip', model, error);
+      if (!this.canFallBack(model) || this.deps.freeMemory() >= ROOM_FOR_FALLBACK_BYTES) throw error;
+    }
+    this.stop();
+    await new Promise((resolve) => setTimeout(resolve, FAST_RETRY_DELAY_MS));
+    try {
+      return await this.request(body, model);
+    } catch (error) {
+      this.logFailure('second try', model, error);
+      throw error;
+    }
+  }
+  /** Why an engine failed, with the free memory at that moment; never any recognized text. */
+  private logFailure(step: string, model: string, error: unknown): void {
+    const free = (this.deps.freeMemory() / 1024 ** 3).toFixed(1);
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn(`[Workbarn] Speech ${step} failed on ${model} (${free} GB memory free): ${reason}`);
+  }
   private request(
     body: Record<string, unknown>,
     model: string,
@@ -510,6 +543,7 @@ export class LocalSpeechService {
         reject(new Error('STT_LOCAL_TIMEOUT'));
       }, timeout);
       this.pending.set(id, {
+        server,
         timer,
         resolve: (value) => (value.ok ? resolve(value) : reject(new Error(String(value.error || 'STT_LOCAL_FAILED')))),
         reject,
@@ -531,15 +565,15 @@ export class LocalSpeechService {
     }) as ChildProcessWithoutNullStreams;
     this.server = child;
     this.serverFamily = family;
-    this.buffer = '';
+    let buffer = '';
     let stderr = '';
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
-      this.buffer += chunk;
+      buffer += chunk;
       let index: number;
-      while ((index = this.buffer.indexOf('\n')) >= 0) {
-        const line = this.buffer.slice(0, index).trim();
-        this.buffer = this.buffer.slice(index + 1);
+      while ((index = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, index).trim();
+        buffer = buffer.slice(index + 1);
         if (!line) continue;
         try {
           const value = JSON.parse(line) as Record<string, unknown>;
@@ -559,6 +593,8 @@ export class LocalSpeechService {
     const fail = (error: Error): void => {
       if (this.server === child) this.server = null;
       for (const [id, entry] of this.pending) {
+        // A replaced worker may exit late, when the next one already has requests of its own.
+        if (entry.server !== child) continue;
         clearTimeout(entry.timer);
         this.pending.delete(id);
         entry.reject(error);

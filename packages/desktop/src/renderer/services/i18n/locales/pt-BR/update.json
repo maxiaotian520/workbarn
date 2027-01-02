@@ -384,7 +384,7 @@
     "accountAllExhausted": "Todas as contas desta CLI esgotaram o uso; não há conta para trocar.",
     "accountSwitchFailed": "Não foi possível trocar de conta: {{error}}",
     "accountShareRules": "Deixar esta conta usar minhas regras globais ({{file}})",
-    "accountShareRulesHint": "Desligado por padrão. Se ligado, seu arquivo de regras é copiado para a pasta desta conta e enviado ao provedor do modelo por esta conta sempre que ela for usada.",
+    "accountShareRulesHint": "Desligado por padrão. Se ligado, seu arquivo de regras e suas skills são copiados para a pasta desta conta, atualizados a cada início e enviados ao provedor do modelo por esta conta quando ela for usada.",
     "groupView": "Chat em grupo",
     "groupChat": "Chat em grupo",
     "groupChatHint": "Ligado, os membros respondem juntos a cada mensagem: o membro escolhido acima responde primeiro, os outros revisam e complementam, e depois ele escreve uma resposta final. Desligado, só o membro escolhido responde.",

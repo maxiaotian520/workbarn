@@ -384,7 +384,7 @@
     "accountAllExhausted": "Bu CLI’nin tüm hesaplarının kullanımı bitti; geçilecek hesap kalmadı.",
     "accountSwitchFailed": "Hesap değiştirilemedi: {{error}}",
     "accountShareRules": "Bu hesap da genel kurallarımı kullansın ({{file}})",
-    "accountShareRulesHint": "Varsayılan olarak kapalı. Açılırsa kural dosyanız bu hesabın klasörüne kopyalanır ve her kullanımda bu hesap adına model sağlayıcısına gönderilir.",
+    "accountShareRulesHint": "Varsayılan olarak kapalı. Açılırsa kural dosyanız ve becerileriniz bu hesabın klasörüne kopyalanır, her başlangıçta güncellenir ve kullanımda bu hesap adına model sağlayıcısına gönderilir.",
     "groupView": "Grup sohbeti",
     "groupChat": "Grup sohbeti",
     "groupChatHint": "Açıkken üyeler her mesaja birlikte yanıt verir: yukarıda seçilen üye önce yanıtlar, diğerleri inceleyip tamamlar, ardından o tek bir son yanıt yazar. Kapalıyken yalnızca seçilen üye yanıtlar.",

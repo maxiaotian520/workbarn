@@ -3,17 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CLI_ACCOUNT_ENV as ACCOUNT_ENV, type CliEngine } from '@/common/platformTypes';
+import { copyRules, followsRules } from '../workspace/cliHomes';
 import { cliPath } from './CliUpdateService';
 
 export { ACCOUNT_ENV };
 /** Login commands, run by the user in a visible terminal; Workbarn never sees the credentials. */
 const LOGIN_ARGS: Record<CliEngine, string[]> = { claude: ['auth', 'login'], codex: ['login'] };
 const LOGIN_TITLE = 'Workbarn account login';
-/** The user's global instructions, copied (if the user opts in) so an extra account follows the same rules. */
-const SHARED_FILES: Record<CliEngine, { home: string; file: string }> = {
-  claude: { home: '.claude', file: 'CLAUDE.md' },
-  codex: { home: '.codex', file: 'AGENTS.md' },
-};
 
 type Spawn = typeof spawn;
 
@@ -26,7 +22,9 @@ export class CliAccountService {
 
   constructor(
     stateRoot: string,
-    private readonly deps: { spawn: Spawn; home: () => string } = { spawn, home: os.homedir }
+    private readonly deps: { spawn: Spawn; home: () => string } = { spawn, home: os.homedir },
+    /** Workbarn's folder: its own CLI folders hold the rules and skills that are kept up to date. */
+    private readonly platformRoot?: string
   ) {
     this.root = path.join(stateRoot, 'accounts');
   }
@@ -42,8 +40,8 @@ export class CliAccountService {
   }
 
   /**
-   * Create an empty account folder. The user's global instructions file is copied only when they
-   * opt in: it is sent to the provider under that other account whenever it runs.
+   * Create an empty account folder. The user's global rules and skills are copied only when they
+   * opt in: they are sent to the provider under that other account whenever it runs.
    */
   prepare(engine: CliEngine, shareInstructions = false): { dir: string; envName: string } {
     const dir = path.join(this.root, `${engine}-${Date.now().toString(36)}`);
@@ -52,15 +50,24 @@ export class CliAccountService {
     return { dir, envName: ACCOUNT_ENV[engine] };
   }
 
-  /** Bring an opted-in copy up to date with the main account's file; never creates one. */
+  /** Bring an opted-in account's rules and skills up to date with the main account's; never opts one in. */
   refreshInstructions(engine: CliEngine, dir: string): void {
-    if (fs.existsSync(path.join(this.owned(dir), SHARED_FILES[engine].file))) this.copyInstructions(engine, dir);
+    if (followsRules(engine, this.owned(dir))) this.copyInstructions(engine, dir);
+  }
+
+  /** At start-up: every opted-in account gets the current rules; one that cannot be written does not stop the rest. */
+  refreshAll(): void {
+    for (const { engine, dir } of this.list()) {
+      try {
+        this.refreshInstructions(engine, dir);
+      } catch (error) {
+        console.warn('[Workbarn] Account rules unchanged:', dir, error);
+      }
+    }
   }
 
   private copyInstructions(engine: CliEngine, dir: string): void {
-    const shared = SHARED_FILES[engine];
-    const source = path.join(this.deps.home(), shared.home, shared.file);
-    if (fs.existsSync(source)) fs.copyFileSync(source, path.join(this.owned(dir), shared.file));
+    copyRules(engine, this.owned(dir), this.deps.home(), this.platformRoot);
   }
 
   /** Open a terminal window that runs the CLI's own login with this account's folder. */
