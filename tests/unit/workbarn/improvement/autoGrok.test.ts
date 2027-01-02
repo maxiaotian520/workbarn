@@ -213,7 +213,7 @@ describe('Grok and the second login in the worker queue', () => {
     const task = await h.dispatch({});
     expect(h.started[0]).toMatchObject({ brand: 'claude', switchedFrom: 'cursor' });
     expect(workerSettings(task)).toEqual({ model: 'sonnet', effort: 'low' });
-    expect(workerSettings({ ...task, brand: 'codex' })).toEqual({ model: 'gpt-6.1-sol', effort: 'low' });
+    expect(workerSettings({ ...task, brand: 'codex' })).toEqual({ model: 'gpt-6.3-astra', effort: 'high' });
     expect(taskView(task)).toMatchObject({ brand: 'claude', switchedFrom: 'cursor' });
   });
 

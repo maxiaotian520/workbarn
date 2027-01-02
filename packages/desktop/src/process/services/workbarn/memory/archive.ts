@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { cleanWorkbarnMessages } from '@/common/platformTypes';
+import { isTempPart } from '@/common/chat/agentHandOff';
 import type { MemoryStore } from './MemoryStore';
 import { atomicWrite, hash, locked, object, readJson, redact, safePath } from './io';
 import { textContent } from './context';
@@ -107,6 +108,11 @@ export async function archiveSnapshot(store: MemoryStore, database: string): Pro
         const conversationId = String(row.conversation_id);
         cursor.timestamp = Math.max(cursor.timestamp, Number(row.created_at || 0));
         const extra = object(JSON.parse(String(row.conversation_extra || '{}')));
+        // 「临时聊天」 is not written to memory; the conversation itself stays where it is.
+        if (isTempPart({ extra })) {
+          pendingSet.delete(id);
+          continue;
+        }
         const workspace = typeof extra.workspace === 'string' ? extra.workspace : '';
         if (!workspace || !fs.existsSync(workspace)) continue;
         // Auto workers run in a worktree or output folder: they are filed under the dispatcher's scope instead.

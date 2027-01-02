@@ -878,6 +878,12 @@
       "turnedOff": "Gruppenchat ist an, Auto wurde ausgeschaltet."
     }
   },
+  "tempChat": {
+    "label": "Temporärer Chat",
+    "tooltip": "Wenn aktiv, beginnt die KI ab der nächsten Nachricht ganz neu: ohne früheres Gespräch, Gedächtnis, Karte oder Projektnotizen, und antwortet frei. Bei Bedarf kann sie weiterhin nachschlagen. Dieser Teil wird nicht ins Gedächtnis geschrieben. Nach dem Ausschalten sieht die KI wieder den Text des ganzen Gesprächs und das Gedächtnis.",
+    "saveFailed": "Die Einstellung für den temporären Chat wurde nicht gespeichert. Bitte erneut versuchen.",
+    "partLabel": "{{name}} · Temporärer Chat"
+  },
   "strongSearch": {
     "label": "Power-Suche",
     "tooltip": "Wenn aktiv, werden Fragen in diesem Gespräch, die Recherche brauchen, ohne Token-Budget gründlich untersucht: Mehrere Agenten suchen parallel, in der Sprache und auf den Seiten des jeweiligen Landes, und gleichen die Quellen ab. Braucht mehr Zeit und Kontingent; normalerweise ausgeschaltet lassen.",

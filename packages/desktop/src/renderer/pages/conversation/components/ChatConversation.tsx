@@ -31,7 +31,7 @@ import AccountFailover from '@/renderer/components/workspace/cliAccounts/Account
 import { getConversationOrNull } from '@/renderer/pages/conversation/utils/conversationCache';
 import { getConversationCreateErrorMessage } from '@/renderer/pages/conversation/utils/conversationCreateError';
 import GoogleModelSelector from '../platforms/gemini/GoogleModelSelector';
-import { isLegacyReadOnlyConversationType } from '../utils/conversationRuntime';
+import { isAgentConversationType, isLegacyReadOnlyConversationType } from '../utils/conversationRuntime';
 import { resolveConversationBackend } from '../utils/conversationAssistantIdentity';
 import LegacyReadOnlyConversation from '../platforms/legacy/LegacyReadOnlyConversation';
 import SingleChatEmptyState from './SingleChatEmptyState';
@@ -43,6 +43,7 @@ import { ThreadRerunContext } from '@/renderer/components/agentThread/ThreadReru
 import type { AgentThread } from '@/renderer/components/agentThread/useAgentThread';
 import AutoTaskCard from '../PlanBar/AutoTaskCard';
 import AutoReasonTag from '@/renderer/components/agentThread/AutoReasonTag';
+import { TempChatContext } from './TempChatSwitch';
 import { StrongSearchRootContext } from './StrongSearchSwitch';
 import { AUTO_AGENT_ID } from '@/renderer/components/agentThread/autoAgent';
 // import SkillRuleGenerator from './components/SkillRuleGenerator'; // Temporarily hidden
@@ -205,7 +206,7 @@ const ChatConversation: React.FC<{
           <AcpChat
             key={conversation.id}
             messageSlot={parts.length > 1 ? <ThreadTimeline parts={parts} /> : undefined}
-            teamSendMessage={thread?.next ? thread.handOff : undefined}
+            teamSendMessage={thread?.handsOff ? thread.handOff : undefined}
             beforeSend={thread?.auto ? thread.autoSend : undefined}
             onDraftChange={thread?.auto ? thread.prepareAuto : undefined}
             conversation_id={conversation.id}
@@ -238,7 +239,7 @@ const ChatConversation: React.FC<{
     resolvedHideSendBox,
     acpAssistantId,
     parts,
-    thread?.next,
+    thread?.handsOff,
     thread?.handOff,
     thread?.auto,
     thread?.autoSend,
@@ -302,7 +303,7 @@ const ChatConversation: React.FC<{
   ]);
   const canSwitchAgent =
     Boolean(thread && thread.agents.length > 1 && thread.parts) &&
-    conversation?.type === 'acp' &&
+    isAgentConversationType(conversation?.type) &&
     !isMobile &&
     !isLegacyReadOnlyConversation &&
     !resolvedHideSendBox;
@@ -326,6 +327,13 @@ const ChatConversation: React.FC<{
     [strongSearchTarget, isMobile, isLegacyReadOnlyConversation]
   );
 
+  // 「临时聊天」 continues with the same agent in a clean session, so it needs an agent that can go on.
+  const temp = thread?.current ? thread.temp : undefined;
+  const tempChatSlot = useMemo(
+    () => (temp && !isMobile && !isLegacyReadOnlyConversation ? { on: temp.on, setOn: temp.setOn } : null),
+    [temp?.on, temp?.setOn, isMobile, isLegacyReadOnlyConversation]
+  );
+
   const headerExtraNode = (
     <div className='flex items-center gap-8px'>
       {conversation && (
@@ -347,7 +355,7 @@ const ChatConversation: React.FC<{
       {modelSelector && <div className='shrink-0'>{modelSelector}</div>}
       {/* Desktop: add members to this conversation (two or more continue it as a team). */}
       {conversation &&
-        conversation.type === 'acp' &&
+        isAgentConversationType(conversation.type) &&
         !isMobile &&
         !isLegacyReadOnlyConversation &&
         window.workbarnAPI && (
@@ -361,7 +369,7 @@ const ChatConversation: React.FC<{
             {thread && <AccountFailover thread={thread} />}
           </div>
         )}
-      {conversation && conversation.type === 'acp' && !isMobile && !isLegacyReadOnlyConversation && (
+      {conversation && isAgentConversationType(conversation.type) && !isMobile && !isLegacyReadOnlyConversation && (
         <div className='shrink-0'>
           <AcpRuntimeRestartButton
             conversation_id={conversation.id}
@@ -392,7 +400,9 @@ const ChatConversation: React.FC<{
       <AutoTaskCard rootId={root?.id ?? conversation?.id} />
       <ThreadRerunContext.Provider value={thread?.parts ? thread.rerunFrom : undefined}>
         {/* 「强力搜索」: no-budget research for this conversation, stored on the root; the send box shows the switch. */}
-        <StrongSearchRootContext.Provider value={strongSearchSlot}>{conversationNode}</StrongSearchRootContext.Provider>
+        <StrongSearchRootContext.Provider value={strongSearchSlot}>
+          <TempChatContext.Provider value={tempChatSlot}>{conversationNode}</TempChatContext.Provider>
+        </StrongSearchRootContext.Provider>
       </ThreadRerunContext.Provider>
     </ChatLayout>
   );

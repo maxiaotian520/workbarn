@@ -46,6 +46,8 @@ export type EmbeddedChatProps = {
   withAuto?: boolean;
   /** The start composer offers 「成员」: `create` gets the picked members (`choice.team`) and starts a group chat. */
   withMembers?: boolean;
+  /** Shown in the start composer's header before 「历史」 (e.g. a project picker). */
+  startExtra?: React.ReactNode;
 };
 
 /**
@@ -67,6 +69,7 @@ export default function EmbeddedChat({
   handovers,
   withAuto,
   withMembers,
+  startExtra,
 }: EmbeddedChatProps): React.ReactElement {
   const { t } = useTranslation();
   const { data: assistants } = useSWR('assistants.list', () => ipcBridge.assistants.list.invoke());
@@ -163,7 +166,12 @@ export default function EmbeddedChat({
     <AssistantStart
       agents={agents}
       draftKey={`embedded.${testId}`}
-      headerExtra={historyMenu}
+      headerExtra={
+        <>
+          {startExtra}
+          {historyMenu}
+        </>
+      }
       hint={hint}
       quick={[]}
       placeholder={placeholder}

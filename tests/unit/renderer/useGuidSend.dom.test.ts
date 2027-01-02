@@ -107,6 +107,17 @@ describe('useGuidSend', () => {
     expect(createConversationInvokeMock.mock.calls[1][0].extra.workbarn_strong_search).toBeUndefined();
   });
 
+  it('starts a 「临时聊天」 when it was switched on at the start page', async () => {
+    const on = renderHook(() => useGuidSend({ ...createDeps(), tempChat: true }));
+    await act(async () => {
+      await on.result.current.handleSend();
+    });
+    expect(createConversationInvokeMock.mock.calls[0][0].extra).toMatchObject({
+      workbarn_temp_chat: true,
+      workbarn_temp_part: true,
+    });
+  });
+
   it('passes selected mode into assistant conversation overrides when creating a preset ACP conversation', async () => {
     const deps = createDeps();
     (deps as any).selectedThoughtLevelValue = 'high';

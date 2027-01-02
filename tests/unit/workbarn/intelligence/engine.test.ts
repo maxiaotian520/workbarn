@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Harness, item, judged, pageWith, row } from './harness';
+import { CATALOG } from '@process/services/workbarn/intelligence/sources/catalog';
+import { Collector } from '@process/services/workbarn/intelligence/sources/collect';
 
 const FACT = 'The company released the model today.';
 let h: Harness;
@@ -23,6 +25,69 @@ const versions = (): { version: number; kind: string; status: string }[] =>
   h.store.all('SELECT version, kind, status FROM event_versions ORDER BY event_id, version');
 
 describe('a round', () => {
+  it('collects a quiet robotics paper without requiring promotional keywords, then lists it without a flash', async () => {
+    const source = CATALOG.find((entry) => entry.id === 'arxiv')!;
+    h.store.sourceOk(source.id, '2026-12-30T17:40:00.000Z', { fresh: false });
+    const collector = new Collector(
+      h.store,
+      h.dir,
+      () => h.config,
+      async () => ({
+        status: 'ok',
+        etag: '',
+        lastModified: '',
+        body:
+          '<rss><channel><item><title>Tactile transfer for dexterous manipulation</title>' +
+          '<link>https://arxiv.org/abs/2612.12345</link><description>A measured transfer result using fewer demonstrations.</description>' +
+          '<pubDate>2026-12-30T17:50:00Z</pubDate></item></channel></rss>',
+      }),
+      [source]
+    );
+    expect((await collector.round(() => h.now)).fresh).toBe(1);
+    h.answers.triage = () => ({
+      items: [row(1, { importance: 3, category: 'ai', summary: '预印本报告了触觉迁移实验，尚待独立复现。' })],
+    });
+    await h.engine.sortWaiting();
+    expect(h.reader((reader) => reader.feed({})).events).toMatchObject([
+      { category: 'ai', importance: 3, status: 'single' },
+    ]);
+    // An item that is not analysed in depth still says what to think of it.
+    const [{ id }] = h.reader((reader) => reader.feed({})).events;
+    expect(h.reader((reader) => reader.event(id))!.versions[0]).toMatchObject({ analysis: '看法1', impact: '影响1' });
+    expect(h.sent).toEqual([]);
+  });
+
+  it('gives a small research source a turn behind a flood of other articles, keeping FIFO within each source', () => {
+    const add = (source: string, title: string): void => {
+      h.store.addArticle(source, item('https://example.com/' + title, title), {
+        now: h.now.toISOString(),
+        via: 'poll',
+        state: 'new',
+        delayedMinutes: 0,
+      });
+    };
+    for (let n = 0; n < 120; n++) add('arxiv', 'Paper ' + n);
+    add('nature-genetics', 'An unobtrusive gene-delivery measurement');
+    add('ieee-robotics', 'A new humanoid demonstration');
+    const waiting = h.store.waiting(50);
+    expect(waiting.map((article) => article.source_id)).toContain('nature-genetics');
+    expect(waiting.filter((article) => article.source_id === 'arxiv').map((article) => article.title)).toEqual(
+      Array.from({ length: 48 }, (_, n) => 'Paper ' + n)
+    );
+    expect(h.store.waiting(0)).toEqual([]);
+  });
+
+  it('keeps the experiment details past a long abstract introduction for the sorting model', async () => {
+    const detail = 'A controlled experiment reduced delivery errors by 20 percent.';
+    h.incoming = [
+      { ...item('https://example.com/research', 'Gene delivery'), excerpt: 'Background. '.repeat(45) + detail },
+    ];
+    h.answers.triage = () => ({ items: [] });
+    await h.engine.tick();
+    expect(h.calls[0].input).toContain(detail);
+    expect(versions()).toEqual([]);
+  });
+
   it('asks no model when nothing is new', async () => {
     await h.engine.tick();
     h.later(20);
@@ -38,8 +103,7 @@ describe('a round', () => {
     expect(versions()).toEqual([{ version: 1, kind: 'new', status: 'verified' }]);
     expect(h.sent).toHaveLength(1);
     expect(h.sent[0].subject).toMatch(/^\[Intelligence\] 快讯｜标题 #IN[0-9a-f]{10}$/);
-    for (const part of ['事实', '分析', '推演（还没发生）', '反证和不确定', '与你有关', FACT])
-      expect(h.sent[0].html).toContain(part);
+    for (const part of ['看法', '分析', '影响', '与你有关', '原文']) expect(h.sent[0].html).toContain(part);
     const [event] = h.reader((reader) => reader.feed({})).events;
     expect(event).toMatchObject({ title: '标题', sourceCount: 1, status: 'verified', symbols: ['NVDA'] });
     expect(event.mailedAt).not.toBeNull();
@@ -128,6 +192,47 @@ describe('the same event again', () => {
     expect(h.sent).toHaveLength(2);
     expect(h.sent[1].subject).toContain('新进展｜撤回');
     expect(h.sent[1].html).toContain('有新数字');
+  });
+
+  it('a correction that only one blog supports stays on the page until somebody confirms it', async () => {
+    await major();
+    const claim = 'The context window is larger than first reported.';
+    const answer = (sources: string[]): Record<string, unknown> =>
+      judged(FACT, {
+        corrects: true,
+        what_changed: '上下文更大',
+        change_sources: sources,
+        facts: [
+          {
+            text: '事实',
+            support: [
+              { source: 'S1', quote: claim },
+              { source: 'S2', quote: claim + ' Two people confirmed it.' },
+              { source: 'S2', quote: FACT },
+              { source: 'S3', quote: FACT },
+            ],
+          },
+        ],
+      });
+    h.answers.triage = () => ({ items: [row(1, { event: 'K1' })] });
+    h.later(60);
+    h.incoming = [item('https://openai.com/blog-claim', 'What the model can really do')];
+    h.pages.set('https://openai.com/blog-claim', pageWith(claim));
+    h.answers.analysis = () => answer([]);
+    await h.engine.tick();
+    expect(versions().at(-1)).toEqual({ version: 2, kind: 'correction', status: 'corrected' });
+    expect(h.sent).toHaveLength(1);
+
+    h.later(60);
+    h.incoming = [item('https://openai.com/confirmed', 'The company confirms the larger window')];
+    h.pages.set('https://openai.com/confirmed', pageWith(claim));
+    h.answers.analysis = () => answer(['S1']);
+    await h.engine.tick();
+    expect(h.calls.filter((call) => call.role === 'analysis').at(-1)?.input).toContain(
+      'UNCONFIRMED so far: 上下文更大'
+    );
+    expect(h.sent).toHaveLength(2);
+    expect(h.sent[1].html).toContain('已核实');
   });
 
   it('the analysis can say that nothing changed', async () => {

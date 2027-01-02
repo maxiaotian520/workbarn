@@ -70,6 +70,9 @@ vi.mock('@renderer/pages/conversation/utils/conversationCache', () => ({
 }));
 vi.mock('@renderer/pages/conversation/platforms/acp/AcpChat', async () => {
   // The real send box shows 「强力搜索」 for the conversation its page provides; the fake one does the same.
+  const { default: TempChatSendBoxSwitch } = await vi.importActual<
+    typeof import('@renderer/pages/conversation/components/TempChatSwitch')
+  >('@renderer/pages/conversation/components/TempChatSwitch');
   const { StrongSearchSendBoxSwitch } = await vi.importActual<
     typeof import('@renderer/pages/conversation/components/StrongSearchSwitch')
   >('@renderer/pages/conversation/components/StrongSearchSwitch');
@@ -109,6 +112,7 @@ vi.mock('@renderer/pages/conversation/platforms/acp/AcpChat', async () => {
           </button>
         )}
         <StrongSearchSendBoxSwitch />
+        <TempChatSendBoxSwitch />
       </div>
     ),
   };
@@ -405,6 +409,38 @@ describe('message assistant', () => {
     expect(screen.getByTestId('fake-chat').dataset.merged).toBe('yes');
     expect(screen.getByTestId('fake-timeline').textContent).toBe('Claude Code > Codex CLI');
     expect(stored()).toEqual({ thread: ['chat-1', 'chat-2'], agent: 'a-codex' });
+  });
+
+  it('「临时聊天」: the next message goes to the same agent in a new part without what was said', async () => {
+    localStorage.setItem('workbarn.inbox.assistant', JSON.stringify({ thread: ['chat-1'], agent: 'a-claude' }));
+    hooks.listAssistants.mockResolvedValue([claude, codex]);
+    hooks.catalog.mockResolvedValue({ userServers: [server('s1', 'gmail-me')] });
+    hooks.getConversation.mockImplementation(async (id: string) =>
+      id === 'chat-2'
+        ? conversation('chat-2', 'claude', { workbarn_thread: 'chat-1', workbarn_temp_part: true }, 2)
+        : conversation('chat-1', 'claude')
+    );
+    hooks.messages.mockResolvedValue({
+      items: [{ id: 'm1', type: 'text', position: 'right', created_at: 1, content: { content: 'What is new?' } }],
+    });
+    hooks.create.mockResolvedValue({ id: 'chat-2' });
+    renderAssistant();
+    await waitFor(() => expect(screen.getByTestId('fake-send').textContent).toBe('plain'));
+    const control = await screen.findByTestId('inbox-ai-temp-chat');
+    fireEvent.click(control.querySelector('button[role="switch"]') as Element);
+    await waitFor(() => expect(screen.getByTestId('fake-send').textContent).toBe('handoff'));
+    fireEvent.click(screen.getByTestId('fake-send'));
+    await waitFor(() => expect(hooks.create).toHaveBeenCalledTimes(1));
+    const payload = hooks.create.mock.calls[0][0];
+    expect(payload.assistant.id).toBe('a-claude');
+    expect(payload.extra).toMatchObject({ workbarn_thread: 'chat-1', workbarn_temp_part: true });
+    const first = JSON.parse(sessionStorage.getItem('acp_initial_message_chat-2') ?? '{}').input as string;
+    expect(first.startsWith('Please go on')).toBe(true);
+    // What the page gives every conversation stays; what was said does not.
+    expect(first).toContain('connection gmail-me');
+    expect(first).not.toContain('What is new?');
+    await waitFor(() => expect(screen.getByTestId('fake-chat').textContent).toBe('chat-2'));
+    expect(screen.getByTestId('fake-send').textContent).toBe('plain');
   });
 
   it('the agent taking over starts with the model and effort picked in the header', async () => {

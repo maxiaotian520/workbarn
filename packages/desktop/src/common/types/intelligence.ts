@@ -11,6 +11,21 @@ export function pointsOf(text: string): string[] {
     .map((point) => point.replace(/^[-•] /, '').trim())
     .filter(Boolean);
 }
+
+/** Most characters of one part of an item: an item is a brief, the rest is in the original. */
+export const BRIEF = { summary: 140, take: 110, impact: 90, relevance: 90, change: 90 } as const;
+
+/** The first whole sentences of a text that fit; a first sentence that is too long by itself is cut. */
+export function briefOf(text: string, limit: number): string {
+  const line = pointsOf(text).join(' ');
+  if (line.length <= limit) return line;
+  let brief = '';
+  for (const sentence of line.split(/(?<=[。！？；!?][”"’」』）)]*)(?![”"’」』）)])|(?<=\.\s)/)) {
+    if ((brief + sentence).length > limit) break;
+    brief += sentence;
+  }
+  return brief.trim().replace(/；$/, '。') || line.slice(0, limit - 1) + '…';
+}
 export type IntelCategory = (typeof INTEL_CATEGORIES)[number];
 
 /**
@@ -39,6 +54,9 @@ export type IntelSource = {
   version: number;
 };
 
+/** The deeper judgement behind an item, written after it: not facts, and no advice. */
+export type IntelOutlook = { industry: string; market: string; future: string };
+
 /** One immutable version of an event. A later version never changes an earlier one. */
 export type IntelVersion = {
   version: number;
@@ -63,6 +81,8 @@ export type IntelVersion = {
   importance: number;
   status: IntelStatus;
   confidence: IntelConfidence | null;
+  /** Null until it is written. */
+  outlook: IntelOutlook | null;
   /** Minutes this reached us late because the computer slept or was offline; 0 when on time. */
   delayedMinutes: number;
 };
@@ -210,7 +230,7 @@ export type IntelStatusView = {
   waitingArticles: number;
   events: number;
   articles: number;
-  model: { role: 'triage' | 'search' | 'analysis' | 'report'; used: number; limit: number }[];
+  model: { role: 'triage' | 'search' | 'analysis' | 'outlook' | 'report'; used: number; limit: number }[];
   modelError: string;
   permission: IntelMailPermission | null;
   mails: IntelMail[];

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import type { ImprovementCategory } from '@/common/platformTypes';
+import { LEGACY_WORKBARN_CATEGORY, type ImprovementCategory } from '@/common/platformTypes';
 import { atomicWrite, readJson } from '../memory/io';
 
 /** Created on first use; the renderer shows them translated by id. */
@@ -24,7 +24,7 @@ export class CategoryStore {
   }
   list(): ImprovementCategory[] {
     const saved = readJson<unknown>(this.file, null);
-    if (Array.isArray(saved)) return saved.filter(isCategory);
+    if (Array.isArray(saved)) return saved.filter(isCategory).map(renamed);
     const created = this.now().toISOString();
     const defaults = DEFAULT_CATEGORIES.map((row) => ({ ...row, builtin: true, createdAt: created }));
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
@@ -55,6 +55,10 @@ export class CategoryStore {
     return { category, categories: next };
   }
 }
+
+/** The built-in category saved under its old name and id is shown, and found, under the present ones. */
+const renamed = (row: ImprovementCategory): ImprovementCategory =>
+  row.id === LEGACY_WORKBARN_CATEGORY ? { ...row, ...DEFAULT_CATEGORIES[0] } : row;
 
 function isCategory(value: unknown): value is ImprovementCategory {
   if (!value || typeof value !== 'object') return false;

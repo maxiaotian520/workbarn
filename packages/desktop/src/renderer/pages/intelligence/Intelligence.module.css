@@ -199,6 +199,13 @@
   padding-inline-start: 14px;
 }
 
+.outlook {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px 14px 0;
+}
+
 .rowTitle {
   color: var(--color-text-1);
   font-size: 14px;
@@ -291,43 +298,12 @@
   line-height: 1.6;
 }
 
-/* Facts, analysis and projection must never be mistaken for each other: own colour, own line, own explanation. */
+/* What a later version added or took back. */
 .block {
   padding: 12px 14px;
   border-inline-start: 4px solid var(--color-border-3);
   border-radius: 6px;
   background: var(--color-fill-1);
-}
-
-.blockHint {
-  margin-bottom: 6px;
-  color: var(--color-text-3);
-  font-size: 12px;
-}
-
-.facts {
-  border-inline-start-color: rgb(var(--success-6));
-}
-
-.facts .blockTitle {
-  color: rgb(var(--success-6));
-}
-
-.analysis {
-  border-inline-start-color: rgb(var(--primary-6));
-}
-
-.analysis .blockTitle {
-  color: rgb(var(--primary-6));
-}
-
-.projection {
-  border-inline-start-color: rgb(var(--warning-6));
-  border-inline-start-style: dashed;
-}
-
-.projection .blockTitle {
-  color: rgb(var(--warning-6));
 }
 
 .correction {
@@ -336,10 +312,6 @@
 
 .correction .blockTitle {
   color: rgb(var(--danger-6));
-}
-
-.change {
-  border-inline-start-color: var(--color-border-4);
 }
 
 .bullets {
@@ -352,8 +324,7 @@
 }
 
 /* Text buttons inside running text: no button frame, long titles wrap. */
-.link:global(.arco-btn),
-.cite:global(.arco-btn) {
+.link:global(.arco-btn) {
   height: auto;
   padding: 0 2px;
   line-height: 1.5;
@@ -365,22 +336,6 @@
   text-align: start;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-
-.sourceHighlighted {
-  border-color: rgb(var(--primary-6));
-  background: rgb(var(--primary-1));
-}
-
-.quote {
-  margin: 6px 0 0;
-  padding-inline-start: 10px;
-  border-inline-start: 2px solid var(--color-border-3);
-  color: var(--color-text-2);
-  font-size: 13px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 
 .timeline {

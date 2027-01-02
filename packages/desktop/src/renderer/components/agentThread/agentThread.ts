@@ -1,6 +1,12 @@
 import { ipcBridge } from '@/common';
 import type { TMessage } from '@/common/chat/chatLib';
-import { buildTranscriptHint, continueWith, HANDOFF_CHARS, SWITCH_INTRO } from '@/common/chat/agentHandOff';
+import {
+  buildTranscriptHint,
+  continueWith,
+  HANDOFF_CHARS,
+  SWITCH_INTRO,
+  TEMP_ENDED_INTRO,
+} from '@/common/chat/agentHandOff';
 import { WORKBARN_CONTEXT_END, WORKBARN_CONTEXT_START } from '@/common/platformTypes';
 import type { TChatConversation } from '@/common/config/storage';
 import { assistantRuntimeKey, type Assistant } from '@/common/types/agent/assistantTypes';
@@ -110,8 +116,8 @@ export function visibleTurns(
 }
 
 /** The earlier turns of a conversation, oldest first, for the agent that takes over. */
-export function threadTranscript(pages: TMessage[][], partIds: string[] = []): string {
-  return buildTranscriptHint(visibleTurns(pages, partIds), HANDOFF_CHARS, SWITCH_INTRO);
+export function threadTranscript(pages: TMessage[][], partIds: string[] = [], intro = SWITCH_INTRO): string {
+  return buildTranscriptHint(visibleTurns(pages, partIds), HANDOFF_CHARS, intro);
 }
 
 export const EDIT_RERUN_INTRO =
@@ -142,8 +148,8 @@ const rawTextOf = (row: TMessage): string =>
  * repeat the markers). Undefined when the message carries none.
  */
 export function handOffBlockOf(text: string): string | undefined {
-  // An agent switch and an "edit and re-run" both start their part with the earlier conversation.
-  const intro = [SWITCH_INTRO, EDIT_RERUN_INTRO]
+  // An agent switch, the end of a temporary chat and an "edit and re-run" start their part with the earlier conversation.
+  const intro = [SWITCH_INTRO, TEMP_ENDED_INTRO, EDIT_RERUN_INTRO]
     .map((marker) => text.indexOf(marker))
     .filter((at) => at >= 0)
     .reduce((first, at) => Math.min(first, at), Number.MAX_SAFE_INTEGER);

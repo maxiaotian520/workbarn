@@ -152,7 +152,7 @@ export class AutoWorkers {
       ...(origin.project ? { project: origin.project } : {}),
       title,
       brand: input.brand,
-      // Temporary Codex rule: a worker part is never trivial, so a blocked or pre-6.1 Codex model becomes gpt-6.1-sol.
+      // Temporary Codex rule: a worker part is never trivial, so a blocked or pre-6.1 Codex model becomes the main one.
       model:
         input.brand === 'codex'
           ? (enforceCodexModel(input.model.trim(), 'moderate', []) ?? input.model.trim())

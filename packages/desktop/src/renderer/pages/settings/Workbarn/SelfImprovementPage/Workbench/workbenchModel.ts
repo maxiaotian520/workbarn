@@ -1,4 +1,5 @@
 import type { TChatConversation } from '@/common/config/storage';
+import { LEGACY_WORKBARN_CATEGORY } from '@/common/platformTypes';
 import type { ImprovementCategory, ImprovementInfo, MaintenanceFinding, PlatformAction } from '@/common/platformTypes';
 import { linkedTeamIdOf } from '@/renderer/pages/conversation/GroupedHistory/utils/linkedTeam';
 
@@ -19,7 +20,9 @@ export const categoryLabel = (category: ImprovementCategory, t: (key: string) =>
 
 export const improvementCategoryOf = (row: TChatConversation): string | undefined => {
   const value = (row.extra as { workbarn_improvement?: unknown } | undefined)?.workbarn_improvement;
-  return typeof value === 'string' && value ? value : undefined;
+  if (typeof value !== 'string' || !value) return undefined;
+  // Conversations filed before the rename to Workbarn belong to the same category.
+  return value === LEGACY_WORKBARN_CATEGORY ? FIX_CATEGORY : value;
 };
 
 /** The team a conversation is a member of. */

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { MaintenanceFinding } from '@/common/platformTypes';
+import { DEFAULT_CODEX_EFFORT, DEFAULT_CODEX_MODEL, type MaintenanceFinding } from '@/common/platformTypes';
 import { atomicWrite, readJson } from '../../memory/io';
 import { findingId, findingsSchema, sanitizeFindings } from '../maintenance/steps';
 import { collectDay, pickTurns, type AuditDay, type AuditTurn } from './collect';
@@ -58,7 +58,11 @@ export type RoutingAuditDeps = {
   random?: () => number;
 };
 
-export const DEFAULT_REVIEWER: AuditReviewer = { engine: 'codex', model: 'gpt-6.1-sol', effort: 'medium' };
+export const DEFAULT_REVIEWER: AuditReviewer = {
+  engine: 'codex',
+  model: DEFAULT_CODEX_MODEL,
+  effort: DEFAULT_CODEX_EFFORT,
+};
 /** The audit runs for about half a year; the user reviews whether to keep it at three months. */
 export const AUDIT_DAYS = 182;
 export const CHECKPOINT_DAYS = 91;

@@ -5,6 +5,7 @@ import { isSideQuestionSupported } from '@/common/chat/sideQuestion';
 import { parseError, uuid } from '@/common/utils';
 import AgentModeSelector from '@/renderer/components/agent/AgentModeSelector';
 import { permissionLabel } from '@/renderer/components/agent/permissionLevels';
+import TempChatSendBoxSwitch from '@/renderer/pages/conversation/components/TempChatSwitch';
 import { StrongSearchSendBoxSwitch } from '@/renderer/pages/conversation/components/StrongSearchSwitch';
 import ContextUsageIndicator from '@/renderer/components/agent/ContextUsageIndicator';
 import CommandQueuePanel from '@/renderer/components/chat/CommandQueuePanel';
@@ -1096,8 +1097,9 @@ Please check your local CLI tool authentication status`,
           />
         }
         rightTools={
-          <div className='flex items-center gap-8px min-w-0'>
-            {/* 「强力搜索」 of the conversation or team around this send box. */}
+          <div className='flex flex-wrap items-center justify-end gap-8px min-w-0'>
+            {/* 「临时聊天」 and 「强力搜索」 of the conversation or team around this send box. */}
+            <TempChatSendBoxSwitch />
             <StrongSearchSendBoxSwitch />
             {showModeSelector && (
               <AgentModeSelector

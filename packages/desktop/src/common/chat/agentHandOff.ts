@@ -16,6 +16,44 @@ export const SWITCH_INTRO =
   'You are taking over this conversation from another AI agent; the user switched agents but it is the same ' +
   'conversation. Below is the conversation so far, for context only. Continue from it and answer my message above:';
 
+/** Said instead when 「临时聊天」 was switched off: the same agent goes on, in a session that again knows everything. */
+export const TEMP_ENDED_INTRO =
+  'The user switched 「临时聊天」 (temporary chat) off. This is the same conversation going on in a new session, with ' +
+  'Workbarn memory again. Below is the conversation so far, for context only. Continue from it and answer my message above:';
+
+/** 「临时聊天」 as the user set it; kept on the conversation the user sees (its root). */
+export const TEMP_CHAT_KEY = 'workbarn_temp_chat';
+/**
+ * On one backend conversation: its agent session began without the earlier conversation. The main process attaches no
+ * memory to its messages and does not write them to memory.
+ */
+export const TEMP_PART_KEY = 'workbarn_temp_part';
+/** What a conversation is created with when 「临时聊天」 is on before its first message. */
+export const TEMP_CHAT_START = { [TEMP_CHAT_KEY]: true, [TEMP_PART_KEY]: true };
+
+type WithExtra = { extra?: unknown } | null | undefined;
+const extraOf = (row: WithExtra): Record<string, unknown> => (row?.extra ?? {}) as Record<string, unknown>;
+
+/** Whether this backend conversation is a temporary one. */
+export const isTempPart = (row: WithExtra): boolean => extraOf(row)[TEMP_PART_KEY] === true;
+
+/** Whether 「临时聊天」 is on for a conversation (read from its root). A copy of a temporary part starts as one. */
+export const isTempChat = (row: WithExtra): boolean => {
+  const value = extraOf(row)[TEMP_CHAT_KEY];
+  return typeof value === 'boolean' ? value : isTempPart(row);
+};
+
+/**
+ * The parts whose turns the next part is told about: all of them, or, while 「临时聊天」 is on, only the temporary ones
+ * at the end (none when the temporary chat is just beginning).
+ */
+export function partsToHandOver<T>(parts: T[], temp: boolean, rowOf: (part: T) => WithExtra): T[] {
+  if (!temp) return parts;
+  let from = parts.length;
+  while (from > 0 && isTempPart(rowOf(parts[from - 1]))) from--;
+  return parts.slice(from);
+}
+
 /**
  * The visible text plus a hidden block for the CLI. The block uses the project-memory markers,
  * so the chat shows only `text` while the agent still receives the instructions.
@@ -73,6 +111,9 @@ const PER_PART_KEYS = new Set([
   'workbarn_auto_rule',
   // 「强力搜索」 is a setting of the conversation (its root); parts follow it through `workbarn_thread`.
   'workbarn_strong_search',
+  // 「临时聊天」: the choice is the root's; whether a part is temporary is decided when it is created.
+  TEMP_CHAT_KEY,
+  TEMP_PART_KEY,
 ]);
 /** Workbarn's own memory server is attached by Workbarn to every new part; it is not carried. */
 const MEMORY_SERVER = 'workbarn_project_memory';

@@ -65,6 +65,14 @@
     "taskDone": "Görev bitti"
   },
   "page": {
+    "chat": {
+      "title": "Zamanlanmış görevler sohbeti",
+      "hint": "Ne yapılacağını ve ne zaman yapılacağını söyleyin. Görev oluşturulur ve yukarıdaki listede görünür. Görevleri buradan değiştirebilir veya duraklatabilirsiniz.",
+      "placeholder": "Örneğin: her iş günü saat 09.00’da okunmamış e-postalarımı özetle",
+      "project": "Proje (isteğe bağlı)",
+      "collapse": "Daralt",
+      "expand": "Genişlet"
+    },
     "newTask": "Yeni görev",
     "createViaChat": "Sohbetle oluştur",
     "createManually": "Manuel oluştur",

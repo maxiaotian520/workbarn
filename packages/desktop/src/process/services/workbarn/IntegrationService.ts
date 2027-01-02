@@ -4,7 +4,7 @@ import { assertEditableChanges, canDeleteSource, isGovernancePath } from './impr
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import type { ExecutionSelection, PlatformState, UpdateFeature } from '@/common/platformTypes';
-import { executionSelection } from '@/common/platformTypes';
+import { DEFAULT_CODEX_EFFORT, DEFAULT_CODEX_MODEL, executionSelection } from '@/common/platformTypes';
 import type { StateStore } from './stateStore';
 import { applyAnalysis, validateSelection } from './updatePolicy';
 import { cliEnvironment, inside, runCommand } from './processTools';
@@ -142,10 +142,10 @@ export class IntegrationService {
       const args = [
         'exec',
         '--ignore-user-config',
-        ...(selection.model || this.store.read().settings.codexModel
-          ? ['--model', selection.model || this.store.read().settings.codexModel!]
-          : []),
-        ...(selection.effort ? ['-c', 'model_reasoning_effort=' + JSON.stringify(selection.effort)] : []),
+        '--model',
+        selection.model || this.store.read().settings.codexModel || DEFAULT_CODEX_MODEL,
+        '-c',
+        'model_reasoning_effort=' + JSON.stringify(selection.effort || DEFAULT_CODEX_EFFORT),
         '--sandbox',
         readonly ? 'read-only' : 'workspace-write',
         '--ephemeral',

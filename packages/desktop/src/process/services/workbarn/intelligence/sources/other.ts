@@ -39,7 +39,13 @@ export function parsePapers(json: string): RawItem[] {
       {
         url: doi ? 'https://doi.org/' + doi : `https://europepmc.org/article/${text('source', 10)}/${id}`,
         title,
-        excerpt: [plainText(String(journal ?? ''), 120), text('abstractText', 1500)].filter(Boolean).join('. '),
+        excerpt: [
+          row.source === 'PPR' ? 'Preprint (not peer-reviewed)' : '',
+          plainText(String(journal ?? ''), 120),
+          text('abstractText', 1500),
+        ]
+          .filter(Boolean)
+          .join('. '),
         publishedAt: isoDate(text('firstPublicationDate', 30)),
       },
     ];

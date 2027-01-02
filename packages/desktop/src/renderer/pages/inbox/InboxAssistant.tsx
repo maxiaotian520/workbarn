@@ -12,7 +12,13 @@ import { assistantRuntimeKey, type Assistant } from '@/common/types/agent/assist
 import AcpModelSelector from '@/renderer/components/agent/AcpModelSelector';
 import SharedAgentSwitch from '@/renderer/components/agentThread/AgentSwitch';
 import AutoReasonTag from '@/renderer/components/agentThread/AutoReasonTag';
-import { AUTO_AGENT_ID, adoptAutoDecision } from '@/renderer/components/agentThread/autoAgent';
+import {
+  AUTO_AGENT_ID,
+  adoptAutoDecision,
+  autoSendOr,
+  restartOf,
+  type HandOffChoice,
+} from '@/renderer/components/agentThread/autoAgent';
 import useThreadAuto from '@/renderer/components/agentThread/useThreadAuto';
 import NextAgentSettings, { type HandOffSettings } from '@/renderer/components/agentThread/NextAgentSettings';
 import ThreadTimeline from '@/renderer/components/agentThread/ThreadTimeline';
@@ -24,12 +30,15 @@ import {
   threadTranscript,
   type Part,
 } from '@/renderer/components/agentThread/agentThread';
+import { partsToHandOver, TEMP_PART_KEY } from '@/common/chat/agentHandOff';
 import { inboxContext } from '@/common/chat/mailPrompt';
 import { buildEditedInput } from '@/renderer/hooks/editResend/editedTurns';
 import { ensureBackendMcpCatalog, toSessionMcpServer } from '@/renderer/hooks/mcp/catalog';
 import AcpChat from '@renderer/pages/conversation/platforms/acp/AcpChat';
 import { useActiveLease } from '@renderer/pages/conversation/hooks/useActiveLease';
 import { getConversationOrNull } from '@renderer/pages/conversation/utils/conversationCache';
+import { TempChatContext } from '@renderer/pages/conversation/components/TempChatSwitch';
+import useTempChat, { type TempChat } from '@renderer/pages/conversation/hooks/useTempChat';
 import { StrongSearchRootContext } from '@renderer/pages/conversation/components/StrongSearchSwitch';
 import AssistantStart, {
   agentLabel,
@@ -245,6 +254,8 @@ function ThreadSurface({
   auto,
   autoSend,
   prepareAuto,
+  temp,
+  onRestart,
 }: {
   parts: Part[];
   agents: Assistant[];
@@ -263,6 +274,10 @@ function ThreadSurface({
   autoSend: (payload: { input: string; files: ChatFileRef[] }) => Promise<boolean | string>;
   /** The send box draft changed: Auto prepares its decision in the background. */
   prepareAuto?: (draft: string) => void;
+  /** 「临时聊天」 of this conversation. */
+  temp: TempChat;
+  /** Set after it was switched: the next message goes on with the same agent in a new part. */
+  onRestart?: (payload: { input: string; files: ChatFileRef[] }) => Promise<void>;
 }): React.ReactElement {
   const { t } = useTranslation();
   const last = parts[parts.length - 1];
@@ -272,6 +287,11 @@ function ThreadSurface({
   const next = !auto && chosen && chosen.id !== lastOwner?.id ? chosen : undefined;
   const root = parts[0].conversation;
   const strongSearchSlot = useMemo(() => ({ root, testId: 'inbox-ai-strong-search' }), [root]);
+  const { on: tempOn, setOn: setTempOn } = temp;
+  const tempChatSlot = useMemo(
+    () => (lastOwner ? { on: tempOn, setOn: setTempOn, testId: 'inbox-ai-temp-chat' } : null),
+    [lastOwner, tempOn, setTempOn]
+  );
   return (
     <div className={styles.aiChat} data-testid='inbox-ai-chat'>
       <div className={styles.aiChatHeader}>
@@ -308,18 +328,20 @@ function ThreadSurface({
         </span>
       </div>
       <div className={styles.aiChatBody}>
-        {/* 「强力搜索」 sits in the send box, as in the chat window. */}
+        {/* 「强力搜索」 and 「临时聊天」 sit in the send box, as in the chat window. */}
         <StrongSearchRootContext.Provider value={strongSearchSlot}>
-          <AcpChat
-            key={last.id}
-            conversation_id={last.id}
-            workspace={extra.workspace}
-            backend={last.backend}
-            messageSlot={parts.length > 1 ? <ThreadTimeline parts={parts} /> : undefined}
-            teamSendMessage={next ? ({ input }) => onHandOff(next, input) : undefined}
-            beforeSend={auto ? autoSend : undefined}
-            onDraftChange={auto ? prepareAuto : undefined}
-          />
+          <TempChatContext.Provider value={tempChatSlot}>
+            <AcpChat
+              key={last.id}
+              conversation_id={last.id}
+              workspace={extra.workspace}
+              backend={last.backend}
+              messageSlot={parts.length > 1 ? <ThreadTimeline parts={parts} /> : undefined}
+              teamSendMessage={next ? ({ input }) => onHandOff(next, input) : auto ? undefined : onRestart}
+              beforeSend={auto ? autoSend : undefined}
+              onDraftChange={auto ? prepareAuto : undefined}
+            />
+          </TempChatContext.Provider>
         </StrongSearchRootContext.Provider>
       </div>
     </div>
@@ -401,6 +423,7 @@ export default function InboxAssistant({
     return found.filter((row): row is TChatConversation => Boolean(row)).map(partOf);
   });
   const chosen = agents.find((row) => row.id === state.agent);
+  const temp = useTempChat(parts?.[0]?.conversation);
 
   /** A new backend conversation for `assistant` with the mailbox connections, opened with `input`. */
   const createPart = async (
@@ -474,24 +497,22 @@ export default function InboxAssistant({
   };
 
   /** The chosen agent takes over: it gets the conversation so far (hidden in the chat) with the user's message. */
-  const handOff = async (
-    assistant: Assistant,
-    input: string,
-    auto?: { files: ChatFileRef[]; settings: HandOffSettings; extra: Record<string, unknown> }
-  ): Promise<void> => {
+  const handOff = async (assistant: Assistant, input: string, auto?: HandOffChoice): Promise<void> => {
     if (!parts?.length) return;
-    const pages = await threadPages(parts);
+    const handed = partsToHandOver(parts, temp.on, (part) => part.conversation);
+    const said = handed.length ? threadTranscript(await threadPages(handed)) : '';
     const { model, thoughtLevel } = auto?.settings ?? nextSettings ?? (await handOffSettings(assistant));
     const id = await createPart(
       assistant,
-      buildEditedInput(input, `${inboxContext(accounts, messages)}\n\n${threadTranscript(pages)}`),
+      buildEditedInput(input, [inboxContext(accounts, messages), said].filter(Boolean).join('\n\n')),
       {
         name: parts[0].conversation.name,
         model,
         thoughtLevel,
         root: parts[0].id,
+        mode: auto?.mode,
         files: auto?.files,
-        extra: auto?.extra,
+        extra: { ...(temp.on ? { [TEMP_PART_KEY]: true } : {}), ...auto?.extra },
       }
     );
     setNextSettings(undefined);
@@ -505,6 +526,8 @@ export default function InboxAssistant({
     handOff: (target, { input, files, settings, extra }) => handOff(target, input, { files, settings, extra }),
     onNoted: () => void reloadParts(),
   });
+
+  const restart = restartOf(parts, agents, temp.on, handOff);
 
   const history = <ChatHistory currentId={state.thread[0] ?? null} onOpen={reopen} />;
 
@@ -524,8 +547,10 @@ export default function InboxAssistant({
           nextSettings={nextSettings}
           onNextSettings={setNextSettings}
           auto={thread.auto}
-          autoSend={thread.autoSend}
+          autoSend={autoSendOr(thread.autoSend, restart)}
           prepareAuto={thread.prepareAuto}
+          temp={temp}
+          onRestart={restart}
         />
       </ConversationOpenContext.Provider>
     );

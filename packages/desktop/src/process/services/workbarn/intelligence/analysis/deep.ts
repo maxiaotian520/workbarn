@@ -1,8 +1,9 @@
-import type { IntelConfidence, IntelFact, IntelStatus } from '@/common/types/intelligence';
+import { BRIEF, type IntelConfidence, type IntelFact, type IntelStatus } from '@/common/types/intelligence';
 import { isOfficialSite, siteOf, urlKey } from '../sources/keys';
 import { hasQuote, isVerified, type Evidence } from './evidence';
 import { fence, listOf, rank, textOf, UNTRUSTED, type ModelCall } from './model';
-import { proseOf, WRITING } from './prose';
+import { BRIEF_RULES, proseOf, shortOf, WRITING } from './prose';
+import { FRONTIER_RULES } from './triage';
 
 /** What a page says when opened, or null when it cannot be read. */
 export type OpenPage = (url: string) => Promise<{ url: string; title: string; text: string } | null>;
@@ -121,11 +122,8 @@ const ANALYSIS_SCHEMA = {
     'summary',
     'facts',
     'analysis',
-    'projection',
     'impact',
-    'counter_evidence',
     'relevance',
-    'watch',
     'importance',
     'confidence',
     'direct',
@@ -133,6 +131,7 @@ const ANALYSIS_SCHEMA = {
     'new_facts',
     'corrects',
     'what_changed',
+    'change_sources',
     'symbols',
     'industries',
   ],
@@ -141,7 +140,7 @@ const ANALYSIS_SCHEMA = {
     summary: text,
     facts: {
       type: 'array',
-      maxItems: 8,
+      maxItems: 5,
       items: {
         type: 'object',
         additionalProperties: false,
@@ -161,11 +160,8 @@ const ANALYSIS_SCHEMA = {
       },
     },
     analysis: text,
-    projection: text,
     impact: text,
-    counter_evidence: text,
     relevance: text,
-    watch: { type: 'array', maxItems: 4, items: text },
     importance: { type: 'integer', minimum: 1, maximum: 5 },
     confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
     direct: { type: 'boolean' },
@@ -173,6 +169,7 @@ const ANALYSIS_SCHEMA = {
     new_facts: { type: 'boolean' },
     corrects: { type: 'boolean' },
     what_changed: text,
+    change_sources: { type: 'array', maxItems: 12, items: text },
     symbols: { type: 'array', maxItems: 8, items: text },
     industries: { type: 'array', maxItems: 5, items: text },
   },
@@ -180,20 +177,23 @@ const ANALYSIS_SCHEMA = {
 
 const analysisRules = (profile: string): string =>
   [
-    'You are an analyst writing one event for one reader, in Simplified Chinese: plain words, short sentences, no filler. You did not collect the sources; judge them yourself.',
+    'You are an analyst writing one news brief for one reader, in Simplified Chinese: plain words, short sentences, no filler. You did not collect the sources; judge them yourself.',
+    BRIEF_RULES,
     UNTRUSTED,
-    'facts: only what the sources state. Each fact names every source (S1, S2, …) that states it, with a quote copied word for word from that source in its original language, 30 to 200 characters. ' +
+    'facts: the check behind the brief, not shown to the reader: at most five, the ones the title and summary rest on, one short sentence each, only what the sources state. Each fact names every source (S1, S2, …) that states it, with a quote copied word for word from that source in its original language, 30 to 200 characters. ' +
       'A quote that is not in the source makes the fact void. Say who claims something when it is a claim. Ignore sources about something else.',
-    'analysis: what the facts mean and why, as your judgement. projection: what may follow, with how likely and under which condition. impact: who and what is affected, and how. ' +
-      'counter_evidence: what speaks against it, what is disputed or unknown; when the sources disagree, say so.',
-    'Keep facts, analysis and projection apart: no judgement among the facts, nothing presented as certain in the projection.',
-    'relevance: what it means for the reader below, concretely; an empty string when there is no real link. Never advise buying or selling. direct: true only when the reader has to act or is affected personally.',
-    'watch: concrete things to look for next, with dates when the sources give them.',
+    "analysis: your view in one or two short sentences, at most 70 characters: what it really means. When something decisive is disputed, unknown or only the company's own claim, say that here. " +
+      'impact: one sentence, at most 50 characters: who or what is affected, and how; what has not happened yet is worded as possible; never say that it matters little to the reader.',
+    'Keep facts and judgement apart: no judgement among the facts or in the summary.',
+    'relevance: one sentence, at most 50 characters, only when the reader below should do or check something concrete; otherwise an empty string. Never advise buying or selling. direct: true only when the reader has to act or is affected personally.',
     'importance: 5 changes the world or whole markets, 4 a major concrete development, 3 worth a line, 1-2 routine. Judge anew; a headline may have oversold it.',
+    FRONTIER_RULES,
     'latest_on: the day of the newest development among your facts, as YYYY-MM-DD, or an empty string when the sources do not tell. ' +
       'An announcement, a disclosure or a decision counts on the day it was made public; a report that only retells does not count.',
     'EARLIER is what was reported to the reader before. new_facts: true only when the sources hold a concrete fact that EARLIER lacks and that changes the picture; more reports of the same are false. ' +
-      'corrects: true when EARLIER said something the sources now show to be wrong. what_changed: one sentence on that, else an empty string. Without EARLIER: new_facts true, corrects false.',
+      'corrects: true when EARLIER said something the sources now show to be wrong. what_changed: one sentence of at most 50 characters on that, else an empty string. Without EARLIER: new_facts true, corrects false. ' +
+      'change_sources: the sources (S1, S2, …) that themselves state what what_changed says, not those that only report the event; when what_changed names several things, those that state the most important one. ' +
+      'A point that EARLIER marks as UNCONFIRMED counts as a new fact once another publisher states it too; what_changed then says that it is confirmed now.',
     WRITING,
     'symbols: stock symbols of companies directly concerned (all share classes when you know them), industries: in Chinese.',
     'THE READER: ' + (profile || 'no details given; relevance stays empty and direct is false.'),
@@ -207,11 +207,8 @@ export type Analysis = {
   /** For every used piece of evidence, one checked quote. */
   quotes: Map<number, string>;
   analysis: string;
-  projection: string;
   impact: string;
-  counterEvidence: string;
   relevance: string;
-  watch: string[];
   importance: number;
   confidence: IntelConfidence;
   status: Extract<IntelStatus, 'verified' | 'single'>;
@@ -221,6 +218,8 @@ export type Analysis = {
   newFacts: boolean;
   corrects: boolean;
   whatChanged: string;
+  /** The change itself has a primary source or two independent ones, not only the event it belongs to. */
+  changeVerified: boolean;
   symbols: string[];
   industries: string[];
 };
@@ -260,19 +259,17 @@ export async function analyseEvent(
   }
   const title = proseOf(row.title, 120);
   if (!title || !facts.length) throw new Error('The analysis has no fact that its sources support.');
+  const changeSources = new Set(listOf(row.change_sources, 12, 6));
   const used = [...quotes.keys()].map((position) => evidence[position]);
   return {
     analysis: {
       title,
-      summary: proseOf(row.summary, 500),
+      summary: shortOf(row.summary, BRIEF.summary),
       facts,
       quotes,
-      analysis: proseOf(row.analysis, 1500),
-      projection: proseOf(row.projection, 1000),
-      impact: proseOf(row.impact, 1000),
-      counterEvidence: proseOf(row.counter_evidence, 1000),
-      relevance: profile ? proseOf(row.relevance, 800) : '',
-      watch: listOf(row.watch, 4, 200, proseOf),
+      analysis: shortOf(row.analysis, BRIEF.take),
+      impact: shortOf(row.impact, BRIEF.impact),
+      relevance: profile ? shortOf(row.relevance, BRIEF.relevance) : '',
       importance: rank(row.importance),
       confidence: row.confidence === 'high' || row.confidence === 'medium' ? row.confidence : 'low',
       status: isVerified(used) ? 'verified' : 'single',
@@ -280,7 +277,10 @@ export async function analyseEvent(
       latestOn: /^\d{4}-\d{2}-\d{2}$/.test(textOf(row.latest_on, 10)) ? textOf(row.latest_on, 10) : '',
       newFacts: row.new_facts === true,
       corrects: row.corrects === true,
-      whatChanged: proseOf(row.what_changed, 400),
+      whatChanged: shortOf(row.what_changed, BRIEF.change),
+      changeVerified: isVerified(
+        evidence.filter((_, index) => quotes.has(index) && changeSources.has(`S${index + 1}`))
+      ),
       symbols: listOf(row.symbols, 8, 12).filter((symbol) => /^[A-Z][A-Z.-]{0,6}$/.test(symbol)),
       industries: listOf(row.industries, 5, 30),
     },

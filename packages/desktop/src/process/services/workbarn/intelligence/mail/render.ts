@@ -1,4 +1,11 @@
-import { pointsOf, type IntelReport, type IntelSource, type IntelVersion } from '@/common/types/intelligence';
+import {
+  BRIEF,
+  briefOf,
+  pointsOf,
+  type IntelReport,
+  type IntelSource,
+  type IntelVersion,
+} from '@/common/types/intelligence';
 import { wallTime } from '../clock';
 import { DAILY_PREFIX, SUBJECT_PREFIX } from './gate';
 
@@ -38,6 +45,8 @@ export const CATEGORY_NAMES: Record<string, string> = {
   business: '商业',
   cyber: '网络安全',
 };
+/** Originals named under one item. */
+const ORIGINALS = 3;
 const KIND = { new: '新事件', update: '新进展', correction: '更正' };
 export const lateText = (minutes: number): string =>
   minutes < 60 ? `迟到 ${minutes} 分钟` : `迟到约 ${Math.round(minutes / 60)} 小时`;
@@ -66,7 +75,8 @@ export function flashMail(events: FlashEvent[], ref: string, timeZone: string): 
     for (const fact of version.facts) for (const id of fact.sources) if (!used.has(id)) used.set(id, used.size + 1);
     const listed = sources
       .filter((source) => used.has(source.id))
-      .toSorted((a, b) => used.get(a.id)! - used.get(b.id)!);
+      .toSorted((a, b) => Number(b.official) - Number(a.official) || used.get(a.id)! - used.get(b.id)!)
+      .slice(0, ORIGINALS);
     const status = version.status === 'single' ? '单一来源' : '已核实';
     const tags = [
       KIND[firstMail ? 'new' : version.kind],
@@ -75,7 +85,6 @@ export function flashMail(events: FlashEvent[], ref: string, timeZone: string): 
       ...symbols,
       ...(version.delayedMinutes ? [lateText(version.delayedMinutes) + '（电脑离线或休眠后补收）'] : []),
     ];
-    const marks = (ids: number[]): string => ids.map((id) => used.get(id)).join(',');
     html.push(
       `<h1 style="margin:22px 0 6px;font-size:21px;line-height:1.4;color:#1f2328">${escape(version.title)}</h1>`,
       `<p style="${SMALL}">${escape(tags.join(' · '))}</p>`,
@@ -84,30 +93,18 @@ export function flashMail(events: FlashEvent[], ref: string, timeZone: string): 
     text.push(version.title, tags.join(' · '), '', version.summary);
     const section = (name: string, body: string | string[]): void => addSection(html, text, name, body);
     if (!firstMail) section('这次改了什么', version.whatChanged);
-    html.push(
-      `<p style="${H}">事实</p>` +
-        list(
-          version.facts.map(
-            (fact) => `${escape(fact.text)} <span style="color:#59636e">[${marks(fact.sources)}]</span>`
-          )
-        )
-    );
-    text.push('', '事实', ...version.facts.map((fact) => `- ${fact.text} [${marks(fact.sources)}]`));
-    section('分析', version.analysis);
-    section('推演（还没发生）', version.projection);
-    section('影响', version.impact);
-    section('反证和不确定', version.counterEvidence);
+    section('看法', briefOf(version.analysis, BRIEF.take));
+    section('影响', briefOf(version.impact, BRIEF.impact));
     section('与你有关', version.relevance);
-    section('接下来看什么', version.watch);
-    html.push(`<p style="${H}">来源</p>`);
-    text.push('', '来源');
-    listed.forEach((source, index) => {
+    html.push(`<p style="${H}">原文</p>`);
+    text.push('', '原文');
+    for (const source of listed) {
       const time = source.publishedAt ? wallTime(new Date(source.publishedAt), timeZone) : '未注明时间';
       html.push(
-        `<p style="${SMALL}">[${index + 1}] ${link(source.url, source.publisher + '：' + source.title)}（${time}）<br>“${escape(oneLine(source.quote, 220))}”</p>`
+        `<p style="${SMALL}">${link(source.url, source.publisher + '：' + oneLine(source.title, 120))}（${time}）</p>`
       );
-      text.push(`[${index + 1}] ${source.publisher}：${source.title}（${time}） ${source.url}`);
-    });
+      text.push(`${source.publisher}：${oneLine(source.title, 120)}（${time}） ${source.url}`);
+    }
     const seen = wallTime(new Date(firstVisibleAt), timeZone);
     html.push(`<p style="${SMALL}">首次收到 ${seen}</p>`);
     text.push(`首次收到 ${seen}`, '', '--------', '');

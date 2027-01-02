@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CLI_ACCOUNT_ENV, type CliEngine } from '@/common/platformTypes';
+import { CLI_ACCOUNT_ENV, DEFAULT_CODEX_EFFORT, DEFAULT_CODEX_MODEL, type CliEngine } from '@/common/platformTypes';
 
 /**
  * Workbarn's own Claude Code / Codex folders. With them, the conversations, history and the CLIs' own memories
@@ -61,12 +61,30 @@ function copyFresh(source: string, target: string): void {
   fs.utimesSync(target, stat.atime, stat.mtime);
 }
 
+/**
+ * A Codex `config.toml` with Workbarn's default model and effort at the top level (user decision 2027-01-01). The user's
+ * own `~/.codex/config.toml` keeps whatever it says; settings under a `[section]` stay as they are.
+ */
+export function withCodexDefaults(content: string): string {
+  const section = content.search(/^[ \t]*\[/m);
+  const top = section < 0 ? content : content.slice(0, section);
+  const rest = section < 0 ? '' : content.slice(section);
+  const kept = top.replace(/^[ \t]*(?:model|model_reasoning_effort)[ \t]*=.*(?:\r?\n|$)/gm, '');
+  return `model = "${DEFAULT_CODEX_MODEL}"\nmodel_reasoning_effort = "${DEFAULT_CODEX_EFFORT}"\n${kept}${rest}`;
+}
+
 function syncSettings(engine: CliEngine, from: string, dir: string): void {
   for (const name of SYNCED[engine]) {
     const source = path.join(from, name);
     if (fs.existsSync(source)) copyFresh(source, path.join(dir, name));
   }
-  if (engine !== 'claude') return;
+  if (engine === 'codex') {
+    const config = path.join(dir, 'config.toml');
+    const content = fs.existsSync(config) ? fs.readFileSync(config, 'utf8') : '';
+    const next = withCodexDefaults(content);
+    if (next !== content) fs.writeFileSync(config, next);
+    return;
+  }
   // Workbarn's copy of Claude Code never accepts remote control, whatever the user's own setting says.
   const file = path.join(dir, 'settings.json');
   let settings: Record<string, unknown> = {};

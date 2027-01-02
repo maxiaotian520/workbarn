@@ -1,13 +1,15 @@
-import type {
-  IntelReport,
-  IntelReportItem,
-  IntelReportSource,
-  IntelSource,
-  IntelVersion,
+import {
+  BRIEF,
+  briefOf,
+  type IntelReport,
+  type IntelReportItem,
+  type IntelReportSource,
+  type IntelSource,
+  type IntelVersion,
 } from '@/common/types/intelligence';
 import { CATEGORY_NAMES } from '../mail/render';
 import { fence, listOf, textOf, UNTRUSTED, type ModelCall } from './model';
-import { proseOf } from './prose';
+import { proseOf, shortOf } from './prose';
 
 export type DailyEvent = {
   id: string;
@@ -42,7 +44,7 @@ const SCHEMA = {
     links: text,
     changes: text,
     relevance: text,
-    tomorrow: { type: 'array', maxItems: 5, items: text },
+    tomorrow: { type: 'array', maxItems: 3, items: text },
   },
 };
 const rules = (profile: string): string =>
@@ -50,24 +52,32 @@ const rules = (profile: string): string =>
     'You write the evening report on the day for one reader, in Simplified Chinese: plain words, short sentences, conclusions first, no filler and no greeting.',
     UNTRUSTED,
     'Use only the events given (E1, E2, …). Add no fact, number or date that is not there. Say so when something is reported by one source only.',
-    'headline: the day in one or two sentences; on a quiet day say that nothing major happened. items: at most five, most important first, fewer on a quiet day; event is the label. what: what happened. why: why it matters.',
+    'It is a list of news briefs, not an article: the reader opens the original for details. Say each thing once, no background. ' +
+      'headline: the day in one sentence of at most 50 characters; on a quiet day say that nothing major happened. items: at most five, most important first, fewer on a quiet day; event is the label. ' +
+      'title: at most 30 characters. what: what happened, one or two short sentences, at most 70 characters. why: your view and the impact in one sentence, at most 50 characters.',
+    'Consider a concrete early AI, robotics, biotechnology, genetics or physics signal at importance 3 alongside major headlines. ' +
+      'If one adds useful information, include the strongest one within the five items; do not invent one on a quiet day. ' +
+      'Keep its evidence stage and uncertainty explicit; an interesting preprint or demonstration is not an established breakthrough.',
     'links: how events of the day hang together, only where they really do. changes: which earlier judgement has to be revised, from events marked as updates or corrections. ' +
-      'relevance: what it means for the reader below. tomorrow: concrete things to look for. Leave a part empty rather than filling it. Running text only: no lists, and no labels such as E3 outside the event field. Never advise buying or selling.',
+      'relevance: what it means for the reader below. tomorrow: concrete things to look for. These four are usually empty; where one is really needed it is one sentence of at most 50 characters (tomorrow: at most three, 30 characters each), and never repeats an item. No labels such as E3 outside the event field. Never advise buying or selling.',
     'THE READER: ' + (profile || 'no details given; relevance stays empty.'),
   ].join('\n\n');
 
 /** The labels exist for the model only; the reader never saw them. */
 const unlabelled = (value: unknown, limit: number): string =>
-  proseOf(value, limit)
-    .replace(/([（(])E\d+(?:[、,，]\s?E\d+)*[、,，]?\s?/g, '$1')
-    .replace(/[（(][）)]/g, '');
+  shortOf(
+    proseOf(value, 2000)
+      .replace(/([（(])E\d+(?:[、,，]\s?E\d+)*[、,，]?\s?/g, '$1')
+      .replace(/[（(][）)]/g, ''),
+    limit
+  );
 
-/** At most four sources an event, primary ones first; taken from the stored sources, never from the model. */
+/** At most two sources an event, primary ones first; taken from the stored sources, never from the model. */
 function sourcesOf(events: DailyEvent[]): IntelReportSource[] {
   return events.flatMap(({ sources }) =>
     sources
       .toSorted((a, b) => Number(b.official) - Number(a.official))
-      .slice(0, 4)
+      .slice(0, 2)
       .map(({ publisher, title, url, publishedAt }) => ({ publisher, title, url, publishedAt }))
   );
 }
@@ -84,8 +94,8 @@ export function plainReport(events: DailyEvent[]): Body {
     items: top.map((event) => ({
       eventId: event.id,
       title: event.version.title,
-      what: event.version.summary,
-      why: event.version.impact,
+      what: briefOf(event.version.summary, BRIEF.summary),
+      why: briefOf(event.version.analysis || event.version.impact, BRIEF.take),
     })),
     links: '',
     changes: '',
@@ -101,11 +111,20 @@ export async function writeReport(
   events: DailyEvent[],
   profile: string
 ): Promise<{ body: Body; input: number; output: number }> {
-  const given = byWeight(events).slice(0, 40);
+  const ordered = byWeight(events);
+  // Leave room for a few early research signals even on days with many general headlines.
+  const early = ordered
+    .filter((event) => ['ai', 'science'].includes(event.category) && event.version.importance === 3)
+    .slice(0, 4);
+  const given = [...new Set([...ordered.slice(0, 40 - early.length), ...early])];
+  for (const event of ordered) {
+    if (given.length >= 40) break;
+    if (!given.includes(event)) given.push(event);
+  }
   const blocks = given.map(({ category, version, known }, index) =>
     [
       `E${index + 1} | ${CATEGORY_NAMES[category] ?? category} | importance ${version.importance} | ${
-        version.status === 'verified' ? 'verified' : 'one source only'
+        version.status === 'verified' || version.status === 'corrected' ? 'verified' : 'one source only'
       }${known ? ' | update of an earlier event' : ''}${version.kind === 'correction' ? ' | correction' : ''}`,
       version.title,
       version.summary,
@@ -131,20 +150,20 @@ export async function writeReport(
     items.push({
       eventId: event.id,
       title: unlabelled(item.title, 120) || event.version.title,
-      what: unlabelled(item.what, 600) || event.version.summary,
-      why: unlabelled(item.why, 400),
+      what: unlabelled(item.what, BRIEF.summary) || briefOf(event.version.summary, BRIEF.summary),
+      why: unlabelled(item.why, BRIEF.take),
     });
   }
-  const headline = unlabelled(row.headline, 400);
+  const headline = unlabelled(row.headline, 90);
   if (!headline || (given.length > 0 && !items.length)) throw new Error('The report names none of the events.');
   return {
     body: {
       headline,
       items,
-      links: unlabelled(row.links, 1500),
-      changes: unlabelled(row.changes, 1000),
-      relevance: profile ? unlabelled(row.relevance, 1000) : '',
-      tomorrow: listOf(row.tomorrow, 5, 200, unlabelled),
+      links: unlabelled(row.links, BRIEF.take),
+      changes: unlabelled(row.changes, BRIEF.take),
+      relevance: profile ? unlabelled(row.relevance, BRIEF.relevance) : '',
+      tomorrow: listOf(row.tomorrow, 3, 60, unlabelled),
       sources: sourcesOf(chosen),
       writtenBy: 'model',
     },

@@ -8,7 +8,7 @@
 import classNames from 'classnames';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Empty, Message, Spin, Switch, Tooltip } from '@arco-design/web-react';
 import { useLayoutContext } from '@renderer/hooks/context/LayoutContext';
 import { useAllCronJobs } from '@renderer/pages/cron/useCronJobs';
@@ -18,6 +18,8 @@ import { configService } from '@/common/config/configService';
 import { useConversationAssistants } from '@renderer/pages/conversation/hooks/useConversationAssistants';
 import CronStatusTag from './CronStatusTag';
 import CreateTaskDialog from './CreateTaskDialog';
+import CronChat from './CronChat';
+import { readCronChat, writeCronChat, type CronChatState } from './CronChat/cronChat';
 import { getJobAgentMeta } from './jobAgentMeta';
 import { useAgentLogos } from '@renderer/utils/model/agentLogo';
 import ThemedLogo from '@/renderer/components/agent/ThemedLogo';
@@ -31,6 +33,7 @@ const ScheduledTasksPage: React.FC = () => {
   const isMobile = layout?.isMobile ?? false;
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const { jobs, loading, pauseJob, resumeJob } = useAllCronJobs();
   const { presetAssistants } = useConversationAssistants();
   const logos = useAgentLogos();
@@ -61,12 +64,23 @@ const ScheduledTasksPage: React.FC = () => {
     [navigate]
   );
 
-  // "Create via chat": jump to the home page with the default cron prompt
-  // pre-filled. The assistant selection is left to the home page's existing
-  // logic (it restores the user's last-used assistant).
+  const [chat, setChat] = useState<CronChatState>(readCronChat);
+  const [chatFocus, setChatFocus] = useState(0);
+  const updateChat = useCallback((next: CronChatState) => {
+    writeCronChat(next);
+    setChat(next);
+  }, []);
+  // Asked to show one of this page's conversations (opened from a notification, search or an old tab).
+  const requestedChat = (location.state as { cronConversation?: string } | null)?.cronConversation;
+  useEffect(() => {
+    if (requestedChat) updateChat({ open: true, conversation: requestedChat });
+  }, [location.key, requestedChat, updateChat]);
+
+  // "Create via chat": the chat under the list, ready for a new request.
   const handleCreateViaChat = useCallback(() => {
-    navigate('/guid', { state: { prefillPrompt: t('cron.status.defaultPrompt') } });
-  }, [navigate, t]);
+    updateChat({ open: true, conversation: null });
+    setChatFocus((count) => count + 1);
+  }, [updateChat]);
 
   const handleCreateManually = useCallback(() => {
     setCreateDialogVisible(true);
@@ -283,6 +297,8 @@ const ScheduledTasksPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      <CronChat state={chat} onChange={updateChat} focusKey={chatFocus} />
 
       <CreateTaskDialog visible={createDialogVisible} onClose={() => setCreateDialogVisible(false)} />
     </div>

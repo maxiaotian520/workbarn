@@ -172,6 +172,24 @@ describe('other sources', () => {
     expect(papers[0].excerpt).not.toContain('<');
     expect(() => parsePapers('{}')).toThrow(/list of papers/);
   });
+  it('labels a biomedical preprint before its abstract, without implying peer review', () => {
+    const [paper] = parsePapers(
+      JSON.stringify({
+        resultList: {
+          result: [
+            {
+              id: '7',
+              source: 'PPR',
+              title: 'A delivery method',
+              abstractText: 'An early experiment.',
+            },
+          ],
+        },
+      })
+    );
+    expect(paper.excerpt).toBe('Preprint (not peer-reviewed). An early experiment.');
+    expect(paper.url).toBe('https://europepmc.org/article/PPR/7');
+  });
   it('takes only new posts of the followed accounts from the push stream', () => {
     const names = new Map([['did:plc:r', 'Reuters']]);
     const post = (patch: object, record: object = {}): string =>

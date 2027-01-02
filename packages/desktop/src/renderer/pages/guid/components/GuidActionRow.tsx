@@ -9,6 +9,7 @@ import { ipcBridge } from '@/common';
 import type { IMcpServer } from '@/common/config/storage';
 import AgentModeSelector from '@/renderer/components/agent/AgentModeSelector';
 import { groupPermissionModes, permissionLabel } from '@/renderer/components/agent/permissionLevels';
+import { TempChatControl } from '@/renderer/pages/conversation/components/TempChatSwitch';
 import { StrongSearchControl } from '@/renderer/pages/conversation/components/StrongSearchSwitch';
 import { DROPDOWN_SEARCH_THRESHOLD } from '@/renderer/components/agent/runtimeSelectorOptions';
 import WorkbarnInlineSearchInput from '@/renderer/components/base/WorkbarnInlineSearchInput';
@@ -111,6 +112,9 @@ type GuidActionRowProps = {
   // 「强力搜索」 for the conversation about to start
   strongSearch?: boolean;
   onStrongSearchChange?: (on: boolean) => void;
+  /** 「临时聊天」 for the conversation about to start; no switch without `onTempChatChange`. */
+  tempChat?: boolean;
+  onTempChatChange?: (on: boolean) => void;
 
   // Send button
   loading: boolean;
@@ -142,6 +146,8 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
   onToggleMcpServer,
   strongSearch,
   onStrongSearchChange,
+  tempChat,
+  onTempChatChange,
   loading,
   isButtonDisabled,
   speechInputNode,
@@ -625,6 +631,9 @@ const GuidActionRow: React.FC<GuidActionRowProps> = ({
           </div>
         )}
 
+        {!isMobile && onTempChatChange && (
+          <TempChatControl on={tempChat ?? false} onChange={onTempChatChange} testId='guid-temp-chat' />
+        )}
         {!isMobile && onStrongSearchChange && (
           <StrongSearchControl on={strongSearch ?? false} onChange={onStrongSearchChange} testId='guid-strong-search' />
         )}

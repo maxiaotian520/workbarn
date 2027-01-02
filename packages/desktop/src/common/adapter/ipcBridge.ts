@@ -1872,8 +1872,13 @@ export interface ICreateConversationParams {
     workbarn_improvement?: string;
     /** Apps 「项目对话」 dock: the installed app id (listed in the app's history and in its project's sidebar group). */
     workbarn_app?: string;
+    /** Scheduled tasks page: a conversation that manages tasks (kept out of the sidebar, listed on that page). */
+    workbarn_cron_chat?: boolean;
     /** 「强力搜索」 switched on before the first message (start page); the send box switch changes it later. */
     workbarn_strong_search?: boolean;
+    /** 「临时聊天」 switched on before the first message (see `TEMP_CHAT_START`). */
+    workbarn_temp_chat?: boolean;
+    workbarn_temp_part?: boolean;
     default_files?: string[];
     cli_path?: string;
     gateway?: {

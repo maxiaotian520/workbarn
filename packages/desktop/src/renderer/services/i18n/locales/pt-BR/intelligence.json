@@ -9,7 +9,6 @@
   "delayed": "Atraso: {{duration}}",
   "delayedHint": "O computador estava em repouso ou sem conexão, e isto não chegou a tempo.",
   "official": "Fonte oficial",
-  "notOfficial": "Não oficial",
   "tab": {
     "live": "Ao vivo",
     "reports": "Resumo diário",
@@ -40,11 +39,6 @@
     "single": "Fonte única",
     "pending": "A verificar",
     "corrected": "Corrigido"
-  },
-  "confidence": {
-    "high": "Confiança alta",
-    "medium": "Confiança média",
-    "low": "Confiança baixa"
   },
   "kind": {
     "new": "Primeira notícia",
@@ -92,21 +86,19 @@
       "update": "O que há de novo nesta versão",
       "correction": "O que esta versão corrige"
     },
-    "facts": "Fatos",
-    "factsHint": "O que está escrito nas fontes. Clique no número para ver a origem.",
-    "goToSource": "Ir para a fonte {{n}}",
-    "noSource": "Sem fonte",
     "analysis": "Análise",
-    "analysisHint": "Uma avaliação baseada nos fatos, não as palavras de uma fonte.",
-    "projection": "Projeção",
-    "projectionHint": "O que pode acontecer a seguir. Ainda não aconteceu; é uma suposição.",
     "notAnalysed": "Esta versão ainda não foi analisada.",
     "impact": "Impacto",
-    "counterEvidence": "Evidências contrárias",
     "relevance": "O que significa para mim",
-    "watch": "O que acompanhar",
+    "outlook": {
+      "title": "Análise mais profunda: setores, bolsa e futuro",
+      "hint": "É a avaliação de um modelo: não são fatos nem recomendação de compra ou venda.",
+      "waiting": "A análise mais profunda ainda não foi escrita. Ela aparece aqui sozinha.",
+      "industry": "Efeito nos setores envolvidos",
+      "market": "Efeito na bolsa",
+      "future": "O que pode significar mais adiante para esses setores"
+    },
     "sources": "Fontes",
-    "published": "Publicado: {{time}}",
     "noPublishTime": "A fonte não informa quando foi publicado",
     "versions": "Histórico de versões",
     "version": "Versão {{version}}"
@@ -190,6 +182,7 @@
       "triage": "Primeira triagem",
       "search": "Busca e verificação",
       "analysis": "Análise aprofundada",
+      "outlook": "Perspectiva setorial e da bolsa",
       "report": "Resumo diário"
     }
   },

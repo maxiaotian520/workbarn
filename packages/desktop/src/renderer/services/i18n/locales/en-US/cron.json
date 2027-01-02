@@ -52,6 +52,14 @@
     "taskDone": "Task done"
   },
   "page": {
+    "chat": {
+      "title": "Scheduled tasks chat",
+      "hint": "Say what to do and when. The task is created for you and appears in the list above. You can also change or pause tasks here.",
+      "placeholder": "For example: every weekday at 9 AM, summarize my unread mail",
+      "project": "Project (optional)",
+      "collapse": "Collapse",
+      "expand": "Expand"
+    },
     "newTask": "New task",
     "createViaChat": "Create via chat",
     "createManually": "Create manually",

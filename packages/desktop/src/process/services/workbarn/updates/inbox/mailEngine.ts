@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { DEFAULT_CODEX_EFFORT, DEFAULT_CODEX_MODEL } from '@/common/platformTypes';
 import type { Compress } from '../../memory/mailMemory';
 import { cliEnvironment } from '../../processTools';
 
@@ -9,8 +10,8 @@ export type MailEngine = 'claude' | 'codex';
 export type MailEngineChoice = { engine: MailEngine; model: string; effort?: string };
 
 const CLAUDE_MODEL = 'sonnet';
-const CODEX_MODEL = 'gpt-6.1-sol';
-const CODEX_EFFORT = 'medium';
+const CODEX_MODEL = DEFAULT_CODEX_MODEL;
+const CODEX_EFFORT = DEFAULT_CODEX_EFFORT;
 const TIMEOUT_MS = 300_000;
 /**
  * Longest command line Workbarn builds for a model call (characters). Windows allows about 32,000; quotes in the
@@ -40,7 +41,7 @@ export const CODEX_DISABLED_FEATURES = [
 
 /**
  * The channel chosen by the environment: `WORKBARN_MAIL_ENGINE` is `claude` (default) or `codex`;
- * `WORKBARN_MAIL_MODEL` replaces the chosen channel's model (`sonnet`, or `gpt-6.1-sol` at medium effort).
+ * `WORKBARN_MAIL_MODEL` replaces the chosen channel's model (`sonnet`, or the default Codex model at high effort).
  * Nothing switches channels by itself: when the chosen one keeps failing, compression pauses and says so.
  */
 export function mailEngine(env: NodeJS.ProcessEnv = process.env): MailEngineChoice {

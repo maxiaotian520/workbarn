@@ -877,6 +877,12 @@
       "turnedOff": "Group chat is on, so Auto was turned off."
     }
   },
+  "tempChat": {
+    "label": "Temporary chat",
+    "tooltip": "When on, the AI starts from a clean slate with your next message: no earlier conversation, memory, map or project notes, so it can answer freely. It can still look things up when needed. Nothing from this part is written to memory. Switch it off and the AI sees the text of the whole conversation and the memory again.",
+    "saveFailed": "The temporary chat setting was not saved. Please try again.",
+    "partLabel": "{{name}} · Temporary chat"
+  },
   "strongSearch": {
     "label": "Power search",
     "tooltip": "When on, questions in this conversation that need research are dug into without a token budget: several agents search in parallel, in each country's own language and sites, and cross-check before answering. Uses more time and quota; leave it off normally.",

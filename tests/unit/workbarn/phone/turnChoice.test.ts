@@ -210,6 +210,43 @@ describe('who answers a message from the phone', () => {
     expect(writesTo('/api/conversations/c1/messages')).toEqual([]);
   });
 
+  it('goes on in a clean part when 「临时聊天」 was switched on at the computer, and with everything once it is off', async () => {
+    chat.extra.workbarn_temp_chat = true;
+    await phone.send('c1', 'think freely');
+    expect(writesTo('/api/conversations')).toEqual([
+      {
+        name: 'Chat',
+        assistant: {
+          id: 'a-claude',
+          conversation_overrides: { model: 'opus', thought_level: 'high', permission: 'bypass' },
+        },
+        extra: {
+          workspace: 'W:/p',
+          workbarn_thread: 'c1',
+          workbarn_engine: 'claude',
+          current_model_id: 'opus',
+          workbarn_temp_part: true,
+        },
+      },
+    ]);
+    expect(writesTo('/api/conversations/made/messages')).toEqual([{ content: 'think freely' }]);
+
+    // The next one stays in that part; after switching off a new part knows all that was said.
+    chat.extra.workbarn_thread_parts = ['c2'];
+    const part = { ...chat, id: 'c2', extra: { ...chat.extra, workbarn_thread: 'c1', workbarn_temp_part: true } };
+    backend.answers['/api/conversations/c2'] = part;
+    backend.answers['/api/conversations/c2/messages'] = { items: [said('m3', 'right', 'Free idea', 3)] };
+    await phone.send('c1', 'more');
+    expect(writesTo('/api/conversations/c2/messages')).toEqual([{ content: 'more' }]);
+    chat.extra.workbarn_temp_chat = false;
+    await phone.send('c1', 'back');
+    const created = writesTo('/api/conversations') as Array<{ extra: object }>;
+    expect(created).toHaveLength(2);
+    expect(created[1].extra).not.toHaveProperty('workbarn_temp_part');
+    const sent = writesTo('/api/conversations/made/messages') as Array<{ content: string }>;
+    expect(sent[1].content).toMatch(/^back\n\n<!--[\s\S]*User: Hello[\s\S]*User: Free idea/);
+  });
+
   it('asks Auto before each message of an Auto conversation, and turns it off for a picked agent', async () => {
     chat.extra.workbarn_auto = true;
     route.mockResolvedValue({ backend: 'claude', model: 'sonnet', reason: 'light', ruleHit: null, parallel: true });

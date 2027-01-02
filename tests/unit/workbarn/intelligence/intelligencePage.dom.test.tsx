@@ -221,36 +221,70 @@ describe('Intelligence page: live list', () => {
 });
 
 describe('Intelligence page: one event', () => {
-  it('keeps facts, analysis and projection in separate blocks', async () => {
+  it('is a brief: what happened, the view, the impact and the originals, nothing else', async () => {
+    const first = 'The first sentence of an old, long analysis.';
+    installBackend({
+      event: (id) =>
+        detail(id, { versions: [version(1, { analysis: `${first} ${'More of it. '.repeat(20)}`, impact: 'Costs' })] }),
+    });
+    renderPage();
+    const view = await openEvent('a');
+    expect(view.textContent).toContain('Summary of version 1');
+    expect(screen.getByTestId('intel-analysis').textContent).toContain(first);
+    expect(screen.getByTestId('intel-analysis').textContent!.length).toBeLessThan(150);
+    expect(screen.getByTestId('intel-impact').textContent).toContain('Costs');
+    expect(view.textContent).not.toContain('Fact of version 1');
+    expect(view.textContent).not.toContain('Projection of version 1');
+    expect(screen.queryByTestId('intel-versions')).toBeNull();
+  });
+
+  it('keeps the deeper analysis folded up until it is opened, and remembers that', async () => {
     installBackend();
     renderPage();
     await openEvent('a');
-    expect(screen.getByTestId('intel-facts').textContent).toContain('Fact of version 2');
-    expect(screen.getByTestId('intel-facts').textContent).not.toContain('Analysis of version 2');
-    expect(screen.getByTestId('intel-analysis').textContent).toContain('Analysis of version 2');
-    expect(screen.getByTestId('intel-projection').textContent).toContain('Projection of version 2');
+    const toggle = screen.getByTestId('intel-outlook-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('intel-outlook')).toBeNull();
+    fireEvent.click(toggle);
+    for (const part of ['Industry 2', 'Market 2', 'Future 2'])
+      expect(screen.getByTestId('intel-outlook').textContent).toContain(part);
+    await openEvent('b');
+    expect(await screen.findByTestId('intel-outlook')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('intel-outlook-toggle'));
+    expect(screen.queryByTestId('intel-outlook')).toBeNull();
+  });
+
+  it('says that the deeper analysis is still to come only while it can', async () => {
+    const without = (visibleAt: string) => (id: string) =>
+      detail(id, { versions: [version(1, { outlook: null, visibleAt })] });
+    const { backend } = installBackend({ event: without(new Date().toISOString()) });
+    renderPage();
+    await openEvent('a');
+    expect(screen.getByText('intelligence.detail.outlook.waiting')).toBeInTheDocument();
+    backend.event = without('2026-01-01T00:00:00.000Z');
+    await openEvent('b');
+    await waitFor(() => expect(screen.queryByText('intelligence.detail.outlook.waiting')).toBeNull());
+    expect(screen.queryByTestId('intel-outlook-toggle')).toBeNull();
+  });
+
+  it('does not say the same twice when the change is the summary', async () => {
+    installBackend({
+      event: (id) => detail(id, { versions: [version(1), version(2, { summary: 'Same', whatChanged: 'Same' })] }),
+    });
+    renderPage();
+    await openEvent('a');
+    expect(screen.queryByTestId('intel-changed')).toBeNull();
   });
 
   it('shows no title for an empty part', async () => {
     installBackend({
-      event: (id) =>
-        detail(id, { versions: [version(1, { facts: [], analysis: '', projection: '', impact: 'Costs' })] }),
+      event: (id) => detail(id, { versions: [version(1, { analysis: '', impact: 'Costs' })] }),
     });
     renderPage();
     await openEvent('a');
-    for (const id of ['intel-facts', 'intel-analysis', 'intel-projection']) expect(screen.queryByTestId(id)).toBeNull();
+    expect(screen.queryByTestId('intel-analysis')).toBeNull();
     expect(screen.getByText('intelligence.detail.impact')).toBeInTheDocument();
-    expect(screen.queryByText('intelligence.detail.counterEvidence')).toBeNull();
-    expect(screen.queryByText('intelligence.detail.watch')).toBeNull();
-  });
-
-  it('leads from the number behind a fact to its source', async () => {
-    installBackend();
-    renderPage();
-    await openEvent('a');
-    expect(screen.getByTestId('intel-cite-71').textContent).toBe('[1]');
-    fireEvent.click(screen.getByTestId('intel-cite-71'));
-    expect(screen.getByTestId('intel-source-71')).toHaveAttribute('aria-current', 'true');
+    expect(screen.queryByText('intelligence.detail.relevance')).toBeNull();
   });
 
   it('opens an earlier version in full and returns to the newest', async () => {
@@ -260,11 +294,11 @@ describe('Intelligence page: one event', () => {
     expect(view).toHaveAttribute('data-version', '2');
     fireEvent.click(screen.getByTestId('intel-version-1'));
     expect(screen.getByTestId('intel-old-version')).toBeInTheDocument();
-    expect(screen.getByTestId('intel-facts').textContent).toContain('Fact of version 1');
+    expect(screen.getByTestId('intel-analysis').textContent).toContain('Analysis of version 1');
     // A source that came with version 2 was not known then.
     expect(screen.queryByTestId('intel-source-72')).toBeNull();
     fireEvent.click(screen.getByTestId('intel-latest'));
-    expect(screen.getByTestId('intel-facts').textContent).toContain('Fact of version 2');
+    expect(screen.getByTestId('intel-analysis').textContent).toContain('Analysis of version 2');
     expect(screen.queryByTestId('intel-old-version')).toBeNull();
   });
 
@@ -285,7 +319,7 @@ describe('Intelligence page: one event', () => {
     await openEvent('a');
     const source = screen.getByTestId('intel-source-71');
     expect(source.querySelector('img, b')).toBeNull();
-    expect(source.textContent).toContain('<img src=x onerror=alert(1)> **quoted**');
+    expect(source.textContent).toContain('<b>Original</b> title');
   });
 
   it('says so when the event no longer exists', async () => {

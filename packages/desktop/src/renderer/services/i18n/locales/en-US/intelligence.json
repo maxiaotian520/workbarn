@@ -1,6 +1,6 @@
 {
   "title": "Intelligence",
-  "description": "Collects news on its own, checks the sources, and separates facts, analysis and what may follow.",
+  "description": "Collects news on its own, checks the sources, and sums each item up in a few lines: what happened, a view on it, its impact.",
   "desktopOnly": "Intelligence is only available in the desktop version",
   "desktopOnlyHint": "Open this page on the computer where Workbarn is installed.",
   "back": "Back to the list",
@@ -9,7 +9,6 @@
   "delayed": "Late by {{duration}}",
   "delayedHint": "The computer was asleep or offline, so this did not arrive on time.",
   "official": "Official source",
-  "notOfficial": "Not official",
   "tab": {
     "live": "Live",
     "reports": "Daily report",
@@ -40,11 +39,6 @@
     "single": "Single source",
     "pending": "To be verified",
     "corrected": "Corrected"
-  },
-  "confidence": {
-    "high": "High confidence",
-    "medium": "Medium confidence",
-    "low": "Low confidence"
   },
   "kind": {
     "new": "First report",
@@ -92,21 +86,19 @@
       "update": "What is new in this version",
       "correction": "What this version corrects"
     },
-    "facts": "Facts",
-    "factsHint": "Stated in the sources. Select a number to see where it comes from.",
-    "goToSource": "Go to source {{n}}",
-    "noSource": "No source",
     "analysis": "Analysis",
-    "analysisHint": "A judgement based on the facts, not the words of a source.",
-    "projection": "Projection",
-    "projectionHint": "What may happen next. It has not happened; this is an estimate.",
     "notAnalysed": "This version has not been analysed yet.",
     "impact": "Impact",
-    "counterEvidence": "Evidence against",
     "relevance": "What it means for me",
-    "watch": "What to watch",
+    "outlook": {
+      "title": "Deeper analysis: industries, stock market, future",
+      "hint": "The judgement of a model: not facts, and no advice to buy or sell.",
+      "waiting": "The deeper analysis is not written yet. It appears here by itself.",
+      "industry": "Effect on the industries concerned",
+      "market": "Effect on the stock market",
+      "future": "What it may mean for these industries later"
+    },
     "sources": "Sources",
-    "published": "Published: {{time}}",
     "noPublishTime": "The source gives no publication time",
     "versions": "Version history",
     "version": "Version {{version}}"
@@ -190,6 +182,7 @@
       "triage": "First screening",
       "search": "Search and check",
       "analysis": "In-depth analysis",
+      "outlook": "Industry and market outlook",
       "report": "Daily report"
     }
   },

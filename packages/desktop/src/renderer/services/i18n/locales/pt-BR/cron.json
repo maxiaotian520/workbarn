@@ -52,6 +52,14 @@
     "taskDone": "Tarefa feita"
   },
   "page": {
+    "chat": {
+      "title": "Conversa de tarefas agendadas",
+      "hint": "Diga o que fazer e quando. A tarefa é criada e aparece na lista acima. Aqui você também pode alterar ou pausar tarefas.",
+      "placeholder": "Por exemplo: todo dia útil às 9h, resumir meus e-mails não lidos",
+      "project": "Projeto (opcional)",
+      "collapse": "Recolher",
+      "expand": "Expandir"
+    },
     "newTask": "Nova tarefa",
     "createViaChat": "Criar via chat",
     "createManually": "Criar manualmente",

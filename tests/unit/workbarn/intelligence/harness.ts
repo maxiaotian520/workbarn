@@ -25,7 +25,13 @@ export class Harness {
   readonly platformData = path.join(this.dir, 'platform');
   readonly store = new IntelStore(this.dir);
   now = new Date('2026-12-30T18:00:00Z');
-  config: IntelConfig = { ...DEFAULT_CONFIG, mailAccount: ACCOUNT, profile: 'Works in dentistry.' };
+  config: IntelConfig = {
+    ...DEFAULT_CONFIG,
+    mailAccount: ACCOUNT,
+    profile: 'Works in dentistry.',
+    // Tests that are about the deeper analysis turn it on.
+    limits: { ...DEFAULT_CONFIG.limits, outlook: 0 },
+  };
   calls: { role: ModelRole; input: string; instructions: string }[] = [];
   answers: Partial<Record<ModelRole, Answer>> = {};
   pages = new Map<string, string>();
@@ -159,6 +165,8 @@ export const row = (n: number, patch: Record<string, unknown> = {}): Record<stri
   importance: 4,
   title: '事件' + n,
   summary: '摘要' + n,
+  take: '看法' + n,
+  impact: '影响' + n,
   event: 'new-' + n,
   adds_fact: true,
   direct: false,
@@ -171,11 +179,8 @@ export const judged = (quote: string, patch: Record<string, unknown> = {}): Reco
   summary: '摘要',
   facts: [{ text: '事实一', support: [{ source: 'S1', quote }] }],
   analysis: '分析',
-  projection: '推演',
   impact: '影响',
-  counter_evidence: '反证',
   relevance: '与你有关',
-  watch: ['看下一步'],
   importance: 4,
   confidence: 'high',
   direct: false,

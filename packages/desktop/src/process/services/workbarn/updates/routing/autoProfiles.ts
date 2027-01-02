@@ -1,5 +1,12 @@
 import path from 'node:path';
-import { AUTO_BRANDS, type AutoBrand, type AutoMainBrand, type CliEngine } from '@/common/platformTypes';
+import {
+  AUTO_BRANDS,
+  DEFAULT_CODEX_EFFORT,
+  DEFAULT_CODEX_MODEL,
+  type AutoBrand,
+  type AutoMainBrand,
+  type CliEngine,
+} from '@/common/platformTypes';
 import { atomicWrite, readJson } from '../../memory/io';
 
 /** What one CLI brand is good at, as the Auto agent's brain reads it. Editable by the user. */
@@ -128,12 +135,11 @@ export const DEFAULT_AUTO_SCENARIOS: AutoScenario[] = [
   },
   { when: 'small code change: one file, a clear small bug', brand: 'claude', model: 'sonnet', effort: 'medium' },
   {
-    // gpt-6.3-astra (2026-12-11): the strongest Codex model; medium matches 6.2-astra at max (user request 2026-12-12).
+    // Every Codex row: the default Codex model at high effort (user decision 2027-01-01).
     when: 'migrating or upgrading code across many files (framework, library or language versions), long terminal-heavy build/test/fix loops',
     brand: 'codex',
-    model: 'gpt-6.3-astra',
-    effort: 'medium',
-    note: 'high after a failed attempt',
+    model: DEFAULT_CODEX_MODEL,
+    effort: DEFAULT_CODEX_EFFORT,
   },
   { when: 'multi-file change, refactor, hard bug', brand: 'claude', model: 'opus', effort: 'high' },
   {
@@ -147,16 +153,20 @@ export const DEFAULT_AUTO_SCENARIOS: AutoScenario[] = [
   {
     when: 'dedicated writing: articles, reports, long emails, rewriting and polishing; revising, extending or translating long documents and PDFs; test checklists, handover notes, analysis reports',
     brand: 'codex',
-    model: 'gpt-6.1-sol',
-    effort: 'medium',
-    note: 'high for an important long text',
+    model: DEFAULT_CODEX_MODEL,
+    effort: DEFAULT_CODEX_EFFORT,
   },
-  { when: 'quick scripts and small command-line jobs', brand: 'codex', model: 'gpt-6.1-sol', effort: 'low' },
+  {
+    when: 'quick scripts and small command-line jobs',
+    brand: 'codex',
+    model: DEFAULT_CODEX_MODEL,
+    effort: DEFAULT_CODEX_EFFORT,
+  },
   {
     when: 'the hardest work that suits Codex',
     brand: 'codex',
-    model: 'gpt-6.3-astra',
-    effort: 'high',
+    model: DEFAULT_CODEX_MODEL,
+    effort: DEFAULT_CODEX_EFFORT,
     note: 'not for high-risk changes, which stay on Claude fable',
   },
   ...GEMINI_SCENARIOS,
@@ -205,22 +215,21 @@ export const DEFAULT_AUTO_PROFILES: AutoProfiles = {
         'drawing, generating and editing images (built-in image model)',
         'reading screenshots and pictures',
         'quick shell tasks and scripts',
-        'dedicated writing: articles, reports, long documents, proposals, long emails, rewriting and polishing text (use gpt-6.1-sol)',
-        'gpt-6.3-astra (the strongest Codex model, fast): long agentic coding, code migration and upgrades across many files, terminal-heavy build/test/fix loops; medium by default, high for the hardest; never low (weaker than 6.2 at low)',
+        'dedicated writing: articles, reports, long documents, proposals, long emails, rewriting and polishing text (use gpt-6.3-astra at high effort)',
+        'gpt-6.3-astra at high effort is the default for all Codex work (user decision 2027-01-01): the strongest Codex model, fast; long agentic coding, code migration and upgrades across many files, terminal-heavy build/test/fix loops',
       ],
       weaknesses: [
-        'weaker at very long multi-step reasoning in large codebases (gpt-6.1); gpt-6.3-astra closes most of this gap',
         'gpt-6.3-astra more often acts beyond what was asked: keep high-risk changes (data, security, permissions, install or release) on Claude fable',
-        'temporary rule: no gpt-6.2 model except gpt-6.2-astra; gpt-6.3-astra is allowed and preferred for strong work; models older than 6.1 only for trivial work',
+        'temporary rule: no gpt-6.2 model except gpt-6.2-astra; models older than 6.1 only for trivial work',
       ],
       relativeCost: 1,
       canDrawImages: true,
       canUseBrowser: true,
       contextWindow: '400k tokens',
-      // Temporary Codex rule (2026-12-06): light models only for trivial work; 6.1 is the main model.
+      // Temporary Codex rule (2026-12-06): light models only for trivial work.
       tiers: {
         light: ['gpt-6-luna', 'gpt-5.6-luna'],
-        standard: ['gpt-6.1-sol', 'gpt-6.1-terra'],
+        standard: [DEFAULT_CODEX_MODEL],
         strong: ['gpt-6.3-astra', 'gpt-6.2-astra'],
       },
       imageModel: '',

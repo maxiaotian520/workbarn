@@ -53,6 +53,14 @@
     "taskDone": "任务已完成"
   },
   "page": {
+    "chat": {
+      "title": "定时任务总对话",
+      "hint": "直接说要做什么、什么时候做，任务会自动建好并出现在上面的列表里。也可以在这里修改或停用任务。",
+      "placeholder": "例如：每个工作日早上 9 点，总结我的未读邮件",
+      "project": "项目（可选）",
+      "collapse": "收起",
+      "expand": "展开"
+    },
     "newTask": "新建任务",
     "createViaChat": "通过对话创建",
     "createManually": "手动创建",

@@ -878,6 +878,12 @@
       "turnedOff": "Chat de grupo activado; Auto se ha desactivado."
     }
   },
+  "tempChat": {
+    "label": "Chat temporal",
+    "tooltip": "Al activarlo, la IA empieza de cero con tu próximo mensaje: sin la conversación anterior, la memoria, el mapa ni las notas del proyecto, para responder con libertad. Aún puede consultarlos si hace falta. Esta parte no se guarda en la memoria. Al desactivarlo, la IA vuelve a ver el texto de toda la conversación y la memoria.",
+    "saveFailed": "No se guardó el ajuste del chat temporal. Inténtalo de nuevo.",
+    "partLabel": "{{name}} · Chat temporal"
+  },
   "strongSearch": {
     "label": "Búsqueda intensiva",
     "tooltip": "Al activarla, las preguntas de esta conversación que requieren investigación se analizan a fondo sin límite de tokens: varios agentes buscan en paralelo, en el idioma y los sitios de cada país, y contrastan las fuentes antes de responder. Usa más tiempo y cuota; normalmente puede quedar desactivada.",

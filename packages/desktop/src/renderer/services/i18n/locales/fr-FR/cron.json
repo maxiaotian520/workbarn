@@ -52,6 +52,14 @@
     "taskDone": "Tâche effectuée"
   },
   "page": {
+    "chat": {
+      "title": "Discussion des tâches planifiées",
+      "hint": "Dites quoi faire et quand. La tâche est créée et apparaît dans la liste ci-dessus. Vous pouvez aussi modifier ou suspendre des tâches ici.",
+      "placeholder": "Par exemple : chaque jour ouvré à 9 h, résumer mes e-mails non lus",
+      "project": "Projet (facultatif)",
+      "collapse": "Réduire",
+      "expand": "Développer"
+    },
     "newTask": "Nouvelle tâche",
     "createViaChat": "Créer via le chat",
     "createManually": "Créer manuellement",

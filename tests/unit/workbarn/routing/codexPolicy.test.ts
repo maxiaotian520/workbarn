@@ -60,13 +60,13 @@ describe('temporary Codex model rule', () => {
   });
 
   it('replaces blocked models, and legacy models unless the work is trivial', () => {
-    expect(enforceCodexModel('gpt-6.2-sol', 'trivial', CATALOG)).toBe('gpt-6.1-sol');
+    expect(enforceCodexModel('gpt-6.2-sol', 'trivial', CATALOG)).toBe('gpt-6.3-astra');
     expect(enforceCodexModel('gpt-6-luna', 'trivial', CATALOG)).toBe('gpt-6-luna');
-    expect(enforceCodexModel('gpt-6-luna', 'simple', CATALOG)).toBe('gpt-6.1-sol');
+    expect(enforceCodexModel('gpt-6-luna', 'simple', CATALOG)).toBe('gpt-6.3-astra');
     expect(enforceCodexModel('gpt-6.2-astra', 'complex', CATALOG)).toBe('gpt-6.2-astra');
     expect(enforceCodexModel('gpt-6.1-terra', 'complex', CATALOG)).toBe('gpt-6.1-terra');
     // Keeping a blocked current model is not allowed either.
-    expect(enforceCodexModel(undefined, 'moderate', CATALOG, 'gpt-6.2-sol')).toBe('gpt-6.1-sol');
+    expect(enforceCodexModel(undefined, 'moderate', CATALOG, 'gpt-6.2-sol')).toBe('gpt-6.3-astra');
     expect(enforceCodexModel(undefined, 'moderate', CATALOG, 'gpt-6.1-sol')).toBeUndefined();
     expect(codexMainModel(['gpt-6.2-sol', 'gpt-6.1-terra'])).toBe('gpt-6.1-terra');
   });
@@ -82,20 +82,20 @@ describe('temporary Codex model rule', () => {
         { brand: 'codex', model: 'gpt-6-luna', effort: 'low', complexity: 'complex' },
         autoRequest()
       )
-    ).toMatchObject({ model: 'gpt-6.1-sol', complexity: 'complex' });
+    ).toMatchObject({ model: 'gpt-6.3-astra', complexity: 'complex' });
     expect(
       validateAutoBrainResult(
         { brand: 'codex', model: 'gpt-6-luna', effort: 'low', complexity: 'trivial' },
         autoRequest()
       )
       // Luna never answers the user in Auto, not even trivial messages (user decision 2026-12-11).
-    ).toMatchObject({ model: 'gpt-6.1-sol' });
+    ).toMatchObject({ model: 'gpt-6.3-astra' });
     expect(
       validateAutoBrainResult(
         { brand: 'codex', model: '', effort: 'high', complexity: 'moderate' },
         autoRequest({ engine: 'codex', model: 'gpt-6.2-sol' })
       )
-    ).toMatchObject({ model: 'gpt-6.1-sol' });
+    ).toMatchObject({ model: 'gpt-6.3-astra' });
     expect(AUTO_BRAIN_SCHEMA.required).toContain('complexity');
   });
 
@@ -108,7 +108,7 @@ describe('temporary Codex model rule', () => {
       efforts: EFFORTS,
     };
     expect(validateBrainResult({ model: 'gpt-6.2-sol', effort: 'high', complexity: 'complex' }, request).model).toBe(
-      'gpt-6.1-sol'
+      'gpt-6.3-astra'
     );
     expect(validateBrainResult({ model: 'gpt-6-luna', effort: 'low', complexity: 'trivial' }, request).model).toBe(
       'gpt-6-luna'
@@ -116,7 +116,7 @@ describe('temporary Codex model rule', () => {
   });
 
   it('uses the main model for a Codex dispatcher and keeps the writing split in the prompt and profiles', () => {
-    expect(dispatcherSettings('codex', choices)).toEqual({ model: 'gpt-6.1-sol', effort: 'high' });
+    expect(dispatcherSettings('codex', choices)).toEqual({ model: 'gpt-6.3-astra', effort: 'high' });
     expect(AUTO_BRAIN_SYSTEM_PROMPT).toMatch(/Writing split/);
     expect(DEFAULT_AUTO_PROFILES.brands.codex.strengths.join(' ')).toMatch(/dedicated writing/);
     expect(DEFAULT_AUTO_PROFILES.brands.codex.tiers.strong).not.toContain('gpt-6.2-sol');
@@ -129,7 +129,7 @@ describe('temporary Codex model rule', () => {
     expect(enforceCodexModel('gpt-6.3-astra', 'complex', CATALOG)).toBe('gpt-6.3-astra');
     expect(DEFAULT_AUTO_PROFILES.brands.codex.tiers.strong[0]).toBe('gpt-6.3-astra');
     const rows = DEFAULT_AUTO_PROFILES.scenarios.filter((row) => row.model === 'gpt-6.3-astra');
-    expect(rows.map((row) => row.effort)).toEqual(['medium', 'high']);
+    expect(rows.map((row) => row.effort)).toEqual(['high', 'high', 'high', 'high']);
     // The migration row comes before the general multi-file row: the brain takes the first fitting row.
     const order = DEFAULT_AUTO_PROFILES.scenarios.map((row) => row.when);
     expect(order.findIndex((when) => when.startsWith('migrating'))).toBeLessThan(

@@ -20,8 +20,13 @@ import {
   carriedPermission,
   continueWith,
   HANDOFF_CHARS,
+  isTempChat,
+  isTempPart,
   JOINED_CONVERSATION_INTRO,
+  partsToHandOver,
   SWITCH_INTRO,
+  TEMP_ENDED_INTRO,
+  TEMP_PART_KEY,
 } from '@/common/chat/agentHandOff';
 import { uploadFileRef, type ChatFileRef } from '@/common/types/chatFile';
 import { isFollowed, type TaskEntry } from '@process/startup/taskLoop';
@@ -449,6 +454,13 @@ export class PhoneConversations {
     }
     await this.set(root, choice, auto);
     if (plan?.agent) return this.handOff(root, current, plan.agent, plan, content, images);
+    // 「临时聊天」 was switched at the computer since the last message: the same agent goes on in a new part.
+    const same = isTempChat(root) === isTempPart(current) ? undefined : await this.chooser.find(now.agentId);
+    if (same) {
+      const settings = { model: plan?.settings.model || now.model, effort: plan?.settings.effort || now.effort };
+      const next = { extra: plan?.extra ?? {}, note: plan?.note ?? '', settings };
+      return this.handOff(root, current, same, next, content, images);
+    }
     // The agent may not have been started since Workbarn was; a slow or failed start is settled by the send itself.
     await this.backend('POST', `/api/conversations/${current.id}/runtime/ensure`, {}).catch((): null => null);
     if (plan) await this.apply(current.id, plan);
@@ -519,22 +531,36 @@ export class PhoneConversations {
     const { settings } = plan;
     const { extra, mcpIds } = continueWith(previous, root.id, agent.backend, settings.model);
     const before = await this.chooser.find(createdWith(current).agentId);
-    const permission = carriedPermission(text(previous.session_mode) || undefined, before?.yolo, agent.yolo);
-    const said = hiddenNotes(await this.transcript(parts, SWITCH_INTRO), plan.note);
+    const mode = text(previous.session_mode) || undefined;
+    const permission = before?.id === agent.id ? mode : carriedPermission(mode, before?.yolo, agent.yolo);
+    const temp = isTempChat(root);
+    const handed = temp ? await this.tempParts(root, current) : parts;
+    const intro = !temp && isTempPart(current) ? TEMP_ENDED_INTRO : SWITCH_INTRO;
+    const said = hiddenNotes(handed.length ? await this.transcript(handed, intro) : '', plan.note);
     // What the first agent was given out of sight (a mail, an app's rules) is not in what was said.
     const hidden = await this.startingContext(object(root.extra), said);
     const id = await this.make(
       text(root.name),
       agent,
       settings,
-      { ...extra, ...plan.extra },
+      { ...extra, ...(temp ? { [TEMP_PART_KEY]: true } : {}), ...plan.extra },
       {
         ...(mcpIds.length ? { mcp_ids: mcpIds } : {}),
         ...(permission ? { permission } : {}),
       }
     );
     await this.note(root.id, { workbarn_thread_parts: [...parts.slice(1), id] });
-    await this.start(id, buildEditedInput(content, hidden), images);
+    await this.start(id, hidden ? buildEditedInput(content, hidden) : content, images);
+  }
+
+  /** The parts of the temporary chat going on now; the ones before it are not handed over. */
+  private async tempParts(root: Row, current: Row): Promise<string[]> {
+    const rows = await Promise.all(
+      partIds(root).map((id) =>
+        id === root.id ? root : id === current.id ? current : this.backend('GET', `/api/conversations/${id}`)
+      )
+    );
+    return partsToHandOver(rows.map(object), true, (row) => row).map((row) => text(row.id));
   }
 
   /** What was said in these parts, for an agent that was not there. */

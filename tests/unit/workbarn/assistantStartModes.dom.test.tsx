@@ -148,6 +148,13 @@ describe('start composer modes', () => {
     expect(screen.queryByTestId('assistant-start-strong-search')).toBeNull();
   });
 
+  it('「临时聊天」: on, the new conversation starts as a temporary one', () => {
+    const onStart = renderStart();
+    fireEvent.click(screen.getByTestId('assistant-start-temp-chat').querySelector('button[role="switch"]') as Element);
+    type('Just think');
+    expect(onStart.mock.calls[0][0].extra).toEqual({ workbarn_temp_chat: true, workbarn_temp_part: true });
+  });
+
   it('off by default: no extra keys', () => {
     const onStart = renderStart();
     type('Hello');

@@ -10,6 +10,7 @@ import {
   type IntelFeedQuery,
   type IntelFolder,
   type IntelMail,
+  type IntelOutlook,
   type IntelReport,
   type IntelReportRow,
   type IntelRun,
@@ -75,7 +76,7 @@ const placedTimes = (keep: Keep, now: Date): string[] =>
     new Date(now.getTime() - age).toISOString()
   );
 
-export const versionOf = (row: VersionRow): IntelVersion => ({
+export const versionOf = (row: VersionRow, outlook: IntelOutlook | null = null): IntelVersion => ({
   version: row.version,
   kind: row.kind,
   visibleAt: row.visible_at,
@@ -85,6 +86,7 @@ export const versionOf = (row: VersionRow): IntelVersion => ({
   importance: row.importance,
   status: row.status,
   delayedMinutes: row.delayed_minutes,
+  outlook,
   ...(JSON.parse(row.body) as Pick<
     IntelVersion,
     | 'whatChanged'
@@ -274,7 +276,23 @@ export class IntelReader {
     const newest = versions.at(-1);
     if (!newest) return null;
     const sources = this.sources(id, asOf);
-    return { ...this.listed(newest, asOf, sources), versions: versions.map(versionOf), sources };
+    const outlooks = this.outlooks(id, asOf);
+    return {
+      ...this.listed(newest, asOf, sources),
+      versions: versions.map((row) => versionOf(row, outlooks.get(row.version))),
+      sources,
+    };
+  }
+  /** By version. None while the file is still the one of a collector that did not write any. */
+  private outlooks(eventId: string, asOf: string): Map<number, IntelOutlook | null> {
+    if (!this.all("SELECT 1 FROM sqlite_master WHERE type='table' AND name='outlooks'").length) return new Map();
+    return new Map(
+      this.all<{ version: number; body: string }>(
+        'SELECT version, body FROM outlooks WHERE event_id=? AND written_at<=?',
+        eventId,
+        asOf
+      ).map((row) => [row.version, JSON.parse(row.body) as IntelOutlook | null])
+    );
   }
   reports(offset = 0, limit = 60): IntelReportRow[] {
     return this.all<{ date: string; headline: string; visible_at: string; state: IntelReportRow['mailState'] }>(

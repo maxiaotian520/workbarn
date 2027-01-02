@@ -7,7 +7,17 @@ import { WORKBARN_CONTEXT_START, WORKBARN_CONTEXT_END, stripWorkbarnContext } fr
 import { MAIL_SCOPE, MemoryStore } from './MemoryStore';
 import { MemoryIntelligence } from './intelligence';
 import { archiveSnapshot, leaseHolder, type WorkerLease } from './archive';
-import { idleQuery, readStrongSearchRules, STRONG_SEARCH_FILE, type ContextEntry } from './context';
+import { isTempPart } from '@/common/chat/agentHandOff';
+import {
+  idleQuery,
+  readStrongSearchRules,
+  STRONG_SEARCH_FILE,
+  TEMP_CHAT_GROUP_NOTE,
+  TEMP_CHAT_NOTE,
+  TEMP_CHAT_OVER,
+  TEMP_CHAT_REMINDER,
+  type ContextEntry,
+} from './context';
 import { object, safePath, readJson } from './io';
 import { readCodeRules } from './coding/rules';
 import { CODING_SKILL, ensureCanonicalSkill, librarySkillDir, splitOldSkill } from './coding/skill';
@@ -51,6 +61,8 @@ const TEAM_SEND = /^\/api\/teams\/([a-zA-Z0-9_-]+)\/(?:messages|agents\/([^/]+)\
 const STRONG_SEARCH_INTRO = 'Workbarn strong search rules for this conversation (the user switched 「强力搜索」 on):\n';
 /** The full rules (about 2k tokens) ride with the first message and every tenth after it; the rest carry a reminder. */
 const STRONG_SEARCH_FULL_EVERY = 10;
+/** The same for the note of a temporary chat. */
+const TEMP_CHAT_FULL_EVERY = 10;
 
 export class KnowledgeService {
   readonly store: MemoryStore;
@@ -66,6 +78,8 @@ export class KnowledgeService {
   memoryBudgetMs = MEMORY_BUDGET_MS;
   /** Strong search rules already given per conversation, and how many messages carried them since. */
   private readonly strongSearchSent = new Map<string, { rules: string; count: number }>();
+  /** Messages sent per conversation since 「临时聊天」 was switched on. */
+  private readonly tempChatSent = new Map<string, number>();
   constructor(
     readonly root: string,
     readonly desktopData: string,
@@ -409,6 +423,9 @@ export class KnowledgeService {
       !body.content.trimStart().startsWith('/') && (await this.strongSearchOn(conversationExtra))
         ? this.strongSearchBlock(match[1])
         : '';
+    // 「临时聊天」: this part began clean and stays so; nothing of Workbarn's memory or rules is attached.
+    if (!body.content.trimStart().startsWith('/') && isTempPart(conversation))
+      return withBlock(body, [search, this.tempChatBlock(match[1])].filter(Boolean).join('\n\n'));
     if (!autoScope && !mailChat && (typeof workspace !== 'string' || !workspace))
       return search ? withBlock(body, search) : input;
     const project = autoScope
@@ -437,7 +454,8 @@ export class KnowledgeService {
   /**
    * A message to a team member carries what an ordinary conversation's does: the project's memory with the Workbarn
    * map (without it a member does not know what "the Messages module" is) and the Code rules. The group chat's
-   * 「强力搜索」 is stored on its Leader's conversation; its rules ride with a message to any member.
+   * 「强力搜索」 is stored on its Leader's conversation; its rules ride with a message to any member. So is
+   * 「临时聊天」: while it is on, memory and Code rules are left out.
    */
   private async prepareTeamSend(
     teamId: string,
@@ -462,6 +480,12 @@ export class KnowledgeService {
       if (await this.strongSearchOn(leaderExtra))
         blocks.push(STRONG_SEARCH_INTRO + readStrongSearchRules(this.store.base));
       const extra = member === leader ? leaderExtra : await extraOf(member);
+      const memberId = typeof member?.conversation_id === 'string' ? member.conversation_id : '';
+      if (memberId && isTempPart({ extra: leaderExtra })) {
+        blocks.push(this.tempChatBlock(memberId, TEMP_CHAT_GROUP_NOTE));
+        return withBlock(body, blocks.join('\n\n'), key);
+      }
+      if (this.tempChatSent.delete(memberId)) blocks.push(TEMP_CHAT_OVER);
       if (typeof member?.conversation_id === 'string' && typeof extra.workspace === 'string' && extra.workspace) {
         const project = await this.store.register(extra.workspace);
         if (project.code)
@@ -484,6 +508,12 @@ export class KnowledgeService {
     }
     const block = blocks.filter(Boolean).join('\n\n');
     return block ? withBlock(body, block, key) : input;
+  }
+  /** The note of a temporary chat for one message: in full now and then, else one line. */
+  private tempChatBlock(conversation: string, more = ''): string {
+    const count = this.tempChatSent.get(conversation) ?? 0;
+    this.tempChatSent.set(conversation, count + 1);
+    return count % TEMP_CHAT_FULL_EVERY === 0 ? [TEMP_CHAT_NOTE, more].filter(Boolean).join('\n') : TEMP_CHAT_REMINDER;
   }
   /** The strong search rules for one message: in full now and then, else one line that says where they are. */
   private strongSearchBlock(conversation: string): string {

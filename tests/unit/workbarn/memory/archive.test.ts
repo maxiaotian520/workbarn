@@ -47,6 +47,30 @@ describe('automatic durable conversation archive', () => {
       store.close();
     }
   });
+  it('writes nothing of a temporary chat to memory or to the records', async () => {
+    const { store, db, file, workspace } = fixture();
+    try {
+      const temp = JSON.stringify({ workspace, backend: 'claude', workbarn_temp_part: true });
+      db.prepare('INSERT INTO conversations VALUES(?,?,?,?,?)').run('temp', temp, 'Free', 'acp', 'finished');
+      const say = db.prepare('INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)');
+      say.run('t1', 'temp', JSON.stringify({ content: 'PRIVATE-77 idea' }), 'text', 'right', 'finish', 0, 1000);
+      say.run('m1', 'chat', JSON.stringify({ content: 'Remember BLUE-42' }), 'text', 'right', 'finish', 0, 1001);
+      await archiveSnapshot(store, file);
+      const project = await store.register(workspace);
+      expect(
+        store
+          .view(project.id)
+          .entries.map((entry) => entry.text)
+          .join()
+      ).not.toContain('PRIVATE-77');
+      expect(store.context(project.id, 'BLUE')).toContain('BLUE-42');
+      expect(fs.existsSync(path.join(store.dataRoot, 'records', project.id, 'temp.json'))).toBe(false);
+      expect(fs.existsSync(path.join(store.dataRoot, 'records', project.id, 'chat.json'))).toBe(true);
+    } finally {
+      db.close();
+      store.close();
+    }
+  });
   it('does not duplicate unchanged messages', async () => {
     const { store, db, file, workspace } = fixture();
     try {

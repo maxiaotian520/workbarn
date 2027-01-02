@@ -10,6 +10,9 @@ import type { ITeamSlotWork, TeamAssistant, TeamContextResetAvailability, TTeam 
 import type { TChatConversation } from '@/common/config/storage';
 import { revalidateAcpConfigOptions } from '@/renderer/hooks/agent/useAcpConfigOptions';
 import ChatLayout from '@/renderer/pages/conversation/components/ChatLayout';
+import { TempChatContext } from '@/renderer/pages/conversation/components/TempChatSwitch';
+import useTempChat from '@/renderer/pages/conversation/hooks/useTempChat';
+import { setTeamTempChat } from '@/renderer/pages/conversation/utils/tempChat';
 import { StrongSearchRootContext } from '@/renderer/pages/conversation/components/StrongSearchSwitch';
 import ChatSlider from '@renderer/pages/conversation/components/ChatSlider.tsx';
 import { useTeamPendingPermissions } from './hooks/useTeamPendingPermissions';
@@ -567,6 +570,20 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
         : null,
     [assistants, dispatchConversation, isMobile, mutateDispatchConversation]
   );
+  // 「临时聊天」 of the team: stored on every member, read from the Leader's conversation.
+  const saveTempChat = useCallback(
+    async (_rootId: string, on: boolean) => {
+      await setTeamTempChat({ assistants }, on);
+      await mutateDispatchConversation();
+    },
+    [assistants, mutateDispatchConversation]
+  );
+  const { on: tempOn, setOn: setTempOn } = useTempChat(dispatchConversation, saveTempChat);
+  const hasTempSwitch = Boolean(dispatchConversation) && !isMobile;
+  const tempChatSlot = useMemo(
+    () => (hasTempSwitch ? { on: tempOn, setOn: setTempOn, testId: 'team-temp-chat' } : null),
+    [hasTempSwitch, tempOn, setTempOn]
+  );
   const leaderConversationIdForProject = leadAssistant?.conversation_id;
   // Prefer the synchronous list-snapshot project id for the leader conversation
   // so switching teams publishes the project immediately. `dispatchConversation`
@@ -977,35 +994,37 @@ const TeamPageContent: React.FC<TeamPageContentProps> = ({
     >
       <TeamIdentityProvider colorOfConversation={colorOfConversation}>
         <StrongSearchRootContext.Provider value={strongSearchSlot}>
-          {messageContext}
-          {embedded ? (
-            <TeamEmbeddedFrame title={team.name} controls={headerControls} tabs={tabsSlot} embedding={embedded}>
-              {teamBody}
-            </TeamEmbeddedFrame>
-          ) : (
-            <ChatLayout
-              title={team.name}
-              siderTitle={siderTitle}
-              sider={sider}
-              workspaceEnabled={workspaceEnabled}
-              previewHosted={Boolean(teamProjectId)}
-              tabsSlot={tabsSlot}
-              conversation_id={activeAssistant?.conversation_id}
-              agent_name={undefined}
-              workspacePath={effectiveWorkspace}
-              isTemporaryWorkspace={isTeamWorkspaceTemporary}
-              workspacePreferenceKey={team.id}
-              onRenameTitle={onRenameTeam}
-              headerExtra={headerControls}
-              headerLeading={
-                <span className='inline-flex w-16px h-16px items-center justify-center shrink-0 leading-none text-t-primary'>
-                  <Peoples theme='outline' size='16' fill='currentColor' style={{ lineHeight: 0 }} />
-                </span>
-              }
-            >
-              {teamBody}
-            </ChatLayout>
-          )}
+          <TempChatContext.Provider value={tempChatSlot}>
+            {messageContext}
+            {embedded ? (
+              <TeamEmbeddedFrame title={team.name} controls={headerControls} tabs={tabsSlot} embedding={embedded}>
+                {teamBody}
+              </TeamEmbeddedFrame>
+            ) : (
+              <ChatLayout
+                title={team.name}
+                siderTitle={siderTitle}
+                sider={sider}
+                workspaceEnabled={workspaceEnabled}
+                previewHosted={Boolean(teamProjectId)}
+                tabsSlot={tabsSlot}
+                conversation_id={activeAssistant?.conversation_id}
+                agent_name={undefined}
+                workspacePath={effectiveWorkspace}
+                isTemporaryWorkspace={isTeamWorkspaceTemporary}
+                workspacePreferenceKey={team.id}
+                onRenameTitle={onRenameTeam}
+                headerExtra={headerControls}
+                headerLeading={
+                  <span className='inline-flex w-16px h-16px items-center justify-center shrink-0 leading-none text-t-primary'>
+                    <Peoples theme='outline' size='16' fill='currentColor' style={{ lineHeight: 0 }} />
+                  </span>
+                }
+              >
+                {teamBody}
+              </ChatLayout>
+            )}
+          </TempChatContext.Provider>
         </StrongSearchRootContext.Provider>
       </TeamIdentityProvider>
     </TeamPermissionProvider>

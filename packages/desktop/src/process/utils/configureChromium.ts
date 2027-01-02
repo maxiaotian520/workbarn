@@ -44,11 +44,12 @@ if (workbarnRoot && process.platform === 'win32' && fs.existsSync(path.join(work
   process.env.PATH = path.join(workbarnRoot, 'runtime') + path.delimiter + (process.env.PATH || '');
   let nativeModel = DEFAULT_CODEX_MODEL;
   try {
-    // Follow the official default (first listed model) recorded by the daily CLI check.
+    // Workbarn's default Codex model; when the last CLI check no longer lists it, the official default (first listed).
     const cli = JSON.parse(fs.readFileSync(path.join(workbarnRoot, 'data/platform/cli-updates.json'), 'utf8')) as {
       targets?: { codex?: { models?: Array<{ id?: string }> } };
     };
-    if (cli.targets?.codex?.models?.[0]?.id) nativeModel = cli.targets.codex.models[0].id;
+    const models = cli.targets?.codex?.models ?? [];
+    if (models[0]?.id && !models.some((row) => row.id === DEFAULT_CODEX_MODEL)) nativeModel = models[0].id;
   } catch {
     /* No CLI check has run yet. */
   }

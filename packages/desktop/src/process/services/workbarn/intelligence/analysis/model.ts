@@ -16,6 +16,7 @@ const MODELS: Record<ModelRole, { model: string; effort: string; timeoutMs: numb
   triage: { model: 'haiku', effort: 'low', timeoutMs: 180_000 },
   search: { model: 'haiku', effort: 'low', timeoutMs: 240_000 },
   analysis: { model: 'sonnet', effort: 'medium', timeoutMs: 300_000 },
+  outlook: { model: 'sonnet', effort: 'medium', timeoutMs: 300_000 },
   report: { model: 'sonnet', effort: 'medium', timeoutMs: 300_000 },
 };
 

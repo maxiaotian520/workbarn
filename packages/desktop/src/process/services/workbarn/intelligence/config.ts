@@ -63,7 +63,7 @@ export const DEFAULT_CONFIG: IntelConfig = {
   disabledSources: [],
   keepDays: 30,
   keepImportantDays: 180,
-  limits: { triage: 140, search: 16, analysis: 20, report: 3 },
+  limits: { triage: 140, search: 16, analysis: 20, outlook: 60, report: 3 },
 };
 
 export const intelligenceDir = (root: string): string => path.join(root, 'data', 'intelligence');

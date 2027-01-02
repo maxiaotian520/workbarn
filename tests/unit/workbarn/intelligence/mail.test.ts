@@ -3,6 +3,8 @@ import { atWallTime, lastReport, nextReport } from '@process/services/workbarn/i
 import { flashMail } from '@process/services/workbarn/intelligence/mail/render';
 import { supportsUnattended } from '@process/services/workbarn/intelligence/mail/sender';
 import { Harness, item, judged, pageWith, row } from './harness';
+import { writeReport, type DailyEvent } from '@process/services/workbarn/intelligence/analysis/daily';
+import { version } from './intelligenceFixtures';
 
 const FACT = 'The company released the model today.';
 let h: Harness;
@@ -116,6 +118,35 @@ describe('never twice', () => {
 });
 
 describe('the evening report', () => {
+  it('keeps a quiet research signal among the candidates on a busy news day', async () => {
+    const events: DailyEvent[] = Array.from({ length: 45 }, (_, n) => ({
+      id: String(n),
+      category: 'world',
+      version: version(1, { title: 'General headline ' + n }),
+      known: false,
+      sources: [],
+    }));
+    events.push({
+      id: 'research',
+      category: 'science',
+      version: version(1, { title: 'A quiet quantum measurement', importance: 3, status: 'single' }),
+      known: false,
+      sources: [],
+    });
+    let input = '';
+    const { body } = await writeReport(
+      async (_role, _instructions, text) => {
+        input = text;
+        return { input: 1, output: 1, value: { headline: 'Summary', items: [{ event: 'E1' }] } };
+      },
+      events,
+      ''
+    );
+    expect(input).toContain('A quiet quantum measurement');
+    expect(input.match(/\| importance /g)).toHaveLength(40);
+    expect(body.items).toHaveLength(1);
+  });
+
   const EIGHT = '2026-12-31T04:00:00.000Z'; // 20:00 in Los Angeles
   it('knows eight in the evening through both clock changes', () => {
     const zone = 'America/Los_Angeles';
@@ -242,6 +273,7 @@ describe('mail bodies', () => {
             importance: 4,
             status: 'verified',
             confidence: 'high',
+            outlook: null,
             delayedMinutes: 0,
           },
           sources: [
@@ -265,7 +297,19 @@ describe('mail bodies', () => {
     );
     expect(html).not.toMatch(/<script|<img|<b>|href="javascript/);
     expect(subject).not.toContain('\n');
-    expect(html).toMatch(/影响<\/p><ul[^>]*><li[^>]*>车企受益。<\/li><li[^>]*>买家 &lt;b&gt;/);
-    expect(text).toContain('影响\n- 车企受益。\n- 买家');
+    expect(html).toMatch(/影响<\/p><p[^>]*>车企受益。 买家 &lt;b&gt;/);
+    expect(text).toContain('影响\n车企受益。 买家');
+  });
+
+  it('are briefs: what happened, view, impact and the originals, also for a model that writes at length', async () => {
+    const long = '这一句话大约有二十个字用来凑足长度而已。'.repeat(40);
+    h.answers.analysis = () => judged(FACT, { summary: long, analysis: long, impact: long, relevance: long });
+    await event();
+    const { html } = h.sent[0];
+    for (const part of ['看法', '影响', '与你有关', '原文']) expect(html).toContain(`>${part}</p>`);
+    for (const part of ['事实', '推演', '反证', '接下来看什么']) expect(html).not.toContain(part);
+    expect(html).toContain(`href="https://openai.com/n${serial}"`);
+    expect(html).not.toContain(FACT);
+    expect(html.replace(/<[^>]+>/g, '').length).toBeLessThan(650);
   });
 });

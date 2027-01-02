@@ -48,6 +48,7 @@ export const version = (number: number, patch: Partial<IntelVersion> = {}): Inte
   importance: 4,
   status: 'verified',
   confidence: 'medium',
+  outlook: { industry: `Industry ${number}`, market: `Market ${number}`, future: `Future ${number}` },
   delayedMinutes: 0,
   ...patch,
 });

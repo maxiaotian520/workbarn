@@ -261,6 +261,8 @@ const GuidPage: React.FC = () => {
 
   // 「强力搜索」 for the conversation about to start; saved on it when it is created.
   const [strongSearch, setStrongSearch] = useState(false);
+  // 「临时聊天」, likewise.
+  const [tempChat, setTempChat] = useState(false);
   const send = useGuidSend({
     workbarnMode: navState?.workbarnMode,
     // Input state
@@ -280,6 +282,7 @@ const GuidPage: React.FC = () => {
     selectedAcpModel: agentSelection.selectedAcpModel,
     selectedThoughtLevelValue: agentSelection.selectedThoughtLevelValue,
     strongSearch,
+    tempChat,
 
     guidDisabledBuiltinSkills,
     guidEnabledSkills,
@@ -332,6 +335,7 @@ const GuidPage: React.FC = () => {
       message,
       files: guidInput.files,
       strongSearch,
+      tempChat,
     })
       .then(async (team) => {
         await mutateSwr(`teams/${userId}`);
@@ -342,7 +346,7 @@ const GuidPage: React.FC = () => {
       })
       .catch((error: Error) => Message.error(t('update.workbarn.projectTeamFailed', { error: error.message })))
       .finally(() => guidInput.setLoading(false));
-  }, [guidInput, guidTeam, mutateSwr, navigate, send, t, user?.id, strongSearch]);
+  }, [guidInput, guidTeam, mutateSwr, navigate, send, t, user?.id, strongSearch, tempChat]);
 
   const handleInputKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
@@ -661,6 +665,8 @@ const GuidPage: React.FC = () => {
       onToggleMcpServer={handleToggleMcpServer}
       strongSearch={strongSearch}
       onStrongSearchChange={setStrongSearch}
+      tempChat={tempChat}
+      onTempChatChange={setTempChat}
       speechInputNode={
         <SpeechInputButton onLiveTranscript={handleLiveTranscript} onTranscript={handleSpeechTranscript} />
       }

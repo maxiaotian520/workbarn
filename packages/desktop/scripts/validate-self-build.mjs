@@ -28,7 +28,7 @@ async function main() {
   feature.plan = 'Update only the existing handoff Typography.Paragraph in SelfImprovementPage/index.tsx to use its built-in copyable property when info is available. The copied content must be the existing handoff path. Preserve the current wrapping and text selection. Preserve the existing spacing, semantic color and all behavior. This reversible presentation-only change does not need a unit test that mirrors its CSS; existing regressions and real desktop acceptance must pass.';
   feature.tests = ['Full regression suite passes.', 'Typecheck and i18n validation pass.', 'Packaged desktop navigation works.', 'Both native CLIs give real replies.'];
   feature.replaces = []; feature.replacementApproved = false;
-  await state.mutate(value => { value.features = [feature]; value.settings.codexModel = 'gpt-6.1-sol'; });
+  await state.mutate(value => { value.features = [feature]; value.settings.codexModel = 'gpt-6.3-astra'; });
   const service = new IntegrationService(root, state, path.join(profile, 'storage'));
   const result = await service.prepare([feature.id]);
   const run = result.runs[0];

@@ -45,9 +45,9 @@ export function overlap(a: string, b: string): number {
 export const isPrimary = (evidence: Pick<Evidence, 'url' | 'official'>): boolean =>
   evidence.official || isOfficialSite(evidence.url);
 
-/** Encyclopedias, forums and social posts repeat what others found: worth a link, no confirmation of their own. */
+/** Encyclopedias, forums, self-published blogs and social posts repeat what others found: worth a link, no confirmation of their own. */
 const REPEATS =
-  /(?:^|\.)(?:wikipedia\.org|wikinews\.org|baike\.baidu\.com|reddit\.com|x\.com|twitter\.com|facebook\.com|youtube\.com|quora\.com|zhihu\.com|medium\.com|news\.ycombinator\.com)$/;
+  /(?:^|\.)(?:google\.com|wikipedia\.org|wikinews\.org|baike\.baidu\.com|reddit\.com|x\.com|twitter\.com|facebook\.com|youtube\.com|quora\.com|zhihu\.com|medium\.com|dev\.to|hashnode\.dev|substack\.com|blogspot\.com|wordpress\.com|news\.ycombinator\.com)$/;
 
 /** Publishers that report on their own: one per site, and copies of the same text count once. */
 export function independentCount(list: Evidence[]): number {

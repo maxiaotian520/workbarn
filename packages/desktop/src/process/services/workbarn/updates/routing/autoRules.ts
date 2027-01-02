@@ -1,5 +1,6 @@
 import {
   AUTO_MAIN_BRANDS,
+  DEFAULT_CODEX_EFFORT,
   type AutoBrand,
   type AutoMainBrand,
   type CliUsage,
@@ -115,8 +116,8 @@ export function isProgressCheck(text: string): boolean {
 }
 
 /**
- * The light setting for a progress question: Claude's standard model (sonnet), Codex's main model; low effort. Gemini
- * takes its lightest offered model. A value the session does not offer is skipped when it is applied, so the current
+ * The light setting for a progress question: Claude's standard model (sonnet) at low effort; Codex's main model at
+ * its default high effort (user decision 2027-01-01). Gemini takes its lightest offered model. A value the session does not offer is skipped when it is applied, so the current
  * one stays.
  */
 export function progressSettings(
@@ -127,7 +128,8 @@ export function progressSettings(
   const offered = catalog.map((choice) => choice.value);
   const model = brand === 'claude' ? 'sonnet' : codexMainModel(offered);
   const efforts = (model ? catalog.find((choice) => choice.value === model)?.efforts : undefined) ?? [];
-  return { model, effort: !efforts.length || efforts.includes('low') ? 'low' : undefined };
+  const effort = brand === 'claude' ? 'low' : DEFAULT_CODEX_EFFORT;
+  return { model, effort: !efforts.length || efforts.includes(effort) ? effort : undefined };
 }
 
 /** The usage card of a brand (its normal login). */
@@ -188,7 +190,7 @@ export const asBrand = (backend: string): AutoMainBrand | undefined =>
 
 /**
  * The dispatcher of a big job (mode "parallel"): Claude's strongest model (Opus) when offered, high effort when the
- * model offers it. Codex uses its main model under the temporary Codex rule (gpt-6.1-sol).
+ * model offers it. Codex uses its main model (`codexPolicy.ts`).
  */
 export function dispatcherSettings(
   brand: Exclude<AutoMainBrand, 'antigravity'>,

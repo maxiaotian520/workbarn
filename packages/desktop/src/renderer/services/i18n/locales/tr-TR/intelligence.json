@@ -9,7 +9,6 @@
   "delayed": "Gecikme: {{duration}}",
   "delayedHint": "Bilgisayar uykuda veya çevrimdışıydı, bu yüzden zamanında ulaşmadı.",
   "official": "Resmî kaynak",
-  "notOfficial": "Resmî değil",
   "tab": {
     "live": "Güncel",
     "reports": "Günlük özet",
@@ -40,11 +39,6 @@
     "single": "Tek kaynak",
     "pending": "Doğrulanacak",
     "corrected": "Düzeltildi"
-  },
-  "confidence": {
-    "high": "Yüksek güven",
-    "medium": "Orta güven",
-    "low": "Düşük güven"
   },
   "kind": {
     "new": "İlk haber",
@@ -92,21 +86,19 @@
       "update": "Bu sürümdeki yenilikler",
       "correction": "Bu sürümün düzelttikleri"
     },
-    "facts": "Olgular",
-    "factsHint": "Kaynaklarda açıkça yazanlar. Nereden geldiğini görmek için numaraya basın.",
-    "goToSource": "{{n}}. kaynağa git",
-    "noSource": "Kaynak yok",
     "analysis": "Analiz",
-    "analysisHint": "Olgulara dayanan bir değerlendirme; kaynağın sözleri değil.",
-    "projection": "Öngörü",
-    "projectionHint": "Bundan sonra olabilecekler. Henüz olmadı, yalnızca bir tahmin.",
     "notAnalysed": "Bu sürüm henüz analiz edilmedi.",
     "impact": "Etkisi",
-    "counterEvidence": "Aksi yöndeki kanıtlar",
     "relevance": "Benim için anlamı",
-    "watch": "İzlenecekler",
+    "outlook": {
+      "title": "Derin analiz: sektörler, borsa, gelecek",
+      "hint": "Bu bir modelin değerlendirmesidir; olgu ya da alım satım tavsiyesi değildir.",
+      "waiting": "Derin analiz henüz yazılmadı. Hazır olunca burada kendiliğinden görünür.",
+      "industry": "İlgili sektörlere etkisi",
+      "market": "Borsaya etkisi",
+      "future": "Bu sektörler için ileride ne anlama gelebileceği"
+    },
     "sources": "Kaynaklar",
-    "published": "Yayımlanma: {{time}}",
     "noPublishTime": "Kaynak yayımlanma zamanını belirtmiyor",
     "versions": "Sürüm geçmişi",
     "version": "{{version}}. sürüm"
@@ -190,6 +182,7 @@
       "triage": "İlk eleme",
       "search": "Arama ve doğrulama",
       "analysis": "Derin analiz",
+      "outlook": "Sektör ve borsa görünümü",
       "report": "Günlük özet"
     }
   },

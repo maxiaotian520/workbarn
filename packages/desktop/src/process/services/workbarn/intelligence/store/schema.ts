@@ -47,6 +47,9 @@ CREATE TABLE IF NOT EXISTS event_sources(
   id INTEGER PRIMARY KEY, event_id TEXT NOT NULL, version INTEGER NOT NULL, article_id INTEGER, url TEXT NOT NULL,
   url_key TEXT NOT NULL, publisher TEXT NOT NULL, title TEXT NOT NULL, quote TEXT NOT NULL, lang TEXT NOT NULL,
   official INTEGER NOT NULL, published_at TEXT, first_seen_at TEXT NOT NULL, UNIQUE(event_id, url_key));
+CREATE TABLE IF NOT EXISTS outlooks(
+  event_id TEXT NOT NULL, version INTEGER NOT NULL, written_at TEXT NOT NULL, body TEXT NOT NULL,
+  PRIMARY KEY(event_id, version));
 CREATE TABLE IF NOT EXISTS reports(
   date TEXT PRIMARY KEY, visible_at TEXT NOT NULL, headline TEXT NOT NULL, delayed_minutes INTEGER NOT NULL,
   written_by TEXT NOT NULL, body TEXT NOT NULL);
@@ -65,7 +68,7 @@ CREATE TABLE IF NOT EXISTS model_calls(
   input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, ms INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS calls_day ON model_calls(day, role);
 CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, at TEXT NOT NULL);
-${['event_versions', 'event_sources', 'reports'].map(appendOnly).join('\n')}
+${['event_versions', 'event_sources', 'outlooks', 'reports'].map(appendOnly).join('\n')}
 CREATE TRIGGER IF NOT EXISTS article_revisions_no_update BEFORE UPDATE ON article_revisions
   BEGIN SELECT RAISE(ABORT, 'article_revisions is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS article_revisions_no_delete BEFORE DELETE ON article_revisions

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Button, Tag, Tooltip } from '@arco-design/web-react';
+import { Button, Tooltip } from '@arco-design/web-react';
 import { Browser, Undo } from '@icon-park/react';
 import { useTranslation } from 'react-i18next';
 import type { TChatConversation } from '@/common/config/storage';
@@ -100,8 +100,8 @@ function useWorkbenchBrowser(conversationId: string): {
 }
 
 /**
- * Right column for an existing improvement conversation: the same chat as outside, with agent, model and category,
- * and the built-in browser at its right. 「添加成员」 turns it into a group chat in place, as outside.
+ * Right column for an existing improvement conversation: the same chat as outside, with agent and model, and the
+ * built-in browser at its right. 「添加成员」 turns it into a group chat in place, as outside.
  */
 export default function ChatPane({
   conversationId,
@@ -136,14 +136,6 @@ export default function ChatPane({
                 const { id, category } = categoryOf(conversation, categories);
                 return info ? improvementContext(info, category ? categoryLabel(category, t) : id) : undefined;
               },
-            }}
-            headerExtra={(conversation) => {
-              const { id, category } = categoryOf(conversation, categories);
-              return (
-                <Tag size='small' data-testid='workbench-chat-category'>
-                  {category ? categoryLabel(category, t) : id}
-                </Tag>
-              );
             }}
             actions={(conversation) => (
               <>

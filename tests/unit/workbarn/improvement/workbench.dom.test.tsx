@@ -742,9 +742,9 @@ describe('improvement conversation: teammates and group chat, as in the chat win
     expect(team.dataset.team).toBe('team-1');
     expect(team.dataset.frame).toBe('workbench-chat-team');
     expect(hooks.getTeam).toHaveBeenCalledWith({ id: 'team-1' });
-    // The single-agent chat gives way to the group chat; category, browser, revert and 「新对话」 stay.
+    // The single-agent chat gives way to the group chat; browser, revert and 「新对话」 stay; the category is not shown.
     expect(screen.queryByTestId('fake-chat')).toBeNull();
-    expect(within(team).getByTestId('workbench-chat-category')).toBeInTheDocument();
+    expect(within(team).queryByTestId('workbench-chat-category')).toBeNull();
     expect(within(team).getByTestId('workbench-browser-toggle')).toBeInTheDocument();
     expect(within(team).getByTestId('workbench-revert')).toBeInTheDocument();
     fireEvent.click(within(team).getByTestId('workbench-chat-new'));

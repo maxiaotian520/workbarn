@@ -1,3 +1,4 @@
+import { briefOf } from '@/common/types/intelligence';
 import { textOf } from './model';
 
 const WORDS: Record<string, number> = {
@@ -55,16 +56,13 @@ export function amounts(text: string): string {
 
 /** Text written by a model for the reader, in one line. */
 export const proseOf = (value: unknown, limit: number): string => amounts(textOf(value, limit));
-/** The same for a longer text: its lines stay apart. */
-export const linesOf = (value: unknown, limit: number): string =>
-  typeof value === 'string'
-    ? value
-        .split('\n')
-        .map((line) => proseOf(line, limit))
-        .filter(Boolean)
-        .join('\n')
-        .slice(0, limit)
-    : '';
+/** The same as a brief: whole sentences up to the limit. Amounts are written out first, so the limit holds. */
+export const shortOf = (value: unknown, limit: number): string => briefOf(proseOf(value, 2000), limit);
+
+/** How long an item may be. The reader opens the original for details; the program cuts what is longer. */
+export const BRIEF_RULES =
+  'The reader wants a news brief, not an article, and opens the original for details. Say each thing once, the most important first; no background, no lists, no run of numbers. ' +
+  'title: at most 30 Chinese characters. summary: what happened, one or two short sentences, at most 80 characters.';
 
 export const WRITING =
   'Amounts: copy the number and the English word exactly as the source has them and put the currency after it (757 million 美元, 1.2 billion 欧元); never turn million, billion or trillion into 万 or 亿, the program does that. ' +

@@ -455,16 +455,16 @@ async function serve() {
       description:
         'Send an existing Gmail draft created with gmail_create_draft. Workbarn shows the user a confirmation dialog ' +
         '(recipients, subject, preview) and only sends after they click Yes. Only a scheduled report the user approved ' +
-        'in advance is sent without the dialog: addressed to this account itself alone, no Cc/Bcc, with the approved ' +
-        'subject prefix, before the approval ends.',
+        'in advance is sent without the dialog: addressed to this account itself alone, or to exactly the addresses ' +
+        'the user approved for that report, no Cc/Bcc, with the approved subject prefix, before the approval ends.',
       inputSchema: { draft_id: z.string().min(1) },
       annotations: { destructiveHint: true },
     },
     async ({ draft_id }) => {
       // The user must approve every send in a native dialog, whatever the agent's permission mode. Two exceptions:
       // Workbarn's own Messages page sending what the user typed or chose there (`--sent-by-user`, never on an
-      // agent's connection): the user's click was the approval; and a report to the user's own address that matches
-      // a rule the user approved in advance (autosend.mjs).
+      // agent's connection): the user's click was the approval; and a report that matches a rule the user approved in
+      // advance (autosend.mjs).
       const draft = await gmail(
         `/drafts/${encodeURIComponent(draft_id)}?format=metadata&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Bcc&metadataHeaders=Subject`
       );
@@ -492,7 +492,8 @@ async function serve() {
         const sent = await gmail('/drafts/send', { method: 'POST', body: JSON.stringify({ id: draft_id }) });
         return text(
           `Sent without a confirmation dialog (message id: ${sent.id}): the user approved "${auto.rule.subjectPrefix}" reports to ` +
-            `${account} itself until ${auto.rule.expires}, at most ${auto.rule.dailyLimit} a day.`
+            `${auto.rule.recipients?.join(', ') ?? `${account} itself`} until ${auto.rule.expires}, ` +
+            `at most ${auto.rule.ownLimit ?? auto.rule.dailyLimit} a day.`
         );
       }
       if (unattended) return { isError: true, ...text(`Not sent: ${auto.reason}.`) };

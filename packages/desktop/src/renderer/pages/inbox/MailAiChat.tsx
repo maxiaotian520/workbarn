@@ -6,12 +6,19 @@ import useSWR, { useSWRConfig } from 'swr';
 import { ipcBridge } from '@/common';
 import type { TChatConversation } from '@/common/config/storage';
 import type { InboxAccount, InboxMessageDetail } from '@/common/platformTypes';
+import { partsToHandOver, TEMP_PART_KEY } from '@/common/chat/agentHandOff';
 import type { ChatFileRef } from '@/common/types/chatFile';
 import { assistantRuntimeKey, type Assistant } from '@/common/types/agent/assistantTypes';
 import AcpModelSelector from '@/renderer/components/agent/AcpModelSelector';
 import NextAgentSettings, { type HandOffSettings } from '@/renderer/components/agentThread/NextAgentSettings';
 import AutoReasonTag from '@/renderer/components/agentThread/AutoReasonTag';
-import { AUTO_AGENT_ID, adoptAutoDecision } from '@/renderer/components/agentThread/autoAgent';
+import {
+  AUTO_AGENT_ID,
+  adoptAutoDecision,
+  autoSendOr,
+  restartOf,
+  type HandOffChoice,
+} from '@/renderer/components/agentThread/autoAgent';
 import { isThreadContinuation, threadPartIds } from '@/renderer/components/agentThread/agentThread';
 import useThreadAuto from '@/renderer/components/agentThread/useThreadAuto';
 import { messageText } from '@renderer/hooks/editResend/useEditResend';
@@ -20,6 +27,8 @@ import { useActiveLease } from '@renderer/pages/conversation/hooks/useActiveLeas
 import { getConversationOrNull } from '@renderer/pages/conversation/utils/conversationCache';
 import { buildMailPrompt, inboxContext, mailChatName, SEND_FENCE, type MailKind } from '@/common/chat/mailPrompt';
 import { ensureBackendMcpCatalog, toSessionMcpServer } from '@/renderer/hooks/mcp/catalog';
+import { TempChatContext } from '@renderer/pages/conversation/components/TempChatSwitch';
+import useTempChat, { type TempChat } from '@renderer/pages/conversation/hooks/useTempChat';
 import { StrongSearchRootContext } from '@renderer/pages/conversation/components/StrongSearchSwitch';
 import AssistantStart, { resolveStartChoice, saveFirstMessage, type AssistantChoice } from './AssistantStart';
 import {
@@ -269,6 +278,8 @@ function MailChatSurface({
   auto,
   autoSend,
   prepareAuto,
+  temp,
+  onRestart,
 }: {
   parts: Part[];
   agents: Assistant[];
@@ -286,6 +297,10 @@ function MailChatSurface({
   autoSend: (payload: { input: string; files: ChatFileRef[] }) => Promise<boolean | string>;
   /** The send box draft changed: Auto prepares its decision in the background. */
   prepareAuto?: (draft: string) => void;
+  /** 「临时聊天」 of this conversation. */
+  temp: TempChat;
+  /** Set after it was switched: the next message goes on with the same agent in a new part. */
+  onRestart?: (payload: { input: string; files: ChatFileRef[] }) => Promise<void>;
 }): React.ReactElement {
   const { t } = useTranslation();
   const last = parts[parts.length - 1];
@@ -298,6 +313,11 @@ function MailChatSurface({
   const { sending, send } = useMailSender(messageKey);
   const root = parts[0].conversation;
   const strongSearchSlot = useMemo(() => ({ root, testId: 'inbox-ai-strong-search' }), [root]);
+  const { on: tempOn, setOn: setTempOn } = temp;
+  const tempChatSlot = useMemo(
+    () => (lastOwner ? { on: tempOn, setOn: setTempOn, testId: 'inbox-ai-temp-chat' } : null),
+    [lastOwner, tempOn, setTempOn]
+  );
 
   // The agent hands over a reply to send in a ```send block once the user tells it to; act on each block once.
   useEffect(() => {
@@ -376,32 +396,34 @@ function MailChatSurface({
         </Tooltip>
       </div>
       <div className={styles.aiChatBody}>
-        {/* 「强力搜索」 sits in the send box, as in the chat window. */}
+        {/* 「强力搜索」 and 「临时聊天」 sit in the send box, as in the chat window. */}
         <StrongSearchRootContext.Provider value={strongSearchSlot}>
-          <AcpChat
-            key={conversation.id}
-            conversation_id={conversation.id}
-            workspace={extra.workspace}
-            backend={backend}
-            messageSlot={parts.length > 1 ? <ThreadTimeline parts={parts} /> : undefined}
-            teamSendMessage={next ? ({ input }) => onHandOff(next, input) : undefined}
-            beforeSend={auto ? autoSend : undefined}
-            onDraftChange={auto ? prepareAuto : undefined}
-            sendBoxExtra={(input, clear) => (
-              <Tooltip content={t('update.inbox.sendTypedHint')}>
-                <Button
-                  size='mini'
-                  type='secondary'
-                  icon={<Send theme='outline' size='12' />}
-                  disabled={!input.trim() || sending}
-                  onClick={() => void send(input.trim(), true).then((sent) => sent && clear())}
-                  data-testid='inbox-send-typed'
-                >
-                  {t('update.inbox.sendTyped')}
-                </Button>
-              </Tooltip>
-            )}
-          />
+          <TempChatContext.Provider value={tempChatSlot}>
+            <AcpChat
+              key={conversation.id}
+              conversation_id={conversation.id}
+              workspace={extra.workspace}
+              backend={backend}
+              messageSlot={parts.length > 1 ? <ThreadTimeline parts={parts} /> : undefined}
+              teamSendMessage={next ? ({ input }) => onHandOff(next, input) : auto ? undefined : onRestart}
+              beforeSend={auto ? autoSend : undefined}
+              onDraftChange={auto ? prepareAuto : undefined}
+              sendBoxExtra={(input, clear) => (
+                <Tooltip content={t('update.inbox.sendTypedHint')}>
+                  <Button
+                    size='mini'
+                    type='secondary'
+                    icon={<Send theme='outline' size='12' />}
+                    disabled={!input.trim() || sending}
+                    onClick={() => void send(input.trim(), true).then((sent) => sent && clear())}
+                    data-testid='inbox-send-typed'
+                  >
+                    {t('update.inbox.sendTyped')}
+                  </Button>
+                </Tooltip>
+              )}
+            />
+          </TempChatContext.Provider>
         </StrongSearchRootContext.Provider>
       </div>
     </div>
@@ -471,6 +493,7 @@ export default function MailAiChat({
 
   const { send } = useMailSender(detail.key);
   const handOffSettings = useHandOffSettings();
+  const temp = useTempChat(parts?.[0]?.conversation);
 
   /** A new conversation about this message for `assistant`, with every message connection, opened with `input`. */
   const createPart = async (
@@ -498,21 +521,19 @@ export default function MailAiChat({
   };
 
   /** The chosen agent takes over: it gets the message and the conversation so far (hidden) with the user's message. */
-  const handOff = async (
-    assistant: Assistant,
-    input: string,
-    auto?: { files: ChatFileRef[]; settings: HandOffSettings; extra: Record<string, unknown> }
-  ): Promise<void> => {
+  const handOff = async (assistant: Assistant, input: string, auto?: HandOffChoice): Promise<void> => {
     if (!parts?.length) return;
-    const pages = await threadPages(parts);
+    const handed = partsToHandOver(parts, temp.on, (part) => part.conversation);
+    const said = handed.length ? threadTranscript(await threadPages(handed)) : '';
     const { model, thoughtLevel } = auto?.settings ?? nextSettings ?? (await handOffSettings(assistant));
-    const access = `${inboxContext(accounts, inboxMessages)}\n\n${threadTranscript(pages)}`;
+    const access = [inboxContext(accounts, inboxMessages), said].filter(Boolean).join('\n\n');
     const id = await createPart(assistant, buildMailPrompt(detail, input, kind, access), {
       model,
       thoughtLevel,
       root: parts[0].id,
+      mode: auto?.mode,
       files: auto?.files,
-      extra: auto?.extra,
+      extra: { ...(temp.on ? { [TEMP_PART_KEY]: true } : {}), ...auto?.extra },
     });
     setChat([...thread, id]);
     // Kept with the conversation too, so it is the same one on the phone.
@@ -533,6 +554,7 @@ export default function MailAiChat({
     handOff: (target, { input, files, settings, extra }) => handOff(target, input, { files, settings, extra }),
     onNoted: () => void reloadParts(),
   });
+  const restart = restartOf(parts, agents, temp.on, handOff);
   const pickAgent = (id: string): void => {
     if (id === AUTO_AGENT_ID) {
       if (!autoThread.auto) autoThread.setAuto(true);
@@ -578,8 +600,10 @@ export default function MailAiChat({
           nextSettings={nextSettings}
           onNextSettings={setNextSettings}
           auto={autoThread.auto}
-          autoSend={autoThread.autoSend}
+          autoSend={autoSendOr(autoThread.autoSend, restart)}
           prepareAuto={autoThread.prepareAuto}
+          temp={temp}
+          onRestart={restart}
         />
       </ConversationOpenContext.Provider>
     );

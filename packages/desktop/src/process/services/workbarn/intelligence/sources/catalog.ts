@@ -1,4 +1,5 @@
 import type { IntelCategory } from '@/common/types/intelligence';
+import { FRONTIER_SOURCES } from './frontier';
 
 /**
  * Where news comes from. `feed`: RSS or Atom. `sec`: the SEC's list of current 8-K filings. `kev`: CISA's list of
@@ -30,11 +31,8 @@ const feeds = (official: boolean, rows: Row[]): CatalogSource[] =>
     lang: lang ?? 'en',
   }));
 
-/** arXiv lists some 700 papers a day; only those that claim something notable are worth sorting. */
-const NOTABLE_PAPER =
-  /\b(frontier|open[- ]weight|foundation model|world model|superhuman|state[- ]of[- ]the[- ]art|scaling law|jailbreak|alignment|self[- ]improv\w*|dental|tooth|teeth|dentist\w*|orthodont\w*|intraoral)\b/i;
-
 export const CATALOG: CatalogSource[] = [
+  ...FRONTIER_SOURCES,
   ...feeds(true, [
     ['openai', 'OpenAI', 'ai', 'https://openai.com/news/rss.xml'],
     ['deepmind', 'Google DeepMind', 'ai', 'https://deepmind.google/blog/rss.xml'],
@@ -126,13 +124,12 @@ export const CATALOG: CatalogSource[] = [
   ]),
   {
     id: 'arxiv',
-    name: 'arXiv',
+    name: 'arXiv AI (preprints)',
     category: 'ai',
-    url: 'https://rss.arxiv.org/rss/cs.AI+cs.CL+cs.CV',
+    url: 'https://rss.arxiv.org/rss/cs.AI+cs.CL+cs.CV+cs.LG+stat.ML',
     official: false,
     kind: 'feed',
     lang: 'en',
-    only: NOTABLE_PAPER,
   },
   {
     id: 'dental-papers',

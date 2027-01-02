@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TMessage } from '@/common/chat/chatLib';
 import { EDITED_TURNS_CHANGED_EVENT, isInEditedTurn, readEditedTurns } from '@/renderer/hooks/editResend/editedTurns';
+import { isTempPart } from '@/common/chat/agentHandOff';
 import type { TeamAssistant } from '@/common/types/team/teamTypes';
 import GroupTimeline from '@renderer/pages/team/groupChat/GroupTimeline';
 import MemberFeed, { type MemberPager } from '@renderer/pages/team/groupChat/MemberFeed';
@@ -64,24 +65,25 @@ export default function ThreadTimeline({ parts }: { parts: Part[] }): React.Reac
     [visible, members]
   );
   // The timeline shows each agent by name and kind; these are not team members, only the parts of one conversation.
-  // Parts Auto chose say so next to the agent's name (the reason is in the Auto tag beside the agent switcher).
-  const assistants = useMemo(
-    () =>
-      parts.map(
-        (part) =>
-          ({
-            slot_id: part.id,
-            conversation_id: part.id,
-            role: 'teammate',
-            assistant_backend: part.backend,
-            assistant_name: autoNoteOf(part.conversation)
-              ? t('conversation.auto.partLabel', { name: part.name })
-              : part.name,
-            status: 'idle',
-          }) as unknown as TeamAssistant
-      ),
-    [parts, t]
-  );
+  // Parts Auto chose say so next to the agent's name (the reason is in the Auto tag beside the agent switcher), and
+  // so do temporary ones, so it is clear which answers were given without the rest of the conversation.
+  const assistants = useMemo(() => {
+    const labelOf = (part: Part): string => {
+      const name = autoNoteOf(part.conversation) ? t('conversation.auto.partLabel', { name: part.name }) : part.name;
+      return isTempPart(part.conversation) ? t('conversation.tempChat.partLabel', { name }) : name;
+    };
+    return parts.map(
+      (part) =>
+        ({
+          slot_id: part.id,
+          conversation_id: part.id,
+          role: 'teammate',
+          assistant_backend: part.backend,
+          assistant_name: labelOf(part),
+          status: 'idle',
+        }) as unknown as TeamAssistant
+    );
+  }, [parts, t]);
   // Show only the time every part has loaded, so older rows arrive at the top when "load earlier" is used.
   const loaded = useMemo(
     () =>

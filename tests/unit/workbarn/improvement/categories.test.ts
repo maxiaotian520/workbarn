@@ -22,6 +22,17 @@ describe('improvement categories', () => {
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'categories.json'), 'utf8'))).toHaveLength(3);
   });
 
+  it('shows the built-in category stored under its old name as the present one, and leaves the file alone', () => {
+    const dir = folder();
+    const file = path.join(dir, 'categories.json');
+    const saved = JSON.stringify([{ id: 'personalai', name: 'PersonalAI 自身改进', builtin: true, createdAt: 'then' }]);
+    fs.writeFileSync(file, saved);
+    const store = new CategoryStore(dir);
+    expect(store.list()).toEqual([{ ...DEFAULT_CATEGORIES[0], builtin: true, createdAt: 'then' }]);
+    expect(store.get('workbarn')?.name).toBe(DEFAULT_CATEGORIES[0].name);
+    expect(fs.readFileSync(file, 'utf8')).toBe(saved);
+  });
+
   it('adds a trimmed category that survives a restart', () => {
     const dir = folder();
     const { category } = new CategoryStore(dir).add('  Mail   tools ');

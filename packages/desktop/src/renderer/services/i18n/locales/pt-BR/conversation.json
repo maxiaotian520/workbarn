@@ -883,6 +883,12 @@
       "turnedOff": "Chat em grupo ligado; o Auto foi desligado."
     }
   },
+  "tempChat": {
+    "label": "Chat temporário",
+    "tooltip": "Quando ativado, a IA começa do zero na próxima mensagem: sem a conversa anterior, a memória, o mapa ou as notas do projeto, para responder livremente. Ela ainda pode consultá-los se precisar. Esta parte não é gravada na memória. Ao desativar, a IA volta a ver o texto de toda a conversa e a memória.",
+    "saveFailed": "A configuração do chat temporário não foi salva. Tente novamente.",
+    "partLabel": "{{name}} · Chat temporário"
+  },
   "strongSearch": {
     "label": "Busca intensiva",
     "tooltip": "Ativada, as perguntas desta conversa que exigem pesquisa são investigadas a fundo sem limite de tokens: vários agentes buscam em paralelo, no idioma e nos sites de cada país, e cruzam as fontes antes de responder. Usa mais tempo e cota; normalmente pode ficar desligada.",

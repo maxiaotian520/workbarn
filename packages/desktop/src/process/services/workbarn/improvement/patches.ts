@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { DEFAULT_CODEX_MODEL, executionSelection } from '@/common/platformTypes';
+import { DEFAULT_CODEX_EFFORT, DEFAULT_CODEX_MODEL, executionSelection } from '@/common/platformTypes';
 import path from 'node:path';
 import { runCommand, cliEnvironment, inside } from '../processTools';
 import { object } from '../memory/io';
@@ -58,7 +58,8 @@ export async function structuredCli(
         '--skip-git-repo-check',
         '-c',
         'mcp_servers={}',
-        ...(effort ? ['-c', 'model_reasoning_effort=' + JSON.stringify(effort)] : []),
+        '-c',
+        'model_reasoning_effort=' + JSON.stringify(effort || DEFAULT_CODEX_EFFORT),
         '--model',
         model || DEFAULT_CODEX_MODEL,
         '-C',

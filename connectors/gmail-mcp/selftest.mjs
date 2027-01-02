@@ -102,7 +102,10 @@ test('files are carried whole, next to the text, under their own names', () => {
   const parts = raw.split(`--${mixed}`);
   assert.equal(parts.length, 5, 'header, text, two files, end');
   assert.match(parts[1], /^\r\nContent-Type: multipart\/alternative;/);
-  assert.match(parts[2], /^\r\nContent-Type: application\/pdf; name="report\.pdf"\r\nContent-Disposition: attachment; filename="report\.pdf"\r\n/);
+  assert.match(
+    parts[2],
+    /^\r\nContent-Type: application\/pdf; name="report\.pdf"\r\nContent-Disposition: attachment; filename="report\.pdf"\r\n/
+  );
   assert.ok(Buffer.from(parts[2].split('\r\n\r\n')[1], 'base64').equals(pdf));
   const encoded = /filename\*=UTF-8''(\S+)/.exec(parts[3])[1];
   assert.equal(decodeURIComponent(encoded), files[1].name);
@@ -271,6 +274,74 @@ test('a rule whose limits cannot be read is dropped as a whole', () => {
     recordAutoSend({ at: '2026-11-23T16:10:00Z', account: ME, subject: 'a' }, log);
     recordAutoSend({ at: '2026-11-22T16:10:00Z', account: ME, subject: 'b' }, log);
     assert.deepEqual(autoSubjectsToday(ME, IN_NOVEMBER, log, PACIFIC), ['a']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const FAMILY = {
+  account: ME,
+  subjectPrefix: '家具打折 ',
+  expires: '2026-12-01T08:00:00Z',
+  dailyLimit: 14,
+  recipients: [ME, 'partner@example.com'],
+  ownLimit: 2,
+};
+const family = (to, options = {}) => decide(headers(to, '家具打折 11/23'), { rules: [...RULES, FAMILY], ...options });
+
+test('a rule with recipients covers exactly those addresses', () => {
+  assert.equal(family(`${ME}, Partner <partner@example.com>`).allowed, true);
+  assert.equal(family(`partner@example.com,${ME}`).allowed, true, 'the order does not matter');
+  for (const to of [
+    ME,
+    'partner@example.com',
+    `${ME}, partner@example.com, other@example.com`,
+    `${ME}, other@example.com`,
+    `${ME}, ${ME}`,
+    `${ME}, partner@example.com, partner@example.com`,
+    `"${ME}, partner@example.com" <other@example.com>`,
+    `${ME}; partner@example.com`,
+    '',
+  ])
+    assert.equal(family(to).allowed, false, to);
+  const both = `${ME}, partner@example.com`;
+  assert.equal(
+    decide(headers(both, SUBJECT), { rules: [...RULES, FAMILY] }).allowed,
+    false,
+    'other rules stay own-address only'
+  );
+  assert.equal(
+    decide(headers(both, '家具打折 x', [{ name: 'Cc', value: 'a@example.com' }]), { rules: [FAMILY] }).allowed,
+    false
+  );
+  assert.equal(family(both, { now: new Date('2026-12-01T08:00:00Z') }).allowed, false, 'expired');
+});
+
+test('a rule can have a daily limit of its own besides the shared one', () => {
+  const both = `${ME}, partner@example.com`;
+  assert.equal(family(both, { sentToday: 9, subjectsToday: ['家具打折 a', '[Intelligence] b'] }).allowed, true);
+  assert.equal(family(both, { sentToday: 2, subjectsToday: ['家具打折 a', '家具打折 b'] }).allowed, false);
+  assert.equal(family(both, { sentToday: 14 }).allowed, false);
+});
+
+test('a recipients list or own limit that cannot be read drops the whole rule', () => {
+  const dir = fs.mkdtempSync(path.join(HERE, '.selftest-'));
+  try {
+    const file = path.join(dir, 'rules.json');
+    const load = (change) => {
+      fs.writeFileSync(file, JSON.stringify([{ ...FAMILY, ...change }]));
+      return loadAutoSendRules(file);
+    };
+    assert.deepEqual(load({ recipients: [` ${ME.toUpperCase()}`, 'partner@example.com'] }), [FAMILY]);
+    for (const change of [
+      { recipients: [] },
+      { recipients: ME },
+      { recipients: [ME, 'nobody'] },
+      { recipients: [`${ME}, a@b`] },
+      { ownLimit: 0 },
+      { ownLimit: '2' },
+    ])
+      assert.deepEqual(load(change), [], JSON.stringify(change));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -9,7 +9,6 @@
   "delayed": "Retard : {{duration}}",
   "delayedHint": "L’ordinateur était en veille ou hors ligne : ce contenu n’est pas arrivé à temps.",
   "official": "Source officielle",
-  "notOfficial": "Non officielle",
   "tab": {
     "live": "En direct",
     "reports": "Bilan quotidien",
@@ -40,11 +39,6 @@
     "single": "Source unique",
     "pending": "À vérifier",
     "corrected": "Corrigé"
-  },
-  "confidence": {
-    "high": "Confiance élevée",
-    "medium": "Confiance moyenne",
-    "low": "Confiance faible"
   },
   "kind": {
     "new": "Première annonce",
@@ -92,21 +86,19 @@
       "update": "Nouveautés de cette version",
       "correction": "Ce que cette version corrige"
     },
-    "facts": "Faits",
-    "factsHint": "Écrit noir sur blanc dans les sources. Le numéro mène à la source.",
-    "goToSource": "Aller à la source {{n}}",
-    "noSource": "Sans source",
     "analysis": "Analyse",
-    "analysisHint": "Un jugement fondé sur les faits, pas les mots d’une source.",
-    "projection": "Projection",
-    "projectionHint": "Ce qui pourrait se passer ensuite. Rien n’est encore arrivé, c’est une hypothèse.",
     "notAnalysed": "Cette version n’a pas encore été analysée.",
     "impact": "Conséquences",
-    "counterEvidence": "Éléments contraires",
     "relevance": "Ce que cela change pour moi",
-    "watch": "À surveiller",
+    "outlook": {
+      "title": "Analyse approfondie : secteurs, Bourse, avenir",
+      "hint": "C’est le jugement d’un modèle : ni des faits, ni un conseil d’achat ou de vente.",
+      "waiting": "L’analyse approfondie n’est pas encore rédigée. Elle apparaîtra ici d’elle-même.",
+      "industry": "Effet sur les secteurs concernés",
+      "market": "Effet sur la Bourse",
+      "future": "Ce que cela peut changer plus tard pour ces secteurs"
+    },
     "sources": "Sources",
-    "published": "Publié : {{time}}",
     "noPublishTime": "La source n’indique pas de date de publication",
     "versions": "Historique des versions",
     "version": "Version {{version}}"
@@ -190,6 +182,7 @@
       "triage": "Premier tri",
       "search": "Recherche et vérification",
       "analysis": "Analyse approfondie",
+      "outlook": "Perspectives sectorielles et boursières",
       "report": "Bilan quotidien"
     }
   },

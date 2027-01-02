@@ -53,6 +53,14 @@
     "taskDone": "任務已完成"
   },
   "page": {
+    "chat": {
+      "title": "排程任務總對話",
+      "hint": "直接說要做什麼、什麼時候做，任務會自動建立並出現在上面的清單裡。也可以在這裡修改或停用任務。",
+      "placeholder": "例如：每個工作日早上 9 點，總結我的未讀郵件",
+      "project": "專案（選填）",
+      "collapse": "收合",
+      "expand": "展開"
+    },
     "newTask": "新建任務",
     "createViaChat": "透過對話建立",
     "createManually": "手動建立",

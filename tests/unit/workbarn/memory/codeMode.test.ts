@@ -329,3 +329,67 @@ describe('「强力搜索」 on the send path', () => {
     expect(await prepareSend(knowledge, 'strong', '再查')).toContain('只查日文资料');
   });
 });
+
+describe('「临时聊天」 on the send path', () => {
+  const conversations: Record<string, Record<string, unknown>> = {};
+  const assistants = [
+    { role: 'leader', conversation_id: 'lead' },
+    { role: 'teammate', slot_id: 's1', conversation_id: 'member' },
+  ];
+  async function setupTemp(): Promise<(endpoint: string, content: string) => Promise<string>> {
+    const { knowledge, workspace } = setup();
+    await knowledge.store.register(workspace, { code: true });
+    Object.assign(conversations, {
+      temp: { workspace, workbarn_temp_part: true, workbarn_strong_search: true },
+      loose: { workbarn_temp_part: true },
+      plain: { workspace },
+      lead: { workspace, workbarn_temp_part: true },
+      member: { workspace },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const id = url.split('/').pop() ?? '';
+        const data = url.includes('/api/teams/') ? { assistants } : { extra: conversations[id] };
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      })
+    );
+    return async (endpoint, content) =>
+      ((await knowledge.prepare('POST', endpoint, { content })) as { content: string }).content;
+  }
+
+  it('sends the note instead of memory and Code rules; 「强力搜索」 still works', async () => {
+    const send = await setupTemp();
+    const first = await send('/api/conversations/temp/messages', '自由发挥');
+    expect(first.startsWith('自由发挥')).toBe(true);
+    expect(first).toContain('(temporary chat) on');
+    expect(first).toContain('<!--task:done-->');
+    expect(first).toContain('Workbarn strong search rules');
+    expect(first).not.toContain('Workbarn Code mode rules');
+    expect(first).not.toContain('思考内核');
+    // Later messages carry one line, and the full note again now and then.
+    const later: string[] = [];
+    for (let turn = 0; turn < 10; turn++) later.push(await send('/api/conversations/temp/messages', '再来'));
+    expect(later.map((text) => text.includes('Do not store anything'))).toEqual([...Array(9).fill(false), true]);
+    expect(later[0]).toContain('is still on');
+    // Without a folder too; slash commands go out bare; other conversations are as before.
+    expect(await send('/api/conversations/loose/messages', '你好')).toContain('(temporary chat) on');
+    expect(await send('/api/conversations/temp/messages', '/compact')).toBe('/compact');
+    const plain = await send('/api/conversations/plain/messages', '普通对话');
+    expect(plain).toContain('Workbarn Code mode rules');
+    expect(plain).not.toContain('temporary chat');
+  });
+
+  it('a group chat follows its Leader, and every member is told once that it is over', async () => {
+    const send = await setupTemp();
+    const member = '/api/teams/team-1/agents/s1/messages';
+    const on = await send(member, '想一想');
+    expect(on).toContain('set aside too');
+    expect(on).not.toContain('Workbarn Code mode rules');
+    delete conversations.lead.workbarn_temp_part;
+    const over = await send(member, '继续说');
+    expect(over).toContain('(temporary chat) off');
+    expect(over).toContain('Workbarn Code mode rules');
+    expect(await send(member, '继续说')).not.toContain('temporary chat');
+  });
+});

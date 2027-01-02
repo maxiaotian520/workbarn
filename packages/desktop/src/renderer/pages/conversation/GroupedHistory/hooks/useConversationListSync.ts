@@ -349,14 +349,18 @@ export const appDockOf = (conversation: { extra?: unknown }): string | undefined
   return typeof app === 'string' && app ? app : undefined;
 };
 
+/** A conversation of the scheduled tasks page's own chat (not one a task started). */
+export const isCronChat = (conversation: { extra?: unknown }): boolean =>
+  (conversation.extra as { workbarn_cron_chat?: unknown } | undefined)?.workbarn_cron_chat === true;
+
 export type ConversationHome = {
-  path: `/apps/${string}` | '/inbox' | '/improvements';
+  path: `/apps/${string}` | '/inbox' | '/improvements' | '/scheduled';
   state: Record<string, string>;
 };
 
 /**
  * The page a conversation lives on when it is not a main-page conversation: an app's 「项目对话」 dock, the Messages
- * page (its assistant, or one message's chat) or the 「改进 Workbarn」 workbench. Opened anywhere else (a
+ * page (its assistant, or one message's chat), the 「改进 Workbarn」 workbench or the scheduled tasks page. Opened anywhere else (a
  * notification, search, an old tab, a re-run that started a new conversation) it is shown there instead.
  */
 export const conversationHomeOf = (conversation: { id: string; extra?: unknown }): ConversationHome | undefined => {
@@ -374,6 +378,7 @@ export const conversationHomeOf = (conversation: { id: string; extra?: unknown }
   if (inbox) return { path: '/inbox', state: { inboxMail: inbox } };
   if (typeof extra.workbarn_improvement === 'string' && extra.workbarn_improvement)
     return { path: '/improvements', state: { improvementConversation: root } };
+  if (isCronChat(conversation)) return { path: '/scheduled', state: { cronConversation: root } };
   return undefined;
 };
 
@@ -381,7 +386,7 @@ export const conversationHomeOf = (conversation: { id: string; extra?: unknown }
  * Whether a conversation belongs in the normal history list. Legacy rows from the pre-provider-probe health check flow
  * are hidden (new health checks must not create conversations); team members live in their team; conversations about
  * mail live on the Messages page; improvement-workbench conversations live in 「改进 Workbarn」; an app's 「项目对话」
- * live in that app's dock.
+ * live in that app's dock; the scheduled tasks page's own chat lives on that page.
  */
 export const isSidebarConversation = (conversation: { extra?: unknown }): boolean => {
   const extra = conversation.extra as
@@ -405,6 +410,7 @@ export const isSidebarConversation = (conversation: { extra?: unknown }): boolea
     !extra?.workbarn_auto_worker &&
     !extra?.workbarn_inbox &&
     !extra?.workbarn_improvement &&
+    !isCronChat(conversation) &&
     !appDockOf(conversation)
   );
 };

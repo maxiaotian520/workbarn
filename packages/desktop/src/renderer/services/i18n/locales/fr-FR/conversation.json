@@ -877,6 +877,12 @@
       "turnedOff": "Discussion de groupe activée : Auto a été désactivé."
     }
   },
+  "tempChat": {
+    "label": "Discussion temporaire",
+    "tooltip": "Une fois activé, l’IA repart de zéro dès votre prochain message : sans la conversation précédente, la mémoire, la carte ni les notes du projet, pour répondre librement. Elle peut toujours les consulter au besoin. Cette partie n’est pas enregistrée en mémoire. Une fois désactivé, l’IA revoit le texte de toute la conversation et la mémoire.",
+    "saveFailed": "Le réglage de la discussion temporaire n’a pas été enregistré. Veuillez réessayer.",
+    "partLabel": "{{name}} · Discussion temporaire"
+  },
   "strongSearch": {
     "label": "Recherche approfondie",
     "tooltip": "Activée, les questions de cette conversation qui demandent des recherches sont creusées sans budget de jetons : plusieurs agents cherchent en parallèle, dans la langue et sur les sites de chaque pays, et recoupent les sources avant de répondre. Prend plus de temps et de quota ; à laisser désactivée d'habitude.",

@@ -4,6 +4,7 @@ import { analyseEvent, searchEvidence, type Analysis, type OpenPage } from './an
 import { isVerified, type Evidence } from './analysis/evidence';
 import { plainReport, writeReport, type DailyEvent } from './analysis/daily';
 import type { ModelAnswer, ModelCall } from './analysis/model';
+import { OUTLOOK_BATCH, writeOutlooks } from './analysis/outlook';
 import { BATCH, triage, type KnownEvent, type Sorted } from './analysis/triage';
 import { dayOf, lastReport } from './clock';
 import type { IntelConfig, ModelRole } from './config';
@@ -16,7 +17,7 @@ import { filingDocuments } from './sources/edgar';
 import { urlKey } from './sources/keys';
 import { isUrgent, type PushEvent } from './sources/push';
 import type { ArticleRow, IntelStore, VersionInput, VersionRow } from './store/IntelStore';
-import type { IntelReader } from './store/reader';
+import { versionOf, type IntelReader } from './store/reader';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -31,6 +32,10 @@ const CHECK_AGAIN = [20 * MINUTE, 60 * MINUTE, 3 * 60 * MINUTE];
 const MODEL_FAILURES = 3;
 /** The evening report is still sent until this long after its time (the computer was off at eight). */
 const REPORT_LATE_MS = 16 * 60 * MINUTE;
+/** Outlooks are written for events this young; ordinary ones are collected for a while, so one call serves several. */
+const OUTLOOK_AGE_MS = 2 * DAY;
+const OUTLOOK_EVERY_MS = 45 * MINUTE;
+const OUTLOOK_SOON_MS = 5 * MINUTE;
 /** One event is analysed anew at most this often; what comes in between is judged together. */
 const SAME_EVENT_MS = 40 * MINUTE;
 
@@ -95,6 +100,7 @@ export class IntelEngine {
       }
       await this.reportWhenDue();
       await this.sendMail();
+      await this.addOutlooks();
     } finally {
       this.busy = false;
     }
@@ -204,9 +210,11 @@ export class IntelEngine {
         ms: now().getTime() - at.getTime(),
         error: message(error),
       });
+      this.store.setMeta('model_error', message(error).slice(0, 300));
+      // The outlook is an extra: when it fails, sorting and checking news must not pause for it.
+      if (role === 'outlook') throw error;
       const failures = Number(this.store.meta('model_failures') ?? 0) + 1;
       this.store.setMeta('model_failures', String(failures));
-      this.store.setMeta('model_error', message(error).slice(0, 300));
       if (failures >= MODEL_FAILURES)
         this.store.setMeta('model_rest_until', new Date(now().getTime() + 60 * MINUTE).toISOString());
       throw error;
@@ -319,9 +327,9 @@ export class IntelEngine {
         summary: lead.summary,
         whatChanged: known ? lead.summary : '',
         facts: lead.summary ? [{ text: lead.summary, sources: [articles.indexOf(lead.article)] }] : [],
-        analysis: '',
+        analysis: lead.take,
         projection: '',
-        impact: '',
+        impact: lead.impact,
         counterEvidence: '',
         relevance: '',
         watch: [],
@@ -398,6 +406,10 @@ export class IntelEngine {
       lead.category,
       {
         ...analysis,
+        // Parts of the longer form that older versions still have.
+        projection: '',
+        counterEvidence: '',
+        watch: [],
         kind,
         analysedAt: this.iso(),
         whatChanged:
@@ -436,6 +448,41 @@ export class IntelEngine {
       open ? checks : CHECK_AGAIN.length,
       open ? new Date(this.deps.now().getTime() + CHECK_AGAIN[checks]).toISOString() : null
     );
+  }
+
+  /** The deeper analysis of what is on the page already. It comes last: neither the item nor its mail waits for it. */
+  private async addOutlooks(): Promise<void> {
+    const now = this.deps.now().getTime();
+    const since = now - (Date.parse(this.store.meta('last_outlook') ?? '') || 0);
+    if (since < OUTLOOK_SOON_MS || !this.modelFree('outlook')) return;
+    const ago = (ms: number): string => new Date(now - ms).toISOString();
+    const waiting = this.store.withoutOutlook(ago(OUTLOOK_AGE_MS), ago(60 * MINUTE));
+    const soon = waiting.length >= OUTLOOK_BATCH || waiting.some((row) => row.importance >= MAJOR);
+    if (!waiting.length || (!soon && since < OUTLOOK_EVERY_MS)) return;
+    // Set before the call, so a call that fails is not repeated at once.
+    this.store.setMeta('last_outlook', this.iso());
+    const rows = waiting.slice(0, OUTLOOK_BATCH);
+    try {
+      const outlooks = await writeOutlooks(
+        this.model,
+        rows.map((row) => {
+          const { facts, analysis, impact } = versionOf(row);
+          return {
+            category: row.category,
+            title: row.title,
+            summary: row.summary,
+            status: row.status === 'verified' || row.status === 'corrected' ? 'verified' : 'one source only',
+            facts: facts.map((fact) => fact.text).filter((fact) => fact !== row.summary),
+            take: analysis,
+            impact,
+            symbols: JSON.parse(row.symbols) as string[],
+          };
+        })
+      );
+      rows.forEach((row, index) => this.store.addOutlook(row.event_id, row.version, outlooks[index], this.iso()));
+    } catch (error) {
+      this.deps.log('outlook failed: ' + message(error));
+    }
   }
 
   /** Major events still waiting for a check or a second source. */

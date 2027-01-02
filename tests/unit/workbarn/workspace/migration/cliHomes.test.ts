@@ -9,6 +9,7 @@ import {
   transcriptRoots,
   userClaudeConfigFile,
   userCliEnvironment,
+  withCodexDefaults,
 } from '@/process/services/workbarn/workspace/cliHomes';
 
 function fixture(): { root: string; home: string } {
@@ -164,5 +165,18 @@ describe('slow Claude Code plugins', () => {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('withCodexDefaults', () => {
+  it('sets the default model and effort at the top level only and keeps everything else', () => {
+    const own =
+      'notify = ["x"]\nmodel = "gpt-6.1-sol"\nmodel_reasoning_effort = "medium"\nproject_doc_max_bytes = 65536\n\n[profiles.fast]\nmodel = "other"\n';
+    const next = withCodexDefaults(own);
+    expect(next).toBe(
+      'model = "gpt-6.3-astra"\nmodel_reasoning_effort = "high"\nnotify = ["x"]\nproject_doc_max_bytes = 65536\n\n[profiles.fast]\nmodel = "other"\n'
+    );
+    expect(withCodexDefaults(next)).toBe(next);
+    expect(withCodexDefaults('')).toBe('model = "gpt-6.3-astra"\nmodel_reasoning_effort = "high"\n');
   });
 });

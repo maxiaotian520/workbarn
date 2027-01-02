@@ -67,8 +67,8 @@ describe('mail compression channel', () => {
     expect(mailEngine({ WORKBARN_MAIL_ENGINE: 'claude' })).toEqual({ engine: 'claude', model: 'sonnet' });
     expect(mailEngine({ WORKBARN_MAIL_ENGINE: ' Codex ' })).toEqual({
       engine: 'codex',
-      model: 'gpt-6.1-sol',
-      effort: 'medium',
+      model: 'gpt-6.3-astra',
+      effort: 'high',
     });
     // Anything unknown is the default, not a guess.
     expect(mailEngine({ WORKBARN_MAIL_ENGINE: 'gemini' })).toEqual({ engine: 'claude', model: 'sonnet' });
@@ -79,7 +79,7 @@ describe('mail compression channel', () => {
     expect(mailEngine({ WORKBARN_MAIL_ENGINE: 'codex', WORKBARN_MAIL_MODEL: 'gpt-x' })).toEqual({
       engine: 'codex',
       model: 'gpt-x',
-      effort: 'medium',
+      effort: 'high',
     });
     expect(mailEngine({ WORKBARN_MAIL_MODEL: '  ' })).toEqual({ engine: 'claude', model: 'sonnet' });
   });

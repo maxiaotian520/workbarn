@@ -193,5 +193,10 @@ else {
   if ($verdict -eq 'HOLD') { $hint = 'do not start or add heavy work; wait or make it smaller' }
   if ($verdict -eq 'RED') { $hint = 'shrink, pause or stop heavy work you started; never kill what is not yours' }
   Write-Output ('VERDICT: {0} - {1}' -f $verdict, $hint)
+  # Not enough here: computing that can run as a script may borrow a cloud machine instead (user rule 2027-01-01).
+  $colab = Join-Path $PSScriptRoot '..\..\runtime\colab\colab_job.py'
+  if ($verdict -ne 'OK' -and (Test-Path -LiteralPath $colab)) {
+    Write-Output 'OPTION: script-like computing can borrow a Google Colab machine (GPU, or CPU with more memory) and give it back afterwards - skill colab-gpu'
+  }
 }
 exit $code

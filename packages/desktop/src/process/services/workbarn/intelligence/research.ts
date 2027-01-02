@@ -25,6 +25,7 @@ export const USAGE = {
     beforeCollection:
       'the article was already there when its source was first read; its firstSeenAt says nothing about when it became public',
     delayedMinutes: 'reached us late because the computer slept or was offline',
+    outlook: 'a judgement of the model about industries and markets, not data; null when it was not written by then',
     gaps: 'times without collection: no news in them does not mean nothing happened',
     collectingSince: 'nothing before this moment was collected live',
   },

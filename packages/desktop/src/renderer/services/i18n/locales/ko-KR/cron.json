@@ -53,6 +53,14 @@
     "taskDone": "작업 완료"
   },
   "page": {
+    "chat": {
+      "title": "예약 작업 대화",
+      "hint": "무엇을 언제 할지 말하면 작업이 만들어져 위 목록에 나타납니다. 여기에서 작업을 변경하거나 일시 중지할 수도 있습니다.",
+      "placeholder": "예: 평일 오전 9시마다 읽지 않은 메일 요약하기",
+      "project": "프로젝트(선택 사항)",
+      "collapse": "접기",
+      "expand": "펼치기"
+    },
     "newTask": "새 작업",
     "createViaChat": "대화로 생성",
     "createManually": "수동 생성",

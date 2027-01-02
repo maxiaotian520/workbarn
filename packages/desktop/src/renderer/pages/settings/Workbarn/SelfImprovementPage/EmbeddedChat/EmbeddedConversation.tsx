@@ -20,6 +20,7 @@ import { ThreadRerunContext } from '@/renderer/components/agentThread/ThreadReru
 import AccountFailover from '@/renderer/components/workspace/cliAccounts/AccountFailover';
 import ConversationTeamButton from '@/renderer/components/workspace/projectMembers/ConversationTeamButton';
 import { useConversationTeam } from '@renderer/pages/team/groupChat/conversationTeam';
+import { TempChatContext } from '@renderer/pages/conversation/components/TempChatSwitch';
 import { StrongSearchRootContext } from '@renderer/pages/conversation/components/StrongSearchSwitch';
 import EmbeddedTeam from './EmbeddedTeam';
 import styles from './EmbeddedChat.module.css';
@@ -36,8 +37,6 @@ export type EmbeddedConversationProps = {
   newLabel: string;
   missingLabel: string;
   onNew: () => void;
-  /** Shown after the model selector (e.g. the workbench category). */
-  headerExtra?: (conversation: TChatConversation) => React.ReactNode;
   /** Shown at the right of the header, before 「新对话」 (e.g. history, revert). */
   actions?: (conversation: TChatConversation) => React.ReactNode;
   /**
@@ -55,7 +54,6 @@ function Loaded({
   testId,
   newLabel,
   onNew,
-  headerExtra,
   actions,
   addMembers,
 }: Omit<EmbeddedConversationProps, 'id' | 'missingLabel' | 'teamChat'> & {
@@ -73,6 +71,12 @@ function Loaded({
   const strongSearchSlot = useMemo(
     () => ({ root: conversation, testId: `${testId}-strong-search` }),
     [conversation, testId]
+  );
+  const { on: tempOn, setOn: setTempOn } = thread.temp;
+  const canRestart = Boolean(thread.current);
+  const tempChatSlot = useMemo(
+    () => (canRestart ? { on: tempOn, setOn: setTempOn, testId: `${testId}-temp-chat` } : null),
+    [canRestart, tempOn, setTempOn, testId]
   );
   return (
     <div className={styles.chat} data-testid={testId}>
@@ -111,7 +115,6 @@ function Loaded({
             initialModelId={extra.current_model_id}
           />
         )}
-        {headerExtra?.(conversation)}
         <span className='flex-1' />
         {addMembers && (
           <ConversationTeamButton
@@ -135,18 +138,20 @@ function Loaded({
       <div className={styles.chatBody}>
         {/* The outside chat itself: send/stop, permission, voice, attachments and the message list. */}
         <ThreadRerunContext.Provider value={thread.parts ? thread.rerunFrom : undefined}>
-          {/* 「强力搜索」 sits in the send box, as in the chat window. */}
+          {/* 「强力搜索」 and 「临时聊天」 sit in the send box, as in the chat window. */}
           <StrongSearchRootContext.Provider value={strongSearchSlot}>
-            <AcpChat
-              key={active.id}
-              conversation_id={active.id}
-              workspace={extra.workspace}
-              backend={backend}
-              messageSlot={parts.length > 1 ? <ThreadTimeline parts={parts} /> : undefined}
-              teamSendMessage={thread.next ? thread.handOff : undefined}
-              beforeSend={thread.auto ? thread.autoSend : undefined}
-              onDraftChange={thread.auto ? thread.prepareAuto : undefined}
-            />
+            <TempChatContext.Provider value={tempChatSlot}>
+              <AcpChat
+                key={active.id}
+                conversation_id={active.id}
+                workspace={extra.workspace}
+                backend={backend}
+                messageSlot={parts.length > 1 ? <ThreadTimeline parts={parts} /> : undefined}
+                teamSendMessage={thread.handsOff ? thread.handOff : undefined}
+                beforeSend={thread.auto ? thread.autoSend : undefined}
+                onDraftChange={thread.auto ? thread.prepareAuto : undefined}
+              />
+            </TempChatContext.Provider>
           </StrongSearchRootContext.Provider>
         </ThreadRerunContext.Provider>
       </div>
@@ -181,7 +186,6 @@ function TeamAware({
       fallback={plain}
       embedding={{
         testId: `${rest.testId}-team`,
-        headerExtra: rest.headerExtra?.(conversation),
         actions: (
           <>
             {rest.actions?.(conversation)}

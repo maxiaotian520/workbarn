@@ -52,6 +52,14 @@
     "taskDone": "Aufgabe erledigt"
   },
   "page": {
+    "chat": {
+      "title": "Chat für geplante Aufgaben",
+      "hint": "Sag, was wann erledigt werden soll. Die Aufgabe wird angelegt und erscheint oben in der Liste. Hier kannst du Aufgaben auch ändern oder pausieren.",
+      "placeholder": "Zum Beispiel: jeden Werktag um 9 Uhr meine ungelesenen E-Mails zusammenfassen",
+      "project": "Projekt (optional)",
+      "collapse": "Einklappen",
+      "expand": "Ausklappen"
+    },
     "newTask": "Neue Aufgabe",
     "createViaChat": "Per Chat erstellen",
     "createManually": "Manuell erstellen",

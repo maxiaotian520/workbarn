@@ -54,6 +54,14 @@
     "taskDone": "Tarea lista"
   },
   "page": {
+    "chat": {
+      "title": "Chat de tareas programadas",
+      "hint": "Di qué hacer y cuándo. La tarea se crea y aparece en la lista de arriba. Aquí también puedes cambiar o pausar tareas.",
+      "placeholder": "Por ejemplo: cada día laborable a las 9:00, resume mis correos no leídos",
+      "project": "Proyecto (opcional)",
+      "collapse": "Contraer",
+      "expand": "Expandir"
+    },
     "newTask": "Nueva tarea",
     "description": "Ejecuta tareas según un horario. También puedes pedirle a Workbarn en cualquier conversación que cree una.",
     "awakeBanner": "Las tareas programadas solo se ejecutan mientras tu computadora esté encendida.",

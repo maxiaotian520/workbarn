@@ -6,6 +6,7 @@
  */
 
 import { ipcBridge } from '@/common';
+import { TEMP_CHAT_START } from '@/common/chat/agentHandOff';
 import { type ChatFileRef, chatFileRefPath } from '@/common/types/chatFile';
 import type { IMcpServer } from '@/common/config/storage';
 import { toSessionMcpServer } from '@/renderer/hooks/mcp/catalog';
@@ -38,6 +39,8 @@ export type GuidSendDeps = {
   selectedThoughtLevelValue?: string;
   /** 「强力搜索」 chosen on the start page; stored on the new conversation so its first message already uses it. */
   strongSearch?: boolean;
+  /** 「临时聊天」 was switched on before the first message. */
+  tempChat?: boolean;
 
   guidDisabledBuiltinSkills: string[] | undefined;
   guidEnabledSkills: string[] | undefined;
@@ -85,6 +88,7 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
     selectedAcpModel,
     selectedThoughtLevelValue,
     strongSearch,
+    tempChat,
     guidDisabledBuiltinSkills,
     guidEnabledSkills,
     assistantDefaultSkillIds,
@@ -166,6 +170,7 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
           workbarn_mode: workbarnMode,
           workbarn_engine: selectedAssistantBackend,
           ...(strongSearch ? { workbarn_strong_search: true } : {}),
+          ...(tempChat ? TEMP_CHAT_START : {}),
           workspace: finalWorkspace,
           custom_workspace: isCustomWorkspace,
           default_files: files.map(chatFileRefPath),
@@ -219,6 +224,7 @@ export const useGuidSend = (deps: GuidSendDeps): GuidSendResult => {
     selectedAcpModel,
     selectedThoughtLevelValue,
     strongSearch,
+    tempChat,
     guidDisabledBuiltinSkills,
     guidEnabledSkills,
     assistantDefaultSkillIds,

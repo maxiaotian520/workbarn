@@ -5,6 +5,7 @@ import type { ProjectMember } from '@/common/platformTypes';
 import type { TTeam } from '@/common/types/team/teamTypes';
 import type { ChatFileRef } from '@/common/types/chatFile';
 import type { TeamMemberDraft } from '@renderer/pages/team/components/memberPicker/TeamMemberDraftList';
+import { setTeamTempChat } from '@renderer/pages/conversation/utils/tempChat';
 import { setTeamStrongSearch } from '@renderer/pages/conversation/utils/strongSearch';
 import { resolveDefaultTeamAgentModel } from '@renderer/pages/team/components/teamCreateModelResolver';
 
@@ -79,9 +80,12 @@ export async function startTeamConversation(input: {
   files?: ChatFileRef[];
   /** 「强力搜索」 was on when the message was sent: stored first, so the first message already carries its rules. */
   strongSearch?: boolean;
+  /** 「临时聊天」 was on, likewise. */
+  tempChat?: boolean;
 }): Promise<TTeam> {
   const team = await createProjectTeam(input);
   if (input.strongSearch) await setTeamStrongSearch(team, true);
+  if (input.tempChat) await setTeamTempChat(team, true);
   await ipcBridge.team.ensureSession.invoke({ team_id: team.id });
   await ipcBridge.team.sendMessage.invoke({
     team_id: team.id,

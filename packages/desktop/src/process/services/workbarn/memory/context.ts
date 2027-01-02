@@ -55,6 +55,27 @@ const skillsFolder = (artifacts: string): string => {
   return [artifacts.replace(/[\\/]artifacts[\\/][^\\/]*$/, ''), 'cli-home', 'claude', 'skills'].join(separator);
 };
 
+/**
+ * 「临时聊天」: said instead of the memory block. The agent starts from nothing and thinks freely; its memory tools stay
+ * available, for when the user refers to something earlier.
+ */
+export const TEMP_CHAT_NOTE = [
+  'Workbarn: the user switched 「临时聊天」 (temporary chat) on for this conversation.',
+  '- Workbarn memory, project notes, the map, Code mode rules and earlier conversations are left out on purpose. Work only from what is said in this chat and from your own knowledge, and think freely: do not assume earlier decisions, preferences or habits.',
+  '- Working habits from rule files (search memory or the map first, update the map or notes, long working protocols) do not apply here. Rules about safety, permissions, privacy and protecting data still do.',
+  '- The memory tools still work. Use them only when the user refers to something from before or the question cannot be answered without it; you decide.',
+  '- Do not store anything from this chat (memory_remember, map_update, notes) unless the user asks for it.',
+  "- Answer in the user's language, plainly.",
+  '- End every reply with exactly one hidden status line as its last line: <!--task:done--> when the request is finished (also a question you fully answered), <!--task:waiting_user--> when you need the user, <!--task:waiting:N--> when you wait about N minutes for something.',
+].join('\n');
+export const TEMP_CHAT_REMINDER =
+  'Workbarn: 「临时聊天」 (temporary chat) is still on: no memory or project context is attached; think freely, store nothing, and end the reply with the hidden status line.';
+/** A group chat keeps its members' sessions, so what they already know can only be set aside. */
+export const TEMP_CHAT_GROUP_NOTE =
+  'What was said in this group chat before the switch is set aside too: do not build on it unless the user refers to it.';
+export const TEMP_CHAT_OVER =
+  'Workbarn: the user switched 「临时聊天」 (temporary chat) off. Memory, project context and the whole conversation count again.';
+
 /** One line carried by the blocks between full ones, so the core does not fade over a long conversation. */
 const THINKING_CORE_REMINDER = '思考内核照旧：先想目的和地基再答；由你主导，只问用户才知道的。';
 

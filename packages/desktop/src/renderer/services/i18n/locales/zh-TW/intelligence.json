@@ -1,6 +1,6 @@
 {
   "title": "情報",
-  "description": "自動收集各類新消息，核對來源，寫清楚事實、分析和可能的影響。",
+  "description": "自動收集各類新消息，核對來源，用幾句話講清發生了什麼、看法和影響。",
   "desktopOnly": "情報只在桌面版可用",
   "desktopOnlyHint": "請在安裝了 Workbarn 的電腦上開啟這一頁。",
   "back": "返回列表",
@@ -9,7 +9,6 @@
   "delayed": "晚到 {{duration}}",
   "delayedHint": "電腦睡眠或斷網，這則內容沒能及時收到。",
   "official": "官方來源",
-  "notOfficial": "非官方",
   "tab": {
     "live": "即時情報",
     "reports": "每日總結",
@@ -40,11 +39,6 @@
     "single": "單一來源",
     "pending": "待核實",
     "corrected": "有更正"
-  },
-  "confidence": {
-    "high": "把握大",
-    "medium": "把握一般",
-    "low": "把握小"
   },
   "kind": {
     "new": "首次報導",
@@ -92,21 +86,19 @@
       "update": "這一版的新內容",
       "correction": "這一版更正了什麼"
     },
-    "facts": "事實",
-    "factsHint": "來源裡明確寫到的內容，點編號可以看出處。",
-    "goToSource": "查看來源 {{n}}",
-    "noSource": "沒有出處",
-    "analysis": "分析",
-    "analysisHint": "根據事實作出的判斷，不是來源原話。",
-    "projection": "推演",
-    "projectionHint": "接下來可能發生什麼。還沒有發生，只是推測。",
+    "analysis": "看法",
     "notAnalysed": "這一版還沒有分析。",
     "impact": "影響",
-    "counterEvidence": "反面證據",
     "relevance": "與我有關",
-    "watch": "後續觀察",
-    "sources": "來源",
-    "published": "發布時間：{{time}}",
+    "outlook": {
+      "title": "深入分析：產業、股市、未來",
+      "hint": "這是模型的判斷，不是事實，也不是買賣建議。",
+      "waiting": "深入分析還沒寫好，寫好會自動出現在這裡。",
+      "industry": "對相關產業的影響",
+      "market": "對股市的影響",
+      "future": "對未來產業的影響"
+    },
+    "sources": "原文",
     "noPublishTime": "來源沒寫發布時間",
     "versions": "版本記錄",
     "version": "第 {{version}} 版"
@@ -190,6 +182,7 @@
       "triage": "初步篩選",
       "search": "搜尋核實",
       "analysis": "深入分析",
+      "outlook": "產業和股市分析",
       "report": "每日總結"
     }
   },

@@ -39,7 +39,7 @@ fn main() -> io::Result<()> {
     if args.iter().any(|arg| arg == "app-server") {
         // Only Workbarn's app-server sessions use the portable project store.
         args.extend(["-c", "features.memories=false", "-c", "memories.use_memories=false", "-c", "memories.generate_memories=false"].iter().map(|value| value.to_string()));
-        let model = env::var("WORKBARN_NATIVE_CODEX_MODEL").unwrap_or_else(|_| "gpt-6.1-sol".into());
+        let model = env::var("WORKBARN_NATIVE_CODEX_MODEL").unwrap_or_else(|_| "gpt-6.3-astra".into());
         if !model.is_empty() && model.bytes().all(|ch| ch.is_ascii_alphanumeric() || b"._-".contains(&ch)) {
             args.push("-c".into());
             args.push(format!("model=\"{}\"", model));

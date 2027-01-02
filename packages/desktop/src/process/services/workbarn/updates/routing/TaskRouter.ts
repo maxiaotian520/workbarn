@@ -7,6 +7,7 @@ import {
   autoBrandLabel,
   autoEfforts,
   type AutoMainBrand,
+  DEFAULT_CODEX_EFFORT,
   DEFAULT_ROUTING_SETTINGS,
   type AutoDecision,
   type AutoRouteRequest,
@@ -454,7 +455,7 @@ export class TaskRouter {
       // Staying on Codex with an unknown model keeps it; only a switch to Codex picks the main model.
       if (staying || decision.ruleHit === 'image' || !offered.length) return decision;
       const main = codexMainModel(offered);
-      return main ? { ...decision, model: main } : decision;
+      return main ? { ...decision, model: main, effort: decision.effort || DEFAULT_CODEX_EFFORT } : decision;
     }
     if (!isCodexBlocked(effective) && !isCodexLegacy(effective)) return decision;
     const main = codexMainModel(offered);

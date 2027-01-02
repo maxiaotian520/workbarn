@@ -61,7 +61,7 @@ export function autoTools(
           model: {
             type: 'string',
             description:
-              'Model id of that brand, e.g. "claude-opus-5-5", "gpt-6.1-sol", "gemini-4-neon-medium" or "grok-4.7-low-fast". Codex: no gpt-6.2 model except gpt-6.2-astra; gpt-6.3-astra is allowed (medium or high); models older than 6.1 are replaced by gpt-6.1-sol.',
+              'Model id of that brand, e.g. "claude-opus-5-5", "gpt-6.3-astra", "gemini-4-neon-medium" or "grok-4.7-low-fast". Codex: no gpt-6.2 model except gpt-6.2-astra; use gpt-6.3-astra at high effort unless the user asked for another; models older than 6.1 are replaced by it.',
           },
           effort: { type: 'string', description: 'Reasoning effort, e.g. low, medium, high.' },
           prompt: {

@@ -879,6 +879,12 @@
       "turnedOff": "Grup sohbeti açıldı, Auto kapatıldı."
     }
   },
+  "tempChat": {
+    "label": "Geçici sohbet",
+    "tooltip": "Açıkken yapay zekâ sonraki mesajınızdan itibaren sıfırdan başlar: önceki konuşma, bellek, harita ve proje notları olmadan özgürce yanıtlar. Gerekirse yine kendisi bakabilir. Bu bölüm belleğe yazılmaz. Kapatınca yapay zekâ tüm konuşmanın metnini ve belleği yeniden görür.",
+    "saveFailed": "Geçici sohbet ayarı kaydedilemedi. Lütfen yeniden deneyin.",
+    "partLabel": "{{name}} · Geçici sohbet"
+  },
   "strongSearch": {
     "label": "Güçlü arama",
     "tooltip": "Açıkken bu sohbette araştırma gerektiren sorular token sınırı olmadan derinlemesine incelenir: birkaç ajan paralel olarak, her ülkenin kendi dilinde ve sitelerinde arar ve yanıtlamadan önce kaynakları karşılaştırır. Daha fazla zaman ve kota kullanır; normalde kapalı kalabilir.",

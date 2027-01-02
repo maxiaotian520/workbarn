@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR, { mutate as globalMutate } from 'swr';
 import { ipcBridge } from '@/common';
+import { isTempPart, partsToHandOver, SWITCH_INTRO, TEMP_ENDED_INTRO, TEMP_PART_KEY } from '@/common/chat/agentHandOff';
 import type { TChatConversation } from '@/common/config/storage';
 import type { Assistant } from '@/common/types/agent/assistantTypes';
 import type { ChatFileRef } from '@/common/types/chatFile';
@@ -9,6 +10,7 @@ import { useManagedAgentRuntimeCatalog } from '@/renderer/hooks/agent/useManaged
 import { buildEditedInput, buildTranscriptHint } from '@/renderer/hooks/editResend/editedTurns';
 import { emitter } from '@/renderer/utils/emitter';
 import { getConversationOrNull, refreshConversationCache } from '@renderer/pages/conversation/utils/conversationCache';
+import useTempChat, { type TempChat } from '@renderer/pages/conversation/hooks/useTempChat';
 import { linkConversationParts } from '@renderer/pages/conversation/Preview/browser/native/browserApi';
 import { saveFirstMessage } from '@renderer/pages/inbox/AssistantStart';
 import {
@@ -26,7 +28,7 @@ import {
   threadTranscript,
   type Part,
 } from './agentThread';
-import { AUTO_AGENT_ID, currentSettingsOf, sendAutoSignal } from './autoAgent';
+import { AUTO_AGENT_ID, autoSendOr, currentSettingsOf, sendAutoSignal } from './autoAgent';
 import type { HandOffSettings } from './NextAgentSettings';
 import useHandOffSettings from './useHandOffSettings';
 import useThreadAuto from './useThreadAuto';
@@ -56,7 +58,14 @@ export type AgentThread = {
   /** The model and effort picked for `next` (undefined: its defaults). */
   nextSettings: HandOffSettings | undefined;
   setNextSettings: (settings: HandOffSettings) => void;
-  /** Continues the conversation with `next`: a new part that gets everything said so far, starting with `input`. */
+  /** 「临时聊天」: the agent answers in a clean session, without the earlier conversation and without memory. */
+  temp: TempChat;
+  /** The next message begins a new part (`handOff`): another agent was picked, or 「临时聊天」 was switched. */
+  handsOff: boolean;
+  /**
+   * Continues the conversation in a new part, starting with `input`: with `next`, or with the same agent after
+   * 「临时聊天」 was switched. The part gets what was said so far (nothing when a temporary chat begins).
+   */
   handOff: (payload: HandOffPayload) => Promise<void>;
   /** The same with a given agent (e.g. another login of the same CLI when this one runs out of usage). */
   handOffTo: (agent: Assistant, payload: HandOffPayload) => Promise<void>;
@@ -86,6 +95,12 @@ export type RerunRequest = {
   cutoff: number;
   text: string;
   files: ChatFileRef[];
+};
+
+/** The model and effort a part runs with now, for the same agent going on in a new part. */
+const settingsOf = (part: Part): HandOffSettings => {
+  const { model, effort } = currentSettingsOf(part);
+  return { model, thoughtLevel: effort };
 };
 
 /** How long a re-run waits for a running reply to stop before it goes on anyway. */
@@ -134,6 +149,10 @@ export default function useAgentThread(root: TChatConversation | undefined): Age
   const chosen = picked && picked.root === root?.id ? agents.find((row) => row.id === picked.agent) : undefined;
   const next = chosen && chosen.id !== current?.id ? chosen : undefined;
   const nextSettings = next ? picked?.settings : undefined;
+  const temp = useTempChat(root);
+  const tempOn = temp.on;
+  // Switched since the part answering now began: its session still holds (or lacks) the earlier conversation.
+  const restarts = Boolean(last && current) && tempOn !== isTempPart(last?.conversation);
 
   const setNextSettings = useCallback(
     (settings: HandOffSettings) => setPicked((previous) => (previous ? { ...previous, settings } : previous)),
@@ -143,16 +162,16 @@ export default function useAgentThread(root: TChatConversation | undefined): Age
   const handOffTo = useCallback(
     async (target: Assistant, { input, files, context, settings, extra: partExtra }: HandOffPayload) => {
       if (!root || !parts?.length || !last) return;
-      const pages = context === undefined ? await threadPages(parts) : [];
+      const handed = partsToHandOver(parts, tempOn, (part) => part.conversation);
+      const pages = context === undefined ? await threadPages(handed) : [];
       const { model, thoughtLevel } = settings ?? (await handOffSettings(target));
       const previous = (last.conversation.extra ?? {}) as Record<string, unknown>;
       const { extra, mcpIds } = continuationOf(previous, root.id, target, model);
       const yolo = (agentId?: string): string | undefined => catalogs.find((row) => row.id === agentId)?.yolo_id;
-      const permission = carriedPermission(
-        typeof previous.session_mode === 'string' ? previous.session_mode : undefined,
-        yolo(current?.agent_id),
-        yolo(target.agent_id)
-      );
+      const mode = typeof previous.session_mode === 'string' ? previous.session_mode : undefined;
+      // The same agent keeps its permission as it is.
+      const permission =
+        target.id === current?.id ? mode : carriedPermission(mode, yolo(current?.agent_id), yolo(target.agent_id));
       const created = await ipcBridge.conversation.create.invoke({
         name: root.name,
         assistant: {
@@ -165,15 +184,18 @@ export default function useAgentThread(root: TChatConversation | undefined): Age
             ...(permission ? { permission } : {}),
           },
         },
-        extra: partExtra ? { ...extra, ...partExtra } : extra,
+        extra: { ...extra, ...(tempOn ? { [TEMP_PART_KEY]: true } : {}), ...partExtra },
       });
       const hidden =
         context ??
-        threadTranscript(
-          pages,
-          parts.map((part) => part.id)
-        );
-      saveFirstMessage(created.id, buildEditedInput(input, hidden), files);
+        (handed.length
+          ? threadTranscript(
+              pages,
+              handed.map((part) => part.id),
+              target.id === current?.id && isTempPart(last.conversation) && !tempOn ? TEMP_ENDED_INTRO : SWITCH_INTRO
+            )
+          : '');
+      saveFirstMessage(created.id, hidden ? buildEditedInput(input, hidden) : input, files);
       await ipcBridge.conversation.update.invoke({
         id: root.id,
         updates: { extra: { workbarn_thread_parts: [...parts.slice(1).map((part) => part.id), created.id] } },
@@ -186,14 +208,15 @@ export default function useAgentThread(root: TChatConversation | undefined): Age
       void globalMutate((key) => Array.isArray(key) && key[0] === 'workbarn.embedded.chat' && key[1] === root.id);
       emitter.emit('chat.history.refresh');
     },
-    [root, parts, last, current, catalogs, handOffSettings, i18n?.language, mutate]
+    [root, parts, last, current, catalogs, handOffSettings, i18n?.language, mutate, tempOn]
   );
 
   const handOff = useCallback(
     async (payload: HandOffPayload) => {
       if (next) await handOffTo(next, { ...payload, settings: payload.settings ?? nextSettings });
+      else if (restarts && current && last) await handOffTo(current, { ...payload, settings: settingsOf(last) });
     },
-    [next, nextSettings, handOffTo]
+    [next, nextSettings, handOffTo, restarts, current, last]
   );
 
   const onAutoNoted = useCallback(
@@ -213,6 +236,10 @@ export default function useAgentThread(root: TChatConversation | undefined): Age
     handOff: handOffTo,
     onNoted: onAutoNoted,
   });
+  const sendWithAuto = useMemo(
+    () => (restarts ? autoSendOr(autoSend, handOff) : autoSend),
+    [restarts, autoSend, handOff]
+  );
 
   const choose = useCallback(
     (assistantId: string) => {
@@ -240,18 +267,22 @@ export default function useAgentThread(root: TChatConversation | undefined): Age
       // A reply still running would keep working (and changing files) for a request that no longer exists.
       await stopRunning(last.id);
       const ids = parts.map((part) => part.id);
-      const before = visibleTurns(await threadPages(parts), ids, cutoff);
+      const handed = partsToHandOver(parts, tempOn, (part) => part.conversation);
+      const before = visibleTurns(
+        await threadPages(handed),
+        handed.map((part) => part.id),
+        cutoff
+      );
       hideFrom(ids, partId, cutoff);
-      // The same agent re-runs with the model and effort it runs with now (a switch made in the header included).
-      const now = currentSettingsOf(last);
       await handOffTo(agent, {
         input: text,
         files,
         context: buildTranscriptHint(before, HANDOFF_CHARS, EDIT_RERUN_INTRO),
-        settings: next ? nextSettings : { model: now.model, thoughtLevel: now.effort },
+        // The same agent re-runs with the model and effort it runs with now (a switch made in the header included).
+        settings: next ? nextSettings : settingsOf(last),
       });
     },
-    [parts, last, agents, next, nextSettings, handOffTo, auto, root]
+    [parts, last, agents, next, nextSettings, handOffTo, auto, root, tempOn]
   );
 
   return {
@@ -262,8 +293,10 @@ export default function useAgentThread(root: TChatConversation | undefined): Age
     next,
     choose,
     auto,
-    autoSend,
+    autoSend: sendWithAuto,
     prepareAuto,
+    temp,
+    handsOff: Boolean(next) || (restarts && !auto),
     nextSettings,
     setNextSettings,
     handOff,

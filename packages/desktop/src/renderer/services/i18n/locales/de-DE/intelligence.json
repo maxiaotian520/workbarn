@@ -9,7 +9,6 @@
   "delayed": "{{duration}} verspätet",
   "delayedHint": "Der Computer war im Ruhezustand oder offline, daher kam dies nicht rechtzeitig an.",
   "official": "Offizielle Quelle",
-  "notOfficial": "Nicht offiziell",
   "tab": {
     "live": "Aktuell",
     "reports": "Tagesbericht",
@@ -40,11 +39,6 @@
     "single": "Nur eine Quelle",
     "pending": "Noch zu prüfen",
     "corrected": "Korrigiert"
-  },
-  "confidence": {
-    "high": "Hohe Sicherheit",
-    "medium": "Mittlere Sicherheit",
-    "low": "Geringe Sicherheit"
   },
   "kind": {
     "new": "Erstmeldung",
@@ -92,21 +86,19 @@
       "update": "Neu in dieser Version",
       "correction": "Was diese Version korrigiert"
     },
-    "facts": "Fakten",
-    "factsHint": "Steht so in den Quellen. Die Nummer führt zur jeweiligen Quelle.",
-    "goToSource": "Zu Quelle {{n}}",
-    "noSource": "Keine Quelle",
     "analysis": "Analyse",
-    "analysisHint": "Eine Einschätzung auf Grundlage der Fakten, nicht die Worte einer Quelle.",
-    "projection": "Ausblick",
-    "projectionHint": "Was als Nächstes geschehen könnte. Es ist noch nicht eingetreten, nur eine Vermutung.",
     "notAnalysed": "Diese Version wurde noch nicht analysiert.",
     "impact": "Auswirkungen",
-    "counterEvidence": "Was dagegen spricht",
     "relevance": "Bedeutung für mich",
-    "watch": "Weiter beobachten",
+    "outlook": {
+      "title": "Vertiefte Analyse: Branchen, Börse, Zukunft",
+      "hint": "Einschätzung eines Modells: keine Fakten und keine Kauf- oder Verkaufsempfehlung.",
+      "waiting": "Die vertiefte Analyse ist noch nicht fertig. Sie erscheint hier von selbst.",
+      "industry": "Folgen für die betroffenen Branchen",
+      "market": "Folgen für die Börse",
+      "future": "Was es für diese Branchen später bedeuten kann"
+    },
     "sources": "Quellen",
-    "published": "Veröffentlicht: {{time}}",
     "noPublishTime": "Die Quelle nennt keinen Zeitpunkt der Veröffentlichung",
     "versions": "Versionsverlauf",
     "version": "Version {{version}}"
@@ -190,6 +182,7 @@
       "triage": "Erste Auswahl",
       "search": "Suche und Prüfung",
       "analysis": "Vertiefte Analyse",
+      "outlook": "Branchen- und Börsenausblick",
       "report": "Tagesbericht"
     }
   },

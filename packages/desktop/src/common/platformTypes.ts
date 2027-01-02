@@ -938,8 +938,9 @@ export const CLI_EFFORTS = {
 export const autoEfforts = (brand: AutoBrand): readonly string[] =>
   brand === 'claude' || brand === 'codex' ? CLI_EFFORTS[brand] : [];
 
-/** Models listed by `codex debug models` (Codex CLI 0.162.1); the live runtime catalog takes precedence. */
+/** Fallback list for when `codex debug models` has not been read yet; the live runtime catalog takes precedence. */
 export const CODEX_CLI_MODELS: ReadonlyArray<{ id: string; label: string; efforts: readonly string[] }> = [
+  { id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
   { id: 'gpt-6.1-sol', label: 'GPT-6.1-Sol', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
   { id: 'gpt-6-astra', label: 'GPT-6-Astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
   { id: 'gpt-6-sol', label: 'GPT-6-Sol', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
@@ -948,7 +949,9 @@ export const CODEX_CLI_MODELS: ReadonlyArray<{ id: string; label: string; effort
   { id: 'gpt-5.6-terra', label: 'GPT-5.6-Terra', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
   { id: 'gpt-5.6-luna', label: 'GPT-5.6-Luna', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
 ];
-export const DEFAULT_CODEX_MODEL = 'gpt-6.1-sol';
+/** What Codex runs on wherever the user picked nothing (user decision 2027-01-01). */
+export const DEFAULT_CODEX_MODEL = 'gpt-6.3-astra';
+export const DEFAULT_CODEX_EFFORT = 'high';
 
 /** Validate explicit per-task CLI overrides without changing user-wide configuration. */
 export function executionSelection(engine: 'claude' | 'codex', input: ExecutionSelection): ExecutionSelection {
@@ -992,6 +995,8 @@ export type ImprovementInfo = {
   notes: string;
 };
 /** A directory entry of the improvement workbench; built-in ones are translated by id. */
+/** Id of the 「Workbarn 自身改进」 category in data saved before the rename (then 「PersonalAI 自身改进」). */
+export const LEGACY_WORKBARN_CATEGORY = 'personalai';
 export type ImprovementCategory = { id: string; name: string; builtin?: boolean; createdAt: string };
 /** The source state an improvement conversation can be reverted to. */
 export type ImprovementCheckpoint = {

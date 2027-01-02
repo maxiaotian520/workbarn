@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { ExecutionSelection, MemorySettings, ProjectMemoryEntry } from '@/common/platformTypes';
-import { DEFAULT_CODEX_MODEL } from '@/common/platformTypes';
+import { DEFAULT_CODEX_EFFORT, DEFAULT_CODEX_MODEL } from '@/common/platformTypes';
 import { MAIL_SCOPE, type MemoryStore } from '../MemoryStore';
 import { atomicWrite, hash, readJson, redact, safePath } from '../io';
 import { cliEnvironment, runCommand } from '../../processTools';
@@ -221,7 +221,8 @@ export class MemoryIntelligence {
         'features.shell_tool=false',
         '-c',
         'features.apply_patch_freeform=false',
-        ...(routed.effort ? ['-c', 'model_reasoning_effort=' + JSON.stringify(routed.effort)] : []),
+        '-c',
+        'model_reasoning_effort=' + JSON.stringify(routed.effort || DEFAULT_CODEX_EFFORT),
         '--model',
         model || DEFAULT_CODEX_MODEL,
         '-C',

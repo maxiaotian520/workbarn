@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { ipcBridge } from '@/common';
-import { AUTO_DISPATCH_NOTE, buildEditedInput } from '@/common/chat/agentHandOff';
+import { AUTO_DISPATCH_NOTE, buildEditedInput, isTempPart } from '@/common/chat/agentHandOff';
 import type { AutoDecision, AutoRouteRequest, AutoRuleHit, AutoSignal } from '@/common/platformTypes';
 import { assistantRuntimeKey, type Assistant } from '@/common/types/agent/assistantTypes';
 import type { ChatFileRef } from '@/common/types/chatFile';
@@ -11,7 +11,7 @@ import {
   revalidateAcpConfigOptions,
 } from '@/renderer/hooks/agent/useAcpConfigOptions';
 import { noteAutoPick } from '@/renderer/pages/conversation/Messages/acp/turnSettings';
-import type { Part } from './agentThread';
+import { ownerOf, type Part } from './agentThread';
 import type { HandOffSettings } from './NextAgentSettings';
 
 /**
@@ -454,6 +454,49 @@ export function currentSettingsOf(part: Part): { model?: string; effort?: string
     model: text(liveModel) ?? text(extra.current_model_id),
     effort: text(liveEffort) ?? text(extra.thought_level),
   };
+}
+
+/** What the send box calls before a message of an Auto conversation (see `ThreadAuto.autoSend`). */
+export type AutoSend = (payload: { input: string; files: ChatFileRef[] }) => Promise<boolean | string>;
+
+/**
+ * Auto for a message that must begin a new part whatever Auto decides (「临时聊天」 was switched): when Auto keeps the
+ * agent, `restart` continues with it, after Auto set its model and effort.
+ */
+export const autoSendOr =
+  (autoSend: AutoSend, restart?: (payload: { input: string; files: ChatFileRef[] }) => Promise<void>): AutoSend =>
+  async (payload) => {
+    if (!restart) return autoSend(payload);
+    const outcome = await autoSend(payload);
+    if (outcome !== true) await restart({ ...payload, input: typeof outcome === 'string' ? outcome : payload.input });
+    return true;
+  };
+
+/** What a part that takes over begins with, when it is not the defaults of an agent the user picked. */
+export type HandOffChoice = {
+  files: ChatFileRef[];
+  settings: { model?: string; thoughtLevel?: string };
+  /** The permission of the part before it. */
+  mode?: string;
+  extra?: Record<string, unknown>;
+};
+
+/**
+ * For pages that keep their own parts (Messages): how the next message begins a new part with the same agent, after
+ * 「临时聊天」 was switched. Undefined while the part answering now already matches the switch.
+ */
+export function restartOf(
+  parts: Part[] | undefined,
+  agents: Assistant[],
+  tempOn: boolean,
+  handOff: (agent: Assistant, input: string, choice: HandOffChoice) => Promise<void>
+): ((payload: { input: string; files: ChatFileRef[] }) => Promise<void>) | undefined {
+  const last = parts?.[parts.length - 1];
+  const agent = last && ownerOf(agents, last);
+  if (!last || !agent || tempOn === isTempPart(last.conversation)) return undefined;
+  const { model, effort } = currentSettingsOf(last);
+  const mode = text((last.conversation.extra as { session_mode?: unknown } | undefined)?.session_mode);
+  return ({ input, files }) => handOff(agent, input, { files, settings: { model, thoughtLevel: effort }, mode });
 }
 
 /** The Auto request for a message of the part answering now (the same for a prepared draft and the real send). */

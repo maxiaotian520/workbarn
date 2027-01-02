@@ -15,6 +15,8 @@ import { type ChatFileRef, chatFileRefPath, localFileRef, uploadFileRef } from '
 import AgentModeSelector from '@/renderer/components/agent/AgentModeSelector';
 import { permissionLabel } from '@/renderer/components/agent/permissionLevels';
 import { AUTO_AGENT_ID, autoStartChoice } from '@/renderer/components/agentThread/autoAgent';
+import { TEMP_CHAT_START } from '@/common/chat/agentHandOff';
+import { TempChatControl } from '@/renderer/pages/conversation/components/TempChatSwitch';
 import { STRONG_SEARCH_KEY, StrongSearchControl } from '@/renderer/pages/conversation/components/StrongSearchSwitch';
 import SpeechInputButton from '@/renderer/components/chat/SpeechInputButton';
 import type { GuidTeam } from '@/renderer/components/workspace/projectMembers/GuidTeamMembers';
@@ -247,6 +249,8 @@ export default function AssistantStart({
   const [auto, setAuto] = useState(false);
   // 「强力搜索」 for the conversation about to start; saved on it (`extra`) when it is created.
   const [strongSearch, setStrongSearch] = useState(false);
+  // 「临时聊天」, likewise.
+  const [tempChat, setTempChat] = useState(false);
   const [team, setTeam] = useState<GuidTeam>({ members: [] });
   const grouped = withMembers && team.members.length > 1;
   const [files, setFiles] = usePersistentDraft<ChatFileRef[]>(
@@ -317,7 +321,10 @@ export default function AssistantStart({
       onStart({ assistant: leader, request: text.trim(), files, team });
       return;
     }
-    const extra = strongSearch ? { [STRONG_SEARCH_KEY]: true } : undefined;
+    const extra =
+      strongSearch || tempChat
+        ? { ...(strongSearch ? { [STRONG_SEARCH_KEY]: true } : {}), ...(tempChat ? TEMP_CHAT_START : {}) }
+        : undefined;
     if (withAuto && auto) {
       // Auto picks the agent, model and effort of the first message itself; the permission is the page's default.
       onStart({ assistant, request: text.trim(), files, auto: true, extra });
@@ -481,9 +488,16 @@ export default function AssistantStart({
               />
             </span>
           )}
-          {/* 「强力搜索」, as in the chat window's send box (group chats have none). */}
+          {/* 「临时聊天」 and 「强力搜索」, as in the chat window's send box (group chats have none here). */}
           {!grouped && (
-            <StrongSearchControl on={strongSearch} onChange={setStrongSearch} testId='assistant-start-strong-search' />
+            <>
+              <TempChatControl on={tempChat} onChange={setTempChat} testId='assistant-start-temp-chat' />
+              <StrongSearchControl
+                on={strongSearch}
+                onChange={setStrongSearch}
+                testId='assistant-start-strong-search'
+              />
+            </>
           )}
           <SpeechInputButton
             onTranscript={(spoken) =>

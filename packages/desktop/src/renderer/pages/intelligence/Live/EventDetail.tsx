@@ -7,6 +7,7 @@ import { CategoryTag, DelayTag, ImportanceTag, StatusTag } from '../components/T
 import { useIntelFormat } from '../useIntelFormat';
 import { useIntelEvent } from '../useIntelligence';
 import styles from '../Intelligence.module.css';
+import Outlook from './Outlook';
 import SourceList from './SourceList';
 import VersionBody from './VersionBody';
 import VersionTimeline from './VersionTimeline';
@@ -16,8 +17,6 @@ const EventView: React.FC<{ event: IntelEventDetail }> = ({ event }) => {
   const format = useIntelFormat();
   /** Null follows the newest version; an older one stays open while newer ones come in. */
   const [picked, setPicked] = useState<number | null>(null);
-  const [highlighted, setHighlighted] = useState<number | null>(null);
-  const sourcesRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
 
   // Another version is read from its beginning, after the notice about an old version has taken its place there.
@@ -32,26 +31,17 @@ const EventView: React.FC<{ event: IntelEventDetail }> = ({ event }) => {
   const latest = versions[0];
   const shown = versions.find((version) => version.version === picked) ?? latest;
 
-  // The number of a source is its place in order of arrival, so it stays the same in every version.
   const ordered = useMemo(
-    () => event.sources.toSorted((a, b) => a.version - b.version || a.id - b.id),
+    () => event.sources.toSorted((a, b) => Number(b.official) - Number(a.official) || a.id - b.id),
     [event.sources]
   );
-  const numbers = useMemo(() => new Map(ordered.map((source, index) => [source.id, index + 1])), [ordered]);
 
   if (!shown) return <EmptyState title={t('intelligence.detail.gone')} />;
 
   const cited = new Set(shown.facts.flatMap((fact) => fact.sources));
   const sources = ordered.filter((source) => source.version <= shown.version || cited.has(source.id));
 
-  const showSource = (id: number) => {
-    setHighlighted(id);
-    sourcesRef.current?.querySelector(`[data-source-id="${id}"]`)?.scrollIntoView({ block: 'center' });
-  };
-  const pickVersion = (version: number) => {
-    setPicked(version === latest.version ? null : version);
-    setHighlighted(null);
-  };
+  const pickVersion = (version: number) => setPicked(version === latest.version ? null : version);
 
   return (
     <article className={styles.detail} ref={topRef} data-testid='intel-detail' data-version={shown.version}>
@@ -88,13 +78,10 @@ const EventView: React.FC<{ event: IntelEventDetail }> = ({ event }) => {
         <span>{t('intelligence.detail.thisVersion', { time: format.time(shown.visibleAt) })}</span>
         {event.mailedAt && <span>{t('intelligence.detail.mailedAt', { time: format.time(event.mailedAt) })}</span>}
       </div>
-      <VersionBody version={shown} numbers={numbers} onCite={showSource} />
-      {sources.length > 0 && (
-        <div ref={sourcesRef}>
-          <SourceList sources={sources} numbers={numbers} highlighted={highlighted} />
-        </div>
-      )}
-      <VersionTimeline versions={versions} shown={shown.version} onPick={pickVersion} />
+      <VersionBody version={shown} />
+      <Outlook version={shown} />
+      {sources.length > 0 && <SourceList sources={sources} />}
+      {versions.length > 1 && <VersionTimeline versions={versions} shown={shown.version} onPick={pickVersion} />}
     </article>
   );
 };

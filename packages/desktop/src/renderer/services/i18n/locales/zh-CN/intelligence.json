@@ -1,6 +1,6 @@
 {
   "title": "情报",
-  "description": "自动收集各类新消息，核对来源，写清楚事实、分析和可能的影响。",
+  "description": "自动收集各类新消息，核对来源，用几句话讲清发生了什么、看法和影响。",
   "desktopOnly": "情报只在桌面版可用",
   "desktopOnlyHint": "请在装了 Workbarn 的电脑上打开这一页。",
   "back": "返回列表",
@@ -9,7 +9,6 @@
   "delayed": "晚到 {{duration}}",
   "delayedHint": "电脑睡眠或断网，这条内容没能及时收到。",
   "official": "官方来源",
-  "notOfficial": "非官方",
   "tab": {
     "live": "实时情报",
     "reports": "每日总结",
@@ -40,11 +39,6 @@
     "single": "单一来源",
     "pending": "待核实",
     "corrected": "有更正"
-  },
-  "confidence": {
-    "high": "把握大",
-    "medium": "把握一般",
-    "low": "把握小"
   },
   "kind": {
     "new": "首次报道",
@@ -92,21 +86,19 @@
       "update": "这一版的新内容",
       "correction": "这一版更正了什么"
     },
-    "facts": "事实",
-    "factsHint": "来源里明确写到的内容，点编号可以看出处。",
-    "goToSource": "查看来源 {{n}}",
-    "noSource": "没有出处",
-    "analysis": "分析",
-    "analysisHint": "根据事实作出的判断，不是来源原话。",
-    "projection": "推演",
-    "projectionHint": "接下来可能发生什么。还没有发生，只是推测。",
+    "analysis": "看法",
     "notAnalysed": "这一版还没有分析。",
     "impact": "影响",
-    "counterEvidence": "反面证据",
     "relevance": "与我有关",
-    "watch": "后续观察",
-    "sources": "来源",
-    "published": "发布时间：{{time}}",
+    "outlook": {
+      "title": "深入分析：产业、股市、未来",
+      "hint": "这是模型的判断，不是事实，也不是买卖建议。",
+      "waiting": "深入分析还没写好，写好会自动出现在这里。",
+      "industry": "对相关产业的影响",
+      "market": "对股市的影响",
+      "future": "对未来行业的影响"
+    },
+    "sources": "原文",
     "noPublishTime": "来源没写发布时间",
     "versions": "版本记录",
     "version": "第 {{version}} 版"
@@ -190,6 +182,7 @@
       "triage": "初步筛选",
       "search": "搜索核实",
       "analysis": "深入分析",
+      "outlook": "产业和股市分析",
       "report": "每日总结"
     }
   },

@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type {
   IntelCategory,
   IntelMailState,
+  IntelOutlook,
   IntelReport,
   IntelSource,
   IntelStatus,
@@ -48,7 +49,8 @@ export type SourceRow = {
   started_at: string | null;
   cursor: string;
 };
-export type VersionInput = Omit<IntelVersion, 'version' | 'visibleAt'> & {
+/** The outlook is not part of it: it is written later, to its own table (`addOutlook`). */
+export type VersionInput = Omit<IntelVersion, 'version' | 'visibleAt' | 'outlook'> & {
   direct: boolean;
   symbols: string[];
   industries: string[];
@@ -244,7 +246,16 @@ export class IntelStore {
     );
   }
   waiting(limit: number): ArticleRow[] {
-    return this.all<ArticleRow>("SELECT * FROM articles WHERE state='new' ORDER BY first_seen_at, id LIMIT ?", limit);
+    // Give each source a turn: a large feed must not hide a small lab behind hundreds of papers.
+    return this.all<ArticleRow>(
+      `SELECT * FROM articles WHERE id IN (
+        SELECT id FROM (
+          SELECT id, first_seen_at, ROW_NUMBER() OVER (PARTITION BY source_id ORDER BY first_seen_at, id) AS turn
+          FROM articles WHERE state='new'
+        ) ORDER BY turn, first_seen_at, id LIMIT ?
+      ) ORDER BY first_seen_at, id`,
+      limit
+    );
   }
   waitingCount(): number {
     return this.get<{ n: number }>("SELECT COUNT(*) AS n FROM articles WHERE state='new'")!.n;
@@ -334,6 +345,28 @@ export class IntelStore {
       );
       return version;
     });
+  }
+  /** Newest versions since a moment that have no outlook yet, the important ones first. Major ones still unchecked wait. */
+  withoutOutlook(since: string, pendingBefore: string): (VersionRow & { category: IntelCategory })[] {
+    return this.all(
+      `SELECT v.*, e.category FROM event_versions v JOIN events e ON e.id=v.event_id
+       WHERE v.version=(SELECT MAX(version) FROM event_versions WHERE event_id=v.event_id) AND v.visible_at>=?
+       AND (v.status<>'pending' OR v.visible_at<=?)
+       AND NOT EXISTS(SELECT 1 FROM outlooks o WHERE o.event_id=v.event_id AND o.version=v.version)
+       ORDER BY v.importance DESC, v.visible_at DESC`,
+      since,
+      pendingBefore
+    );
+  }
+  /** Null is kept too: the model had nothing to say, and is not asked again. */
+  addOutlook(eventId: string, version: number, outlook: IntelOutlook | null, now: string): void {
+    this.run(
+      'INSERT INTO outlooks(event_id,version,written_at,body) VALUES(?,?,?,?)',
+      eventId,
+      version,
+      now,
+      JSON.stringify(outlook)
+    );
   }
   /** Another report of a known event: kept as a source, no new version. */
   addSource(eventId: string, version: number, source: SourceInput, now: string): number {

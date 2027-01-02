@@ -1,4 +1,4 @@
-import { DEFAULT_CODEX_MODEL, autoEfforts } from '@/common/platformTypes';
+import { DEFAULT_CODEX_EFFORT, DEFAULT_CODEX_MODEL, autoEfforts } from '@/common/platformTypes';
 import { GEMINI_STANDARD_MODEL } from '../updates/routing/autoProfiles';
 import type {
   AutoBrand,
@@ -162,7 +162,9 @@ export function workerSettings(task: Pick<AutoTask, 'brand' | 'model' | 'effort'
   if (!task.switchedFrom) return { model: task.model || undefined, effort: workerEffort(task) };
   if (task.brand === 'antigravity') return { model: GEMINI_STANDARD_MODEL };
   if (task.switchedFrom === 'cursor')
-    return { model: task.brand === 'claude' ? 'sonnet' : DEFAULT_CODEX_MODEL, effort: 'low' };
+    return task.brand === 'claude'
+      ? { model: 'sonnet', effort: 'low' }
+      : { model: DEFAULT_CODEX_MODEL, effort: DEFAULT_CODEX_EFFORT };
   return { effort: workerEffort(task) };
 }
 
